@@ -7,7 +7,7 @@ import { dayLabel, ago } from '../../core/when.js';
 import { MAC, macKeys, comboOf, showKeys, unusable, MAX_STEPS, SEQ_MS } from '../../core/keys.js';
 import { sceneStartsByPage, buildPrintPages, pagesOf, rangeOf, hasTitlePage } from '../../core/printmodel.js';
 import { WheelZoom } from '../../core/wheelzoom.js';
-import { CLOUD } from './icons.js';
+import { recentCloud } from './cloud.js';
 import { HIGHLIGHT_REACH } from '../../core/model.js';
 import { paginate } from '../../core/layout.js';
 import { PAGE } from '../../core/format.js';
@@ -808,7 +808,8 @@ export async function recentDialog(api) {
       const trash = h('button', { class: 'ra ra-trash', title: `Move to ${BIN}…`, 'aria-label': `Move ${r.name} to the ${BIN}`, html: TRASH_SVG });
       dismiss.addEventListener('click', async (e) => {
         e.stopPropagation();
-        recent = withExists(recent, (await api.dismiss(r.path)).recent);
+        await api.dismiss(r.path);
+        recent = await api.list();
         if (chosen === r.path) chosen = null;
         render();
       });
@@ -818,13 +819,13 @@ export async function recentDialog(api) {
           if (api.currentPath && api.currentPath === r.path) { await api.alert('MOVE TO BIN', `"${r.name}" is open right now. Open or create another screenplay first, then move this one to the bin.`); return; }
           if (!(await api.confirm(`MOVE TO ${BIN.toUpperCase()}`, `Move "${r.name}" to the ${BIN}? (${r.path}) You can restore it from the ${BIN}; its backups are kept.`, MAC ? 'Move to Trash' : 'Move to Bin'))) return;
           const res = await api.trash(r.path);
-          if (res.recent) recent = withExists(recent, res.recent);
+          if (res.recent) recent = await api.list();
           if (chosen === r.path) chosen = null;
           if (!res.ok) await api.alert(res.missing ? 'FILE NOT FOUND' : 'COULD NOT MOVE TO BIN', res.error);
         });
       });
       const tr = h('tr', { class: 'pick recent-row' + (r.path === chosen ? ' on' : '') + (r.exists ? '' : ' missing') },
-        h('td', { class: 'rc-name', title: r.drive ? `${r.name} · in Google Drive` : r.name }, h('span', { class: 'rc-cloud' + (r.drive ? ' d-synced' : ''), title: r.drive ? 'In Google Drive' : 'Not synced', html: CLOUD }), r.name),
+        h('td', { class: 'rc-name', title: r.name }, h('span', { class: 'rc-project' }, recentCloud(r.driveState), h('span', { class: 'rc-label' }, r.name))),
         h('td', { class: 'hint rc-path', title: r.path }, r.path),
         h('td', { class: 'rc-time', title: r.exists ? fmtTime(r.opened) : 'The file is no longer there' }, r.exists ? fmtWhen(r.opened) : 'missing'),
         h('td', { class: 'ra-cell' }, reveal, dismiss, trash));
@@ -846,7 +847,6 @@ export async function recentDialog(api) {
   return result;
 }
 const BIN = MAC ? 'Trash' : 'Recycle Bin'; // (what each system calls it)
-const withExists = (old, list) => (list || []).map((r) => ({ ...r, exists: (old.find((o) => o.path === r.path) || { exists: true }).exists }));
 // The three action icons share one 12×12 box, centred in it, with the same stroke.
 const icon = (d) => `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1"/></svg>`;
 const DISMISS_SVG = icon('M2.5 2.5l7 7M9.5 2.5l-7 7');

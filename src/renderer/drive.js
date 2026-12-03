@@ -8,17 +8,8 @@
 import * as dlg from './ui/dialog.js';
 import { h } from './ui/dialog.js';
 import { arrive, leave, DUR_FAST } from './ui/motion.js';
-import { CLOUD } from './ui/icons.js';
+import { cloudMarkup, STATE_TEXT } from './ui/cloud.js';
 import { ago } from '../core/when.js';
-
-const STATE_TEXT = {
-  waiting: 'Google Drive: changes go up in a moment',
-  syncing: 'Google Drive: sending…',
-  synced: 'In Google Drive',
-  offline: 'Google Drive can’t be reached: STET keeps trying, and everything is saved on this computer',
-  conflict: 'Changed in Google Drive on another computer',
-  error: 'Google Drive: not sent',
-};
 
 export class DriveUI {
   constructor({ api, session, el, openPath, backup, reload, notify }) {
@@ -66,13 +57,14 @@ export class DriveUI {
     this.paint();
   }
 
-  /** The cloud beside the title: there while Drive is connected and this screenplay is in it (or on its way). */
+  get displayState() { return !this.connected || !this.session.path || !this.syncing ? 'off' : this.session.dirty ? 'waiting' : this.state?.state || 'waiting'; }
+
   paint() {
     const el = this.el, s = this.state;
     el.hidden = false;
-    const st = !this.connected || !this.session.path || !this.syncing ? 'off' : this.session.dirty ? 'waiting' : s?.state || 'waiting';
+    const st = this.displayState;
     el.className = 'drive-st d-' + st;
-    if (el.dataset.state !== st) el.innerHTML = CLOUD + (st === 'offline' || st === 'error' || st === 'conflict' ? '<span class="d-bang">!</span>' : '');
+    if (el.dataset.state !== st) el.innerHTML = cloudMarkup(st);
     el.title = (STATE_TEXT[st] || (this.connected ? 'Not synced with Google Drive' : 'Sign in to sync your screenplays with Google Drive')) + (st === 'synced' && s.at ? ` · ${ago(s.at)}` : '') + (st === 'error' && s.message ? `: ${s.message}` : '') + (this.account.email ? ` (${this.account.email})` : '');
     el.dataset.state = st;
     el.setAttribute('aria-label', el.title);

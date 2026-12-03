@@ -1206,10 +1206,15 @@ styleCmds.push({ id: 'style-clear', cat: 'Format', label: 'Clear Formatting', ke
 
 // The File menu's hover list of recent screenplays: one click opens one; the full Open Recent
 // window (dismiss, move to bin, details) is still the row itself.
-async function quickRecent() {
+async function recentList() {
   const list = await api.invoke('recent:list');
+  return list.map((r) => ({ ...r, driveState: !r.exists ? 'off' : r.path === session.path ? drive.displayState : r.driveState }));
+}
+
+async function quickRecent() {
+  const list = await recentList();
   return list.slice(0, 10).map((r) => ({
-    label: r.name, title: r.exists ? r.path : r.path + ' (not found)', disabled: !r.exists, current: r.path === session.path,
+    driveState: r.driveState, label: r.name, title: r.exists ? r.path : r.path + ' (not found)', disabled: !r.exists, current: r.path === session.path,
     run: () => { if (r.path !== session.path) openPath(r.path); },
   }));
 }
@@ -1219,7 +1224,7 @@ cmd.register([
   { id: 'open', cat: 'File', label: 'Open…', keys: 'Ctrl+O', global: true, run: async () => { const f = await api.invoke('doc:open-dialog'); if (f) openPath(f); } },
   { id: 'recent', cat: 'File', label: 'Open Recent…', keys: 'Ctrl+Shift+O', global: true, sub: quickRecent, run: async () => {
     const f = await dialogs.recentDialog({
-      list: () => api.invoke('recent:list'),
+      list: recentList,
       dismiss: (p) => api.invoke('recent:dismiss', p),
       trash: (p) => api.invoke('recent:trash', p),
       reveal: (p) => api.invoke('shell:reveal', p),

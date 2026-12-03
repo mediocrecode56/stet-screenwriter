@@ -83,7 +83,7 @@ lessons go at the end of their section. Update this file whenever new feedback a
   − and + or Ctrl+wheel (owner, 0.60.3).
 - A window keeps the keyboard whatever is clicked in it, so Escape always closes it.
 
-- One cloud beside the project title, also shown in Open Recent: filled only when synced. The title cloud offers sign-in when disconnected.
+- One cloud beside the project title, also shown in Open Recent: filled only when synced. Balance the title between equal status slots. Both the Recent flyout and window align clouds in a fixed column before the names. The title cloud offers sign-in when disconnected.
 - Print zoom keeps the preview centered; the page strip signals scene starts without hiding the selection. Side panels clip their contents throughout motion.
 
 ## Page format

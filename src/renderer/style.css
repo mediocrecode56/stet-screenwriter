@@ -195,6 +195,8 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea { curso
 #doctitle:hover { background: var(--hover); }
 /* Renaming in place (double-click): the title becomes a field. */
 #doctitle.editing { background: var(--hover-on); color: var(--ink); cursor: text; text-overflow: clip; user-select: text; }
+#docname:has(.drive-st:not([hidden])) { gap: 2px; }
+#docname:has(.drive-st:not([hidden])) #docdot { margin-inline: 7.5px; }
 #docdot { width: 7px; height: 7px; border: 1px solid var(--ink-2); flex: none; -webkit-app-region: no-drag; }
 #docdot.dirty { background: var(--ink); border-color: var(--ink); }
 #docdot.error { background: none; border: 1px solid var(--ink); animation: blinkerr 1s steps(2) infinite; }
@@ -683,16 +685,15 @@ body.note-drag, body.note-drag * { cursor: grabbing !important; user-select: non
 #st-words { min-width: 13ch; }
 #st-el, #st-page, #st-scene, #st-words { font-variant-numeric: tabular-nums; justify-content: center; } /* centred in their reserved width */
 #st-goal:hover { color: var(--ink); }
-/* Google Drive (drive.js): the cloud while the screenplay is in Drive; dimmer while a change is on its
-   way, with a "!" when it can't get there. Recent shows the same cloud before a synced screenplay. */
-.drive-st { display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; padding: 3px; color: var(--ink-3); cursor: pointer; -webkit-app-region: no-drag; }
+/* One fixed icon slot: a warning never pushes the screenplay name sideways. */
+.drive-st, .rc-cloud { position: relative; display: inline-grid; place-items: center; flex: 0 0 22px; width: 22px; height: 22px; color: var(--ink-2); }
+.drive-st { border: 0; padding: 0; background: none; cursor: pointer; -webkit-app-region: no-drag; }
+.drive-st:hover, .drive-st:focus-visible { background: var(--hover); color: var(--ink); }
 .d-synced .cloud path { fill: currentColor; }
-.drive-st:hover { background: var(--hover); }
-.drive-st.d-synced { color: var(--ink-2); }
-.drive-st.d-waiting .cloud, .drive-st.d-syncing .cloud { opacity: .55; transition: opacity var(--dur-fast) var(--ease-out); }
-.drive-st .cloud, .rc-cloud .cloud { display: block; flex: none; }
-.d-bang { font-size: 10px; font-weight: 700; color: var(--ink); }
-.rc-cloud { display: inline-block; vertical-align: -1px; margin-right: 6px; color: var(--ink-2); }
+.d-waiting .cloud, .d-syncing .cloud { opacity: .7; }
+.d-bang { position: absolute; right: 0; top: 0; font-size: 9px; line-height: 1; font-weight: 700; }
+.rc-project, .msub .mi { display: flex; align-items: center; justify-content: flex-start; gap: 4px; }
+.rc-label { overflow: hidden; text-overflow: ellipsis; }
 .meter { width: 60px; height: 6px; border: 1px solid var(--ink-2); position: relative; display: inline-block; }
 .meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ink); transition: width var(--dur-panel) var(--ease-out); }
 .streak { display: inline-flex; align-items: center; gap: 3px; margin-left: 2px; font-variant-numeric: tabular-nums; }

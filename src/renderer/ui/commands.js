@@ -1,6 +1,7 @@
 // Command registry: one definition drives the menu bar, the command palette
 // and keyboard shortcuts, so every function is discoverable in the same place.
 
+import { recentCloud } from './cloud.js';
 import { arrive, leave, DUR_FAST } from './motion.js';
 
 const SUB_GRACE = 110; // ms a flyout waits before closing, so the pointer can cross a neighbouring row to reach it
@@ -148,6 +149,7 @@ function showSub(menu, row, items) {
   row.classList.add('sub-open');
   for (const it of items) {
     const r = h('div', { class: 'mi' + (it.disabled ? ' disabled' : '') + (it.current ? ' cur' : ''), title: it.title || '' }, h('span', { class: 'mi-t' }, it.label));
+    if (it.driveState) r.prepend(recentCloud(it.driveState));
     r.addEventListener('mouseup', (e) => { e.stopPropagation(); closeMenu(); setTimeout(it.run, 0); });
     sub.appendChild(r);
   }

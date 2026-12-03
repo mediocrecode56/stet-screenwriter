@@ -44,7 +44,7 @@ test('connecting: a saved screenplay goes to the STET folder; the cloud shows be
   assert.equal([...g.files.values()].filter((x) => x.name === 'Office.stet').length, 1, 'one file, new versions');
   // Open Recent: the cloud before it.
   const recent = await app.eval('__stet.api.invoke("recent:list")');
-  assert.equal(recent.find((r) => r.path === file).drive, true);
+  assert.equal(recent.find((r) => r.path === file).driveState, 'synced');
   await app.eval('void __stet.cmd.run("recent")');
   await app.until(`!!document.querySelector('#overlay .recent-row .rc-cloud.d-synced')`, { what: 'the cloud in Recent' });
   await app.key('Escape');

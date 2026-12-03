@@ -2,6 +2,17 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.5 · 3 Dec 2026
+
+### FEATURES
+
+- See each screenplay’s sync status in the Open Recent flyout as well as the full list.
+
+### BUGS, PERFORMANCE
+
+- The title stays centered beside its cloud, even when sync needs attention.
+- Removing a recent screenplay keeps the other rows’ sync indicators intact.
+
 ## 0.60.4 · 3 Dec 2026
 
 ### FEATURES

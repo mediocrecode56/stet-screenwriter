@@ -175,6 +175,7 @@ test('the File menu: Open Recent shows the recent screenplays, compact, long nam
   const sub = await app.rect('.menu .mi.has-sub');
   await app.move(sub.x, sub.y);
   const v = await app.until(`(() => { const s = document.querySelector('.msub'); if (!s) return null; const r = s.getBoundingClientRect(), t = [...s.querySelectorAll('.mi-t')], long = t.find((x) => x.textContent.startsWith('The Extraordinarily')); return long && { names: t.map((x) => x.textContent), clipped: long.scrollWidth > long.clientWidth, width: r.width, inside: r.right <= innerWidth && r.left >= 0 }; })()`, { what: 'the flyout' });
+  assert.equal(await app.eval("document.querySelectorAll('.msub .rc-cloud.d-off').length"), v.names.length, 'every signed-out flyout row has an outline cloud');
   assert.ok(v.names.includes('Night Ferry'), v.names.join(', '));
   assert.ok(v.clipped && v.width <= 260, `a long name ends in … and the list stays narrow (${v.width}px)`);
   assert.ok(v.inside, 'within the window');

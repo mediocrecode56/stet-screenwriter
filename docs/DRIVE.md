@@ -68,7 +68,7 @@ For a development run: set `STET_DRIVE_CLIENT` and `STET_DRIVE_SECRET` in the en
 - `src/main/drive.js`: sign-in (loopback redirect with PKCE), the upload queue, checks, conflicts, the
   folder, listing and downloading. `src/main/main.js` wires it to saving, renaming, Recent, the window's
   focus and quitting.
-- `src/renderer/drive.js`: the File menu's section, the status bar cloud, the offer, Open from Google
+- `src/renderer/drive.js`: the File menu's section, the title cloud, the offer, Open from Google
   Drive.
 - `test/unit/drive.test.js` runs the module against `test/helpers/fake-drive.js`, a stand-in for
   Google's sign-in and the Drive API; `test/app/drive.app.js` runs the real app against it
