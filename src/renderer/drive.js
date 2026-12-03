@@ -1,4 +1,4 @@
-// Google Drive in the window: the File menu's section, the cloud in the status bar, the one-line offer
+// Google Drive in the window: the File menu's section, the cloud beside the title, the one-line offer
 // when the open screenplay changed in Drive on another computer, and Open from Google Drive. The main
 // process does the work (main/drive.js); this only shows it and passes the writer's choices on.
 //
@@ -27,6 +27,7 @@ export class DriveUI {
     this.state = null;  // { path, state, at, message } for the open screenplay
     this.path = null;   // the path the main process was last told is open
     this.offerEl = null;
+    el.addEventListener('click', () => this.connected ? this.folder() : this.connect());
     api.on('drive:account', (a) => this.onAccount(a));
     api.on('drive:state', (s) => { if (s.path === this.session.path) { this.state = s; this.paint(); } });
     api.on('drive:remote', (m) => this.onRemote(m));
@@ -45,12 +46,16 @@ export class DriveUI {
     const p = this.session.path;
     this.path = p;
     if (this.offerEl && this.offerEl.dataset.path !== p) this.closeOffer();
-    this.state = p ? { path: p, ...(await this.api.invoke('drive:opened', { path: p, sync: this.syncing })) } : null;
+    this.state = null;
+    this.paint();
+    const state = p && await this.api.invoke('drive:opened', { path: p, sync: this.syncing });
+    if (this.session.path !== p || !this.connected) return;
+    this.state = state && { path: p, ...state };
     this.paint();
   }
 
   /** The session's state changed (a save under a new name changes the path). */
-  sessionChanged() { if (this.session.path !== this.path) this.opened(); }
+  sessionChanged() { if (this.session.path !== this.path) this.opened(); else this.paint(); }
 
   onAccount(a) {
     const was = this.connected;
@@ -61,16 +66,16 @@ export class DriveUI {
     this.paint();
   }
 
-  /** The cloud in the status bar: there while Drive is connected and this screenplay is in it (or on its way). */
+  /** The cloud beside the title: there while Drive is connected and this screenplay is in it (or on its way). */
   paint() {
     const el = this.el, s = this.state;
-    const show = this.connected && !!this.session.path && this.syncing && s && s.state !== 'off';
-    el.hidden = !show;
-    if (!show) return;
-    const st = s.state || 'waiting';
-    el.className = 'st drive-st d-' + st;
-    el.innerHTML = CLOUD + (st === 'offline' || st === 'error' || st === 'conflict' ? '<span class="d-bang">!</span>' : '');
-    el.title = (STATE_TEXT[st] || STATE_TEXT.synced) + (st === 'synced' && s.at ? ` · ${ago(s.at)}` : '') + (st === 'error' && s.message ? `: ${s.message}` : '') + (this.account.email ? ` (${this.account.email})` : '');
+    el.hidden = false;
+    const st = !this.connected || !this.session.path || !this.syncing ? 'off' : this.session.dirty ? 'waiting' : s?.state || 'waiting';
+    el.className = 'drive-st d-' + st;
+    if (el.dataset.state !== st) el.innerHTML = CLOUD + (st === 'offline' || st === 'error' || st === 'conflict' ? '<span class="d-bang">!</span>' : '');
+    el.title = (STATE_TEXT[st] || (this.connected ? 'Not synced with Google Drive' : 'Sign in to sync your screenplays with Google Drive')) + (st === 'synced' && s.at ? ` · ${ago(s.at)}` : '') + (st === 'error' && s.message ? `: ${s.message}` : '') + (this.account.email ? ` (${this.account.email})` : '');
+    el.dataset.state = st;
+    el.setAttribute('aria-label', el.title);
   }
 
   // ---- changed in Drive elsewhere: the offer ---------------------------------------------------

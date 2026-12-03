@@ -4,6 +4,10 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.4 · 3 Dec 2026
+
+Drive indicators use per-file sync state, ignore stale open responses for another path, and stay visible while disconnected. Preview centers wrapped rows and restores both scroll axes; the page picker maps headings to paginated blocks. Panels clip painting and hold the final margin until hidden. Corrected the straight quote outline in the regular-weight italic face and its generator.
+
 ## 0.60.3 · 27 Nov 2026
 
 ### Google Drive sync (docs/DRIVE.md)

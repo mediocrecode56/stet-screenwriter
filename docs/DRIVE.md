@@ -26,7 +26,7 @@ Cloud project, with one OAuth client each.
   4 seconds.
 - **Where things are.** File > Open Google Drive Folder opens the folder in the browser; File > Open
   from Google Drive… lists it and downloads a screenplay into the screenplays folder (one already on this
-  computer is simply opened). Open Recent and the status bar show a cloud for synced screenplays.
+  computer is simply opened). Open Recent and the title show filled clouds for synced screenplays and outlines otherwise. Click the title cloud to connect when signed out.
 
 ## Privacy and permissions
 

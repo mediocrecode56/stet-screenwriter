@@ -2,6 +2,19 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.4 · 3 Dec 2026
+
+### FEATURES
+
+- See which screenplays are synced beside their titles and in Open Recent. Click the title cloud to sign in.
+- Scene starts stand out on the timeline and in the print page picker. Hover a marked page to see its scene headings.
+
+### BUGS, PERFORMANCE
+
+- Print preview stays centered as you zoom.
+- Closing side panels no longer snap back into view at the end of their slide.
+- Straight double quotes now lean with italic text.
+
 ## 0.60.3 · 27 Nov 2026
 
 ### FEATURES

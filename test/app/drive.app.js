@@ -1,5 +1,5 @@
 // Google Drive sync in the real app, against a stand-in for Google (test/helpers/fake-drive.js): the File
-// menu's section, a saved screenplay reaching the STET folder, the cloud in the status bar and in Recent,
+// menu's section, a saved screenplay reaching the STET folder, the cloud beside the title and in Recent,
 // a screenplay left out, and a version saved on another computer offered and opened.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,14 +23,14 @@ before(async () => {
 });
 after(async () => { await app?.close(); await g?.close(); });
 
-test('connecting: a saved screenplay goes to the STET folder; the cloud shows in the status bar and in Recent', async () => {
+test('connecting: a saved screenplay goes to the STET folder; the cloud shows beside the title and in Recent', async () => {
   assert.equal(await app.eval('__stet.drive.connected'), false);
-  assert.equal(await app.eval("document.getElementById('st-drive').hidden"), true, 'no cloud before connecting');
+  assert.equal(await app.eval("document.getElementById('st-drive').hidden"), false, 'cloud available before connecting');
   await app.load([['scene', 'INT. OFFICE - DAY'], ['action', 'Phones ring.']]);
   file = path.join(tmp, 'Office.stet');
   assert.equal((await app.saveTo(file)).ok, true);
   assert.equal(g.uploads(), 0, 'nothing sent before connecting');
-  await app.eval('void __stet.cmd.run("drive-connect")');
+  await app.clickOn('#docname #st-drive');
   await app.until('__stet.drive.connected', { what: 'connected' });
   await app.until(cloud('d-synced'), { timeout: 10000, what: 'the cloud: in Google Drive' });
   assert.match(await decode(inDrive().bytes), /Phones ring/, 'the open screenplay went up on connecting');
@@ -46,7 +46,7 @@ test('connecting: a saved screenplay goes to the STET folder; the cloud shows in
   const recent = await app.eval('__stet.api.invoke("recent:list")');
   assert.equal(recent.find((r) => r.path === file).drive, true);
   await app.eval('void __stet.cmd.run("recent")');
-  await app.until(`!!document.querySelector('#overlay .recent-row .rc-cloud')`, { what: 'the cloud in Recent' });
+  await app.until(`!!document.querySelector('#overlay .recent-row .rc-cloud.d-synced')`, { what: 'the cloud in Recent' });
   await app.key('Escape');
   await app.until('!document.querySelector("#overlay .dlg")');
 });
@@ -58,7 +58,7 @@ test('left out: Stop Syncing keeps the screenplay out of Drive, and says so in t
   await app.until('!__stet.session.dirty', { what: 'saved' });
   assert.equal(JSON.parse(await decode(await fs.readFile(file))).drive, false, 'kept in the file');
   await app.until(`__stet.api.invoke('drive:state', ${JSON.stringify(file)}).then((s) => s.state === 'off')`, { what: 'left out' });
-  assert.equal(await app.eval("document.getElementById('st-drive').hidden"), true, 'no cloud for it');
+  assert.equal(await app.eval("document.getElementById('st-drive').hidden"), false, 'outline stays available');
   assert.equal(g.uploads(), before, 'nothing more sent');
   await app.eval('__stet.cmd.run("drive-sync")');
   await app.until(cloud('d-synced'), { timeout: 10000, what: 'synced again once turned back on' });

@@ -5,7 +5,7 @@ import { arm } from './arm.js';
 import { reducedMotion, DUR_PANEL, EASE_IN_OUT } from './motion.js';
 import { dayLabel, ago } from '../../core/when.js';
 import { MAC, macKeys, comboOf, showKeys, unusable, MAX_STEPS, SEQ_MS } from '../../core/keys.js';
-import { buildPrintPages, pagesOf, rangeOf, hasTitlePage } from '../../core/printmodel.js';
+import { sceneStartsByPage, buildPrintPages, pagesOf, rangeOf, hasTitlePage } from '../../core/printmodel.js';
 import { WheelZoom } from '../../core/wheelzoom.js';
 import { CLOUD } from './icons.js';
 import { HIGHLIGHT_REACH } from '../../core/model.js';
@@ -467,7 +467,8 @@ function weekChart(s) {
  */
 export async function previewDialog(doc, initial) {
   const opts = { titlePage: true, highlights: false, comments: false, range: '', ...initial };
-  const total = paginate(doc.blocks, doc.settings).length;
+  const layout = paginate(doc.blocks, doc.settings), total = layout.length;
+  const scenes = sceneStartsByPage(doc.blocks, layout);
   const hasTp = hasTitlePage(doc.titlePage);
   const tp = h('input', { type: 'checkbox', checked: opts.titlePage && hasTp, disabled: !hasTp });
   const hl = h('input', { type: 'checkbox', checked: opts.highlights });
@@ -484,6 +485,7 @@ export async function previewDialog(doc, initial) {
   const cells = [];
   for (let n = 1; n <= total; n++) {
     const c = h('div', { class: 'pv-cell', title: `Page ${n}`, 'data-n': String(n) });
+    if (scenes.has(n)) { c.classList.add('pv-scene'); c.title += ': ' + scenes.get(n).join(' · '); }
     if (n === 1 || n % (total > 120 ? 20 : 10) === 0) c.classList.add('tick');
     cells.push(c);
     strip.appendChild(c);
@@ -496,7 +498,7 @@ export async function previewDialog(doc, initial) {
   let drag = null; // { from, on, base } while a run is being picked
   const cellAt = (x) => {
     const r = strip.getBoundingClientRect();
-    const first = tpCell ? tpCell.getBoundingClientRect().right : r.left, w = (r.right - first) / total;
+    const first = cells[0].getBoundingClientRect().left, w = (r.right - first) / total;
     return Math.max(1, Math.min(total, Math.floor((x - first) / w) + 1));
   };
   let anchor = null;
@@ -535,11 +537,13 @@ export async function previewDialog(doc, initial) {
   const zoomTo = (z) => {
     if (z === scale) return;
     const sc = sheets, mid = (sc.scrollTop + sc.clientHeight / 2) / (sc.scrollHeight || 1);
+    const x = (sc.scrollLeft + sc.clientWidth / 2) / (sc.scrollWidth || 1);
     scale = z;
     build();
+    sc.scrollLeft = x * sc.scrollWidth - sc.clientWidth / 2;
     sc.scrollTop = mid * sc.scrollHeight - sc.clientHeight / 2;
   };
-  const stepZoomBy = (d) => { const i = PREVIEW_ZOOMS.indexOf(scale) + d; if (i >= 0 && i < PREVIEW_ZOOMS.length) zoomTo(PREVIEW_ZOOMS[i]); };
+  const stepZoomBy = (d) => { const i = PREVIEW_ZOOMS.indexOf(scale) + d; zoomTo(PREVIEW_ZOOMS[Math.max(0, Math.min(i, PREVIEW_ZOOMS.length - 1))]); };
   const out = h('button', { class: 'tb pv-zb', title: 'Smaller', 'aria-label': 'Zoom out', onclick: () => stepZoomBy(-1) }, '−');
   const inn = h('button', { class: 'tb pv-zb', title: 'Larger', 'aria-label': 'Zoom in', onclick: () => stepZoomBy(1) }, '+');
   // (they leave the keyboard where it is: a button that turns itself off at the end would drop it, and Escape with it)
@@ -820,7 +824,7 @@ export async function recentDialog(api) {
         });
       });
       const tr = h('tr', { class: 'pick recent-row' + (r.path === chosen ? ' on' : '') + (r.exists ? '' : ' missing') },
-        h('td', { class: 'rc-name', title: r.drive ? `${r.name} · in Google Drive` : r.name }, r.drive ? h('span', { class: 'rc-cloud', 'aria-label': 'In Google Drive', html: CLOUD }) : null, r.name),
+        h('td', { class: 'rc-name', title: r.drive ? `${r.name} · in Google Drive` : r.name }, h('span', { class: 'rc-cloud' + (r.drive ? ' d-synced' : ''), title: r.drive ? 'In Google Drive' : 'Not synced', html: CLOUD }), r.name),
         h('td', { class: 'hint rc-path', title: r.path }, r.path),
         h('td', { class: 'rc-time', title: r.exists ? fmtTime(r.opened) : 'The file is no longer there' }, r.exists ? fmtWhen(r.opened) : 'missing'),
         h('td', { class: 'ra-cell' }, reveal, dismiss, trash));

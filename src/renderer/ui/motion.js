@@ -46,16 +46,17 @@ export function setPanel(el, want) {
   const start = from ?? (want ? -w : 0);
   const end = want ? 0 : -w;
   const dur = DUR_PANEL * Math.min(1, Math.abs(end - start) / w);
-  const a = el.animate([{ [prop]: start + 'px' }, { [prop]: end + 'px' }], { duration: Math.max(dur, 1), easing: want ? EASE_OUT : EASE_IN_OUT });
+  const a = el.animate([{ [prop]: start + 'px' }, { [prop]: end + 'px' }], { duration: Math.max(dur, 1), fill: 'forwards', easing: want ? EASE_OUT : EASE_IN_OUT });
   el._anim = a;
   const done = () => {
     if (el._anim !== a) return;
     el._anim = null;
     if (!want) el.hidden = true;
+    a.cancel();
   };
   a.onfinish = done;
   // Animations don't advance in a minimised/background window: settle anyway.
-  setTimeout(() => { if (el._anim === a) { a.cancel(); done(); } }, dur + 80);
+  setTimeout(() => { if (el._anim === a) done(); }, dur + 80);
 }
 
 // The moves use the individual translate and scale properties, never transform, so a surface that

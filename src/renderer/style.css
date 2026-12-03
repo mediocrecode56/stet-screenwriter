@@ -419,6 +419,7 @@ body.tl-fine .tl-inner { cursor: none !important; } /* stepping with Ctrl: the l
 .tl-hl { position: absolute; top: 17px; height: 6px; background: var(--mark); }
 .tl-scene, .tl-note, .tl-hl { transition: transform var(--dur-tl) var(--ease-out), color var(--dur-tl) var(--ease-out), background-color var(--dur-tl) var(--ease-out), box-shadow var(--dur-tl) var(--ease-out), filter var(--dur-tl) var(--ease-out); }
 .tl-scene { position: absolute; top: 12px; height: 16px; width: 1px; background: var(--ink-3); } /* across the line */
+.tl-scene::before { content: ""; position: absolute; top: 0; left: -1px; width: 4px; height: 3px; background: inherit; }
 .tl-scene.near { background: var(--ink); box-shadow: 0 0 0 .5px var(--ink); transform: scaleY(1.25); }
 /* A note: a square hung from the line by a hair, like its marker on the page. */
 .tl-note { position: absolute; top: 21px; width: 7px; height: 11px; margin-left: -3px; color: var(--mark, var(--ink-3)); transform-origin: 50% 0; } /* (a note given a colour in the notes panel: in that colour) */
@@ -518,7 +519,7 @@ body.tl-fine .tl-inner { cursor: none !important; } /* stepping with Ctrl: the l
 
 /* ---- main area ------------------------------------------------------- */
 #main { flex: 1; display: flex; min-height: 0; overflow: hidden; }
-aside { width: 260px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--rule); background: var(--bar); }
+aside { contain: paint; width: 260px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--rule); background: var(--bar); }
 #right { border-right: 0; border-left: 1px solid var(--rule); width: 300px; }
 /* Widened by dragging the inner edge (ui/resize.js): the cursor says so, and the edge shows where. */
 aside.rs-near, aside.rs-near * { cursor: col-resize !important; }
@@ -684,7 +685,9 @@ body.note-drag, body.note-drag * { cursor: grabbing !important; user-select: non
 #st-goal:hover { color: var(--ink); }
 /* Google Drive (drive.js): the cloud while the screenplay is in Drive; dimmer while a change is on its
    way, with a "!" when it can't get there. Recent shows the same cloud before a synced screenplay. */
-.drive-st { gap: 3px; color: var(--ink-3); cursor: default; }
+.drive-st { display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; padding: 3px; color: var(--ink-3); cursor: pointer; -webkit-app-region: no-drag; }
+.d-synced .cloud path { fill: currentColor; }
+.drive-st:hover { background: var(--hover); }
 .drive-st.d-synced { color: var(--ink-2); }
 .drive-st.d-waiting .cloud, .drive-st.d-syncing .cloud { opacity: .55; transition: opacity var(--dur-fast) var(--ease-out); }
 .drive-st .cloud, .rc-cloud .cloud { display: block; flex: none; }
@@ -1011,6 +1014,7 @@ table.t tr.missing td:first-child { text-decoration: line-through; color: var(--
 .pv-tl { flex: 1; min-width: 0; display: flex; gap: 1px; height: 30px; padding-bottom: 12px; cursor: pointer; user-select: none; }
 .pv-cell { position: relative; flex: 1 1 0; min-width: 0; height: 18px; background: var(--rule); transition: background-color var(--dur-fast) var(--ease-out); }
 .pv-cell:hover { background: var(--ink-3); }
+.pv-cell.pv-scene::before { content: ""; position: absolute; left: 0; bottom: -4px; width: 2px; height: 4px; background: var(--ink); }
 .pv-cell.on { background: var(--ink); }
 .pv-cell.on:hover { background: var(--ink-2); }
 .pv-cell.pv-tp { flex: 0 0 14px; margin-right: 4px; }
@@ -1021,7 +1025,7 @@ table.t tr.missing td:first-child { text-decoration: line-through; color: var(--
 .pv-zoom { flex: none; display: flex; align-items: center; gap: 4px; }
 .pv-zoom .pv-zb { width: 22px; padding: 0; font-size: 12px; letter-spacing: 0; }
 .pv-z { width: 36px; text-align: center; font-size: 10px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.preview .sheets { flex: 1; height: 58vh; overflow: auto; background: var(--desk); padding: 12px; display: flex; flex-wrap: wrap; gap: 12px; align-content: flex-start; }
+.preview .sheets { flex: 1; height: 58vh; overflow: auto; background: var(--desk); padding: 12px; display: flex; flex-wrap: wrap; gap: 12px; align-content: flex-start; justify-content: safe center; }
 .sheet { background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.2); position: relative; overflow: hidden; flex: none; color: #000; font-family: var(--script); }
 .sheet .l { position: absolute; white-space: pre; line-height: 1; }
 .sheet .mk { position: absolute; background: var(--paper); } /* (on paper whatever the theme) */

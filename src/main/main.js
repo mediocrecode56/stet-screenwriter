@@ -404,7 +404,7 @@ function registerIpc() {
   handle('recent:list', async () => {
     const list = settings.get().recent || [];
     const inDrive = (await drive.status()).signedIn;
-    return Promise.all(list.map(async (r) => ({ ...r, exists: await fs.stat(r.path).then((st) => st.isFile(), () => false), drive: inDrive && drive.isLinked(r.path) })));
+    return Promise.all(list.map(async (r) => ({ ...r, exists: await fs.stat(r.path).then((st) => st.isFile(), () => false), drive: inDrive && drive.stateOf(r.path).state === 'synced' })));
   });
   handle('recent:dismiss', (file) => ({ ok: true, recent: dropRecent(file) }));
   handle('recent:trash', async (file) => {

@@ -3,7 +3,7 @@
 // uses — never from the editor's screen, zoom or theme.
 
 import { PAGE, ELEMENT, PITCH, lineText, lineX, lineGaps, colIn, setText } from './format.js';
-import { paginate, linesOf } from './layout.js';
+import { paginate, linesOf, pageOf } from './layout.js';
 import { TITLE_FIELDS_SPEC } from './titlepage.js';
 import { styleRuns } from './model.js';
 
@@ -165,4 +165,15 @@ function wrapPlain(text, w) {
     out.push(line);
   }
   return out;
+}
+
+export function sceneStartsByPage(blocks, layout) {
+  const scenes = new Map();
+  blocks.forEach((b, i) => {
+    if (b.type !== 'scene') return;
+    const page = pageOf(layout, i) + 1;
+    if (!scenes.has(page)) scenes.set(page, []);
+    scenes.get(page).push(b.text || 'Untitled scene');
+  });
+  return scenes;
 }

@@ -71,6 +71,10 @@ for fn, style, weight in FACES:
         q = Cu2QuPen(pen, 1.0, reverse_direction=True)
         for op, args in thin(rec.value, THIN[weight]): getattr(q, op)(*args)
         glyphs[n] = pen.glyph()
+        # The source reuses its upright double quote in the regular-weight italic face.
+        if style == 'Italic' and n == 'quotedbl':
+            coords = glyphs[n].coordinates
+            coords[:] = [(round(x + (y - 342) * .213), y) for x, y in coords]
         metrics[n] = (600, 0)
         u = toUnicode(n)
         if len(u) == 1 and n != '.notdef': cmap[ord(u)] = n

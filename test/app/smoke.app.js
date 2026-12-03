@@ -18,6 +18,7 @@ after(() => app?.close());
 afterEach(() => app?.releaseAll()); // a failure while Ctrl is held must not spill into the next test
 
 test('starts with the script font, the elements in their order, the timeline on', async () => {
+  await app.until(`!!document.querySelector('#docname #st-drive.d-off') && !document.querySelector('#status .drive-st')`);
   const r = await app.eval(`(async () => { await document.fonts.ready; return {
     font: document.fonts.check('16px "STET Courier"') && [...document.fonts].some((f) => f.family === 'STET Courier' && f.status === 'loaded'),
     types: [...document.querySelectorAll('#eltypes .tb')].map((b) => b.dataset.t),
