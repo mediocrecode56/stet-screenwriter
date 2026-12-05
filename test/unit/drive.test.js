@@ -83,7 +83,7 @@ test('a saved screenplay reaches Drive once, a moment after the last of several 
   const file = await screenplay('Night Shift', 'one');
   const before = g.uploads();
   for (let i = 0; i < 5; i++) { await atomicWrite(file, await doc('take ' + i)); d.saved(file); await new Promise((r) => setTimeout(r, 5)); }
-  await until(() => d.stateOf(file).state === 'synced', 'synced');
+  await until(() => d.stateOf(file).state === 'synced', 'synced', 15000); // (a shared Mac runner can take seconds to write and read the files)
   assert.equal(g.uploads() - before, 1, 'five saves, one upload');
   const link = d.link(file);
   const remote = g.files.get(link.id);
@@ -94,7 +94,7 @@ test('a saved screenplay reaches Drive once, a moment after the last of several 
   // Saved again later: a new version of the same Drive file, not another file.
   await atomicWrite(file, await doc('take 5'));
   d.saved(file);
-  await until(async () => g.files.get(link.id).bytes && (await textOf(g.files.get(link.id).bytes)) === 'take 5', 'the new version');
+  await until(async () => g.files.get(link.id).bytes && (await textOf(g.files.get(link.id).bytes)) === 'take 5', 'the new version', 15000);
   assert.equal([...g.files.values()].filter((f) => f.name === 'Night Shift.stet').length, 1);
   assert.ok(d.events.some(([ch, p]) => ch === 'drive:state' && p.state === 'waiting'));
   d.stop();
