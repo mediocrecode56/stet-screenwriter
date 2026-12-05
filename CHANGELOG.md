@@ -2,6 +2,16 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.6 · 5 Dec 2026
+
+### BUGS, PERFORMANCE
+
+- Opening the Google Drive version of a screenplay can no longer be undone by an autosave a moment later. If this version can't be kept in Backups first, nothing is replaced.
+- Recover Unsaved Work saves the screenplay you have open before bringing the recovered one back.
+- Renaming a screenplay from its title never leaves a copy under the old name.
+- You can rename a screenplay by changing only its capitals.
+- Notes come with text you copy into another screenplay, and such a file opens without a warning.
+
 ## 0.60.5 · 3 Dec 2026
 
 ### FEATURES

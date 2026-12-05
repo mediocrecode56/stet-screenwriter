@@ -92,6 +92,7 @@ input.onZoom = () => { renderZoom(); persistZoom(); };
 // Character cues complete from the script's cast, most recently used first (core/cast.js).
 input.names = () => castOrder(session.doc.cast, editor.characterNames());
 input.onCue = (name) => { session.doc.cast = touchCast(session.doc.cast, name); };
+input.comments = () => session.doc && session.doc.comments;
 
 // glide: true glides until the passage is in the middle, 'top' until it is at the top of the view,
 // 'key' until its start is 10% of the view above the middle (a note, a highlight, a timecode),
@@ -766,9 +767,13 @@ function renameInPlace() {
     const doc = session.doc, from = session.path; // (another screenplay opened meanwhile is left alone)
     await session.flushAll();
     if (session.doc !== doc || session.path !== from) return renderTitle();
-    const r = await api.invoke('doc:rename', { path: from, name, backupDir: doc.settings.backup.dir });
+    // (no save meanwhile: it would write the old name back beside the renamed file)
+    const r = await session.holdWrites(async () => {
+      const r = await api.invoke('doc:rename', { path: from, name, backupDir: doc.settings.backup.dir });
+      if (r.ok && session.doc === doc && session.path === from) session.path = r.path;
+      return r;
+    });
     if (!r.ok) { renderTitle(); return dlg.alertBox('RENAME FAILED', r.error); }
-    if (session.doc === doc && session.path === from) session.path = r.path;
     renderTitle(); session.emit();
   };
   const onKey = (e) => {
@@ -1075,6 +1080,8 @@ async function checkRecovery(auto = true) {
   if (action !== 'restore') return false;
   const r = await Session.readFile(item.file, 'recovery:read');
   if (!r.ok) { dlg.alertBox('RECOVERY FAILED', 'The recovery copy could not be read.', r.error); return false; }
+  // (File > Recover Unsaved Work with a screenplay open: it is saved first, as when opening another)
+  if (!(await releaseCurrent())) return false;
   if (item.path && (await api.invoke('doc:exists', item.path))) {
     // Back up what is on disk before the recovered text replaces it.
     const disk = await api.invoke('doc:read', item.path);

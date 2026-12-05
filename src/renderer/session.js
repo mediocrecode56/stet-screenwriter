@@ -26,6 +26,7 @@ export class Session {
     this.autosaveDelay = 1200;
     this.timer = 0;
     this.saving = null;
+    this.held = null;           // holdWrites(): writes wait for this
     this.retryMs = 2000;
     this.lastBackupRev = -1;
     this.lastBackupAt = Date.now();
@@ -117,7 +118,25 @@ export class Session {
     return api.invoke('recovery:clear', this.doc.meta.id);
   }
 
+  /**
+   * Run `work` (a rename, a version from Google Drive written over the file) with every write to
+   * the file held until it is done: a save issued meanwhile would land on the old path, or over
+   * what `work` just wrote. Edits made meanwhile are saved afterwards, to wherever the file is then.
+   */
+  async holdWrites(work) {
+    clearTimeout(this.timer);
+    while (this.held) await this.held;
+    if (this.saving) await this.saving;
+    const p = Promise.resolve().then(work);
+    const held = this.held = p.then(() => {}, () => {});
+    try { return await p; } finally {
+      if (this.held === held) this.held = null;
+      if (this.dirty) this.changed();
+    }
+  }
+
   async writeFile({ force = false } = {}) {
+    while (this.held) await this.held;
     // A save already under way covers this one only if it went to the same file (a Save As
     // meanwhile still has to write the new one).
     if (this.saving) { const to = this.savingTo; await this.saving; if (!this.dirty && to === this.path) return { ok: true }; }

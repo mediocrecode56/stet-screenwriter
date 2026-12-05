@@ -100,10 +100,17 @@ export class DriveUI {
 
   async pull(path) {
     if (path !== this.session.path) return;
-    await this.backup(); // (this version, kept in Backups before the other replaces it)
-    const r = await this.api.invoke('drive:pull', path);
-    if (!r.ok) { dlg.alertBox('GOOGLE DRIVE', 'The version in Google Drive could not be opened. This one stays as it is.', r.error); return; }
-    await this.reload(path);
+    // This version, kept in Backups before the other replaces it: if it can't be, nothing is replaced.
+    const kept = await this.backup();
+    if (kept && kept.ok === false) { dlg.alertBox('GOOGLE DRIVE', 'This version could not be kept in Backups first, so the version in Google Drive was not opened. This one stays as it is.', kept.error); return; }
+    // No save meanwhile: an autosave landing after the pull would write this version back over it.
+    const r = await this.session.holdWrites(async () => {
+      if (path !== this.session.path) return { ok: true };
+      const r = await this.api.invoke('drive:pull', path);
+      if (r.ok) await this.reload(path);
+      return r;
+    });
+    if (!r.ok) dlg.alertBox('GOOGLE DRIVE', 'The version in Google Drive could not be opened. This one stays as it is.', r.error);
   }
 
   async keep(path) {

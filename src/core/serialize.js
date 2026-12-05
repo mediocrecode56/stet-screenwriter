@@ -25,9 +25,10 @@ export function toPayload(doc, appVersion) {
   const s = doc.settings;
   const comments = {};
   const used = referencedComments(doc.blocks);
-  for (const id of Object.keys(doc.comments).sort()) {
-    if (!used.has(id)) continue;
-    const c = doc.comments[id];
+  // (an anchor whose note was never there, pasted from another program, gets an empty one: the file
+  // then opens without a warning that a note lost its text)
+  for (const id of [...used].sort()) {
+    const c = Object.hasOwn(doc.comments, id) ? doc.comments[id] : { text: '', created: '', modified: '' };
     comments[id] = { text: c.text, created: c.created, modified: c.modified };
     if (c.pinned) comments[id].pinned = true; // (only when set: older files stay as they were)
     if (c.pinned && Number.isFinite(c.pinOrder)) comments[id].pinOrder = c.pinOrder; // its place among the pinned (higher: nearer the top)

@@ -4,6 +4,10 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.6 · 5 Dec 2026
+
+Bug sweep. `Session.holdWrites(work)` (renderer/session.js): clears the autosave timer, waits for a save under way, and makes `writeFile` wait until `work` ends; edits made meanwhile are saved afterwards to the path as it is then. Used by the title rename (a save mid-rename recreated the old file) and by `DriveUI.pull` (an autosave after `drive:pull` wrote the local version back over the pulled one, and `known()` had already refreshed the mtime so no conflict was raised); pull now stops if `backup:create` fails. `checkRecovery` calls `releaseCurrent()` before loading (File > Recover Unsaved Work dropped pending edits). `doc:rename` skips the "already exists" check when only the case changes (win32, darwin). New `core/clipnotes.js`: copy puts `application/x-stet-notes` (the notes anchored in the fragment) on the clipboard and in `lastCopy`; paste adopts notes the document lacks, never replacing one. `toPayload` iterates the referenced ids and writes an empty body for an anchor with none (output unchanged otherwise). Tests: `test/unit/sweep-0605.test.js` (8); files.app.js: case-only rename, and the Open Recent dismiss check now waits with `app.until` (it raced the two IPC calls since 0.60.5). Full e2e in WinTest: 517 passed.
+
 ## 0.60.5 · 3 Dec 2026
 
 Share the cloud glyph, warning and state labels across the title, flyout and Recent dialog. Use the open session’s dirty state for its row and reload status after list changes.

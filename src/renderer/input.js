@@ -11,6 +11,7 @@ import { MAC } from '../core/keys.js';
 import { ALIGNS } from '../core/format.js';
 import { cueName, TYPES, HIGHLIGHT_COLORS, STYLES } from '../core/model.js';
 import { suggestCue } from '../core/cast.js';
+import { notesOf, adoptNotes } from '../core/clipnotes.js';
 
 export class Input {
   constructor({ textarea, view, editor, onCommandKey, onCommentClick }) {
@@ -22,6 +23,7 @@ export class Input {
     this.goalCol = null;
     this.composing = false;
     this.lastCopy = null;
+    this.comments = () => null; // the open screenplay's notes (app.js): copied and pasted with their text
     this.drag = null;
     this.names = () => [];  // the cast in suggestion order (app.js)
     this.onCue = null;      // a character cue was finished: its name
@@ -360,9 +362,13 @@ export class Input {
     if (!ed.hasSelection() || (cut && this.held)) return;
     const frag = ed.fragment();
     const text = toPlainText(frag);
+    const notes = notesOf(frag, this.comments());
     e.clipboardData.setData('text/plain', text);
-    try { e.clipboardData.setData('application/x-stet-fragment', JSON.stringify(frag)); } catch { /* custom formats unsupported */ }
-    this.lastCopy = { text, frag };
+    try {
+      e.clipboardData.setData('application/x-stet-fragment', JSON.stringify(frag));
+      e.clipboardData.setData('application/x-stet-notes', JSON.stringify(notes));
+    } catch { /* custom formats unsupported */ }
+    this.lastCopy = { text, frag, notes };
     if (cut) { ed.backspace(); this.after(); }
   }
 
@@ -372,9 +378,15 @@ export class Input {
     const dt = e.clipboardData;
     let frag = null;
     const custom = dt.getData('application/x-stet-fragment');
-    if (custom) { try { frag = cleanFragment(JSON.parse(custom)); } catch { frag = null; } }
+    let notes = null;
+    if (custom) {
+      try { frag = cleanFragment(JSON.parse(custom)); } catch { frag = null; }
+      try { notes = JSON.parse(dt.getData('application/x-stet-notes') || 'null'); } catch { notes = null; }
+    }
     const text = dt.getData('text/plain');
-    if (!frag && this.lastCopy && text === this.lastCopy.text) frag = this.lastCopy.frag;
+    if (!frag && this.lastCopy && text === this.lastCopy.text) ({ frag, notes } = this.lastCopy);
+    // (the notes on the pasted text come with it, where this screenplay doesn't have them)
+    if (frag) adoptNotes(this.comments(), frag, notes);
     if (!frag) {
       if (!text) return;
       const norm = text.replace(/\r\n?/g, '\n');

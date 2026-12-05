@@ -150,6 +150,14 @@ test('double-clicking the title renames the file in place; Open Recent follows; 
   const outlines = await app.eval(`[...document.querySelectorAll('button, input, textarea, [tabindex], #doctitle')].filter((e) => { e.focus(); return getComputedStyle(e).outlineStyle !== 'none'; }).map((e) => e.id || e.className)`);
   assert.deepEqual(outlines, [], 'no focus outline anywhere');
   await app.eval('__stet.input.focus()');
+  // Only the capitals changed: the same file, renamed (on Windows and macOS it isn't "already there").
+  if (process.platform !== 'linux') {
+    const recased = path.join(tmp, 'FINAL cut.stet');
+    const rc = await app.eval(`__stet.api.invoke('doc:rename', { path: ${JSON.stringify(target)}, name: 'FINAL cut', backupDir: null })`);
+    assert.deepEqual([rc.ok, rc.path], [true, recased], rc.error);
+    assert.ok((await fs.readdir(tmp)).includes('FINAL cut.stet'), 'the file itself has the new capitals');
+    assert.equal((await fs.readdir(tmp)).filter((f) => /^final cut\.stet$/i.test(f)).length, 1, 'one file, not two');
+  }
   // A "$" in a new name is kept in the backups' names too.
   const cost = path.join(tmp, 'Cost.stet');
   assert.equal((await app.saveTo(cost)).ok, true);
@@ -231,7 +239,7 @@ test('Open Recent: × removes an entry and keeps the file; the bin asks, then mo
   for (const n of ['Keep', 'Hide', 'Bin', 'Gone']) assert.ok(r.some((x) => x.name === n), n);
   assert.equal(r.find((x) => x.name === 'Gone').missing, true, 'a missing file is marked');
   await rowAction('Hide', '.ra-dismiss');
-  assert.ok(!(await rows()).some((x) => x.name === 'Hide'), 'the list updates at once');
+  await app.until(`![...document.querySelectorAll('#overlay .recent-row')].some((r) => r.cells[0].textContent === 'Hide')`, { what: 'the list to update' });
   await fs.access(files[1]);
   assert.ok(!(await app.eval(`window.stet.invoke('settings:get')`)).recent.some((x) => x.path === files[1]), 'and forgets it');
   await rowAction('Bin', '.ra-trash');

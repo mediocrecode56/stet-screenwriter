@@ -338,7 +338,9 @@ function registerIpc() {
     if (!clean) return { ok: false, error: 'Invalid name.' };
     const target = path.join(path.dirname(file), clean + '.stet');
     if (target === file) return { ok: true, path: file };
-    try { await fs.access(target); return { ok: false, error: 'A file with that name already exists.' }; } catch { /* free */ }
+    // Only the capitals changed: on Windows and macOS that is the same file, which is not "taken".
+    const sameFile = process.platform !== 'linux' && target.toLowerCase() === file.toLowerCase();
+    if (!sameFile) { try { await fs.access(target); return { ok: false, error: 'A file with that name already exists.' }; } catch { /* free */ } }
     try {
       await fs.rename(file, target);
       const oldB = backupDirFor(file, backupDir), newB = backupDirFor(target, backupDir);
