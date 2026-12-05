@@ -78,6 +78,9 @@ lessons go at the end of their section. Update this file whenever new feedback a
   +GUIDELINE), under the passage (owner, 0.60.3).
 - What a review covers is the writer's choice, in one plain window (Revise > SCOPE): the element types
   for every screenplay, the scenes for this one. A scene left out is not sent at all (owner, 0.60.3).
+  A small PAGES row there reviews a range of pages instead of the whole screenplay ("Pages [ ] to [ ]
+  of N", ALL for every page); kept with the screenplay, and the other pages are not sent, not even as
+  context (owner, 0.60.7).
 - Choosing pages to print is visual: a row of page cells over the preview (a click picks one, a drag a
   run, ALL every page), always saying the same as the Pages field; the preview zooms like the script,
   − and + or Ctrl+wheel (owner, 0.60.3).
@@ -149,6 +152,10 @@ and live in core/format.js; change them only on the owner's word.
   script leaves the computer only through Revise, which the writer runs. The one addition, asked
   for by the owner: the guidelines (passages the writer set aside, their notes) go to Claude or
   Codex when one is added or removed, for the one sentence of direction.
+- Safety (owner, 0.60.7): a screenplay file, however it was made, can never make STET write outside
+  its own folders or put markup in the window; only STET's own window may ask the app for anything;
+  updates come only from STET's GitHub releases with GitHub's checksum; Revise's fact checks search the
+  web but never open an address the script could have chosen; sign-in tokens never travel in a URL.
 - The review must never go quiet because of the guidelines: what they hold back stays in sight
   (HELD BACK), a clear error is always shown, and a strict review ignores them all.
 - Google Drive sync, asked for by the owner (0.60.3), is the other way a screenplay leaves the

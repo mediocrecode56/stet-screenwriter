@@ -494,6 +494,38 @@ test('SCOPE: the elements reviewed (every screenplay) and the scenes left out (t
   assert.equal(await app.eval('__stet.settings().reviewTypes'), null);
 });
 
+test('SCOPE > PAGES: only the pages chosen are sent, kept in the screenplay; ALL goes back to the whole of it', async () => {
+  // Three pages or more: a scene of numbered lines each, so where a page starts is plain from the text.
+  const long = [];
+  for (let s = 1; s <= 12; s++) { long.push(['scene', `INT. ROOM ${s} - DAY`]); for (let k = 1; k <= 6; k++) long.push(['action', `Line ${s}.${k} of the room.`]); }
+  await app.load(long, {}, 'PAGES');
+  const nPages = await app.eval('__stet.view.pages.length');
+  assert.ok(nPages >= 3, `a script of ${nPages} pages`);
+  const onPage2 = await app.eval(`(() => { const p = __stet.view.pages[1]; return [...new Set(p.items.map((it) => __stet.editor.blocks[it.bi].text))]; })()`);
+  const open = async () => {
+    await app.eval(`document.querySelector('#rev [data-act="scope"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
+    await app.until(`!!document.querySelector('#overlay .scope-dlg .sc-pages')`, { what: 'the SCOPE window with its pages' });
+  };
+  const save = async () => { await app.eval(`[...document.querySelectorAll('#overlay .btn')].find((b) => b.textContent === 'Save').click()`); await app.until(`!document.querySelector('#overlay .dlg')`); };
+  await open();
+  assert.deepEqual(await app.eval(`[...document.querySelectorAll('#overlay .sc-pg')].map((i) => +i.value)`), [1, nPages], 'every page to begin with');
+  await app.eval(`(() => { const [a, b] = document.querySelectorAll('#overlay .sc-pg'); a.value = 2; b.value = 2; })()`);
+  await save();
+  assert.deepEqual(await app.eval('__stet.revision.doc.revision.pages'), [2, 2], 'kept with the screenplay');
+  const n0 = mock.requests.length;
+  await review();
+  const sent = mock.requests.slice(n0).map((r) => r.body?.messages?.[0]?.content).filter((c) => typeof c === 'string' && c.includes('<review>'));
+  const all = sent.join(' ');
+  const els = sent.flatMap(elementsOf).map((e) => e.text);
+  assert.ok(els.length && els.every((t) => onPage2.includes(t)), 'only page 2 is reviewed');
+  assert.ok(!all.includes('Line 1.1 ') && !all.includes('ROOM 12'), 'the other pages are not sent, not even as context');
+  // ALL: the whole screenplay again, and nothing kept for it.
+  await open();
+  await app.eval(`[...document.querySelectorAll('#overlay .sc-k .tb')].find((b) => b.textContent === 'ALL').click()`);
+  await save();
+  assert.equal(await app.eval('__stet.revision.doc.revision.pages'), undefined);
+});
+
 // ---- through Claude Code ----
 
 const FAKE = path.join(ROOT, 'test', 'helpers', 'fake-claude-code.mjs');
@@ -634,5 +666,5 @@ test('factual claims are each checked by a small model with web search: a wrong 
   const check = (await calls()).find((c) => c.stdin.includes('<claim>'));
   assert.ok(check, 'the claim was checked');
   const at = (flag) => check.args[check.args.indexOf(flag) + 1];
-  assert.deepEqual([at('--model'), at('--tools'), at('--allowedTools')], ['claude-haiku-5-5', 'WebSearch,WebFetch', 'WebSearch,WebFetch']);
+  assert.deepEqual([at('--model'), at('--tools'), at('--allowedTools')], ['claude-haiku-5-5', 'WebSearch', 'WebSearch']);
 });

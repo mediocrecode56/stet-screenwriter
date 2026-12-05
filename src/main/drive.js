@@ -187,7 +187,8 @@ export class Drive {
     this.states.clear();
     await fs.rm(this.tokenFile, { force: true }).catch(() => {});
     this.save({ email: '' });
-    if (token) await this.fetch(`${this.urls.revoke}?` + new URLSearchParams({ token }), { method: 'POST' }).catch(() => {});
+    // (the token in the request's body, never its address, which proxies and logs can keep)
+    if (token) await this.fetch(this.urls.revoke, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }).toString() }).catch(() => {});
     this.emit('drive:account', await this.status());
     return { ok: true };
   }

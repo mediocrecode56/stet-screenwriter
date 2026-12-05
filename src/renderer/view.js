@@ -438,7 +438,7 @@ export class View {
               const m = rm[k];
               const a = Math.max(m.s, ls), z = Math.min(m.e, le === b.text.length ? le : le + 1);
               if (z <= a) continue;
-              revHTML += `<div class="revr r-${m.cat}${m.cur ? ' cur' : ''}${m.hov ? ' hov' : ''}"${m.id ? ` data-f="${m.id}"` : ''} style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${this.row}px"></div>`;
+              revHTML += `<div class="revr r-${m.cat}${m.cur ? ' cur' : ''}${m.hov ? ' hov' : ''}"${m.id ? ` data-f="${esc(m.id)}"` : ''} style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${this.row}px"></div>`;
             }
           }
           if (hasSp) {

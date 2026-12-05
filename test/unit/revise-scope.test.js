@@ -65,3 +65,39 @@ test('the scenes left out are saved in the file by their headings, and come back
   odd.revision.skip = [1, 4, 99, 'x'];
   assert.deepEqual(deserialize(JSON.stringify(odd)).doc.revision.skip.length, 1);
 });
+
+test('a page range: only the blocks printed on those pages are sent, not even the others as context', async () => {
+  const { pageRange, outsidePages } = await import('../../src/core/revision.js');
+  assert.equal(pageRange(null, 10), null);
+  assert.equal(pageRange([1, 10], 10), null, 'every page: the whole screenplay');
+  assert.equal(pageRange([0, 99], 10), null);
+  assert.deepEqual(pageRange([7, 3], 10), [3, 7], 'reversed: put right');
+  assert.deepEqual(pageRange(['2', '4'], 10), [2, 4], 'from the inputs');
+  assert.deepEqual(pageRange([12, 15], 10), [10, 10], 'past the end: the last page');
+  assert.equal(pageRange(['x', 2], 10), null);
+  const blocks = script();
+  // Three pages: the kitchen, the yard (whose action runs on to page 3), the hall.
+  const pages = [
+    { items: [{ bi: 0 }, { bi: 1 }, { bi: 2 }, { bi: 3 }] },
+    { items: [{ bi: 4 }, { bi: 5 }] },
+    { items: [{ bi: 5 }, { bi: 6 }, { bi: 7 }] },
+  ];
+  assert.deepEqual(outsidePages(blocks, pages, null), new Array(8).fill(false));
+  assert.deepEqual(outsidePages(blocks, pages, [3, 3]), [true, true, true, true, true, false, false, false], 'a block split over pages counts on both');
+  const text = buildChunks(blocks, { outside: outsidePages(blocks, pages, [2, 2]), target: 10 }).map(chunkPrompt).join('\n');
+  assert.ok(text.includes('dog') && !text.includes('Mara') && !text.includes('KITCHEN') && !text.includes('Silence'), text);
+});
+
+test('the page range is saved in the file and comes back; a bad one is dropped', () => {
+  const d = newDocument();
+  d.blocks = script();
+  d.revision = { ignored: [], pages: [2, 5] };
+  const json = serialize(d);
+  assert.deepEqual(JSON.parse(json).revision.pages, [2, 5]);
+  assert.deepEqual(deserialize(json).doc.revision.pages, [2, 5]);
+  for (const bad of [[5, 2], [0, 3], [1.5, 2], 'x', [1]]) {
+    const j = JSON.parse(json);
+    j.revision.pages = bad;
+    assert.equal(deserialize(JSON.stringify(j)).doc.revision.pages, undefined, JSON.stringify(bad));
+  }
+});

@@ -84,6 +84,10 @@ function castPayload(doc) {
   return cast.length ? { cast } : {};
 }
 
+function validPages(r) {
+  return Array.isArray(r) && r.length === 2 && r.every((x) => Number.isInteger(x) && x >= 1 && x <= 100000) && r[0] <= r[1];
+}
+
 function revisionPayload(doc) {
   const rv = doc.revision || {};
   const out = {};
@@ -95,6 +99,8 @@ function revisionPayload(doc) {
     doc.blocks.forEach((b, i) => { if (b.type === 'scene' && skip.has(b.id)) at.push(i); });
     if (at.length) out.skip = at;
   }
+  // The pages reviews cover (1-based, inclusive); none means the whole screenplay.
+  if (validPages(rv.pages)) out.pages = rv.pages.slice();
   return Object.keys(out).length ? { revision: out } : {};
 }
 
@@ -208,7 +214,8 @@ export function deserialize(json) {
   const meta = p.meta || {};
   const now = new Date().toISOString();
   const doc = {
-    meta: { id: str(meta.id) || uuid(), created: str(meta.created) || now, modified: str(meta.modified) || now },
+    // (the id names the screenplay's recovery copy and backups folder: never a path, whatever the file says)
+    meta: { id: /^[\w-]{1,64}$/.test(str(meta.id)) ? meta.id : uuid(), created: str(meta.created) || now, modified: str(meta.modified) || now },
     settings, titlePage, blocks, comments,
     revision: { ignored: [] },
     cast: readCast(p.cast),
@@ -229,5 +236,6 @@ export function deserialize(json) {
     const skip = [...new Set(rv.skip.filter((i) => Number.isInteger(i) && blocks[i] && blocks[i].type === 'scene').map((i) => blocks[i].id))];
     if (skip.length) doc.revision.skip = skip;
   }
+  if (rv && validPages(rv.pages)) doc.revision.pages = rv.pages.slice();
   return { doc, warnings, migratedFrom };
 }

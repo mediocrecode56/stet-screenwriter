@@ -123,7 +123,8 @@ export async function checkFactCli(cli, system, prompt, signal) {
   try {
     const systemFile = path.join(dir, 'system.txt');
     await fs.writeFile(systemFile, system);
-    const tools = ['--tools', 'WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch', ...BARE.slice(2)];
+    // Web searches only: never a page fetched at an address the script's own text could have chosen.
+    const tools = ['--tools', 'WebSearch', '--allowedTools', 'WebSearch', ...BARE.slice(2)];
     const r = await run(cli, ['-p', '--output-format', 'json', '--model', FACT_MODEL, '--effort', 'low', '--system-prompt-file', systemFile, ...tools], { cwd: dir, input: prompt, signal, timeoutMs: 120000 });
     const halt = stopped(r, 'Claude Code');
     if (halt) return halt;

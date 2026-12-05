@@ -196,15 +196,21 @@ export async function pruneBackups(dir, retentionDays, primaryValid, now = Date.
  * <docId>.json sidecar. They exist only while a document has changes that are
  * not yet in its real file; a clean save or close removes them.
  */
+/** A recovery id: a plain name, never a path that could reach outside the recovery folder. */
+export const safeId = (id) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id);
+const checkId = (id) => { if (!safeId(id)) throw new Error('Invalid recovery id.'); };
+
 export class Recovery {
   constructor(dir) { this.dir = dir; }
 
   async write(id, info, json) {
+    checkId(id);
     await atomicWrite(path.join(this.dir, id + '.stet'), await encode(json));
     await atomicWrite(path.join(this.dir, id + '.json'), Buffer.from(JSON.stringify({ ...info, id, time: Date.now() })), { verify: null });
   }
 
   async clear(id) {
+    if (!safeId(id)) return;
     await fs.rm(path.join(this.dir, id + '.stet'), { force: true });
     await fs.rm(path.join(this.dir, id + '.json'), { force: true });
   }
@@ -218,6 +224,7 @@ export class Recovery {
       if (!n.endsWith('.json')) continue;
       try {
         const info = JSON.parse(await fs.readFile(path.join(this.dir, n), 'utf8'));
+        if (!safeId(info.id)) continue;
         const file = path.join(this.dir, info.id + '.stet');
         if (await isValidDocument(file)) out.push({ ...info, file });
       } catch { /* unreadable sidecar: ignore */ }
@@ -225,5 +232,5 @@ export class Recovery {
     return out.sort((a, b) => b.time - a.time);
   }
 
-  backupDir(id) { return path.join(this.dir, 'backups', id); }
+  backupDir(id) { checkId(id); return path.join(this.dir, 'backups', id); }
 }

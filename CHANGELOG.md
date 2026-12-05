@@ -2,6 +2,20 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.7 · 5 Dec 2026
+
+### FEATURES
+
+- Revise can review a range of pages instead of the whole screenplay: choose them under SCOPE. Only those pages are sent.
+
+### BUGS, PERFORMANCE
+
+- A screenplay file from someone else can no longer make STET save anything outside its own folders, or change how the window looks.
+- Updates are only installed from STET's own releases, and only when they match the checksum GitHub publishes.
+- Revise's fact checks only search the web; they never open a web address taken from your script.
+- Disconnecting Google Drive ends the sign-in at Google more privately.
+- Printing keeps its temporary copy of your screenplay in a private folder, removed as soon as it prints.
+
 ## 0.60.6 · 5 Dec 2026
 
 ### BUGS, PERFORMANCE

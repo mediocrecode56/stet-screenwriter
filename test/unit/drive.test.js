@@ -196,7 +196,9 @@ test('disconnecting forgets the sign-in; a sign-in Google ended disconnects and 
   const file = await screenplay('Ends', 'x');
   await d.opened(file);
   await until(() => d.isLinked(file), 'sent');
+  const before = g.signIns();
   await d.signOut();
+  assert.equal(g.signIns(), before - 1, 'the sign-in is ended at Google too (its token in the body, not the address)');
   assert.equal((await d.status()).signedIn, false);
   await assert.rejects(fs.access(d.tokenFile));
   assert.equal(d.isLinked(file), true, 'which file is which is kept for connecting again');

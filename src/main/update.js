@@ -69,6 +69,14 @@ export function parseRelease(json) {
   return { version, notes, page: json.html_url || RELEASES_URL, assets };
 }
 
+/** From GitHub (the only source of a released STET): an HTTPS download from STET's own releases,
+ *  with the SHA-256 GitHub publishes for it, so a file that differs at all is never installed.
+ *  (Another source, only for the tests and development runs, is taken as it is.) */
+export function trustedAsset(asset, source = LATEST_API) {
+  if (source !== LATEST_API) return true;
+  return typeof asset.url === 'string' && asset.url.startsWith(REPO_URL + '/releases/download/') && /^[0-9a-f]{64}$/.test(asset.sha256 || '');
+}
+
 /**
  * Asks GitHub for the newest release.
  * → { status: 'available', version, current, notes, page, assets } | { status: 'current', version } | { status: 'error', message }
@@ -218,6 +226,7 @@ export class Updater {
     const mode = this.mode(rel);
     const asset = rel.assets[mode === 'patch' ? patchAsset(this.electron) : ASSETS[mode]];
     if (!asset || !asset.url) throw new UpdateError('This version has no download for your copy of STET. Download it from the website instead.');
+    if (!trustedAsset(asset, this.url)) throw new UpdateError("This update couldn't be checked against GitHub, so it was not downloaded. Download it from the website instead.");
     this.abort = new AbortController();
     try {
       await fs.rm(this.dir, { recursive: true, force: true }).catch(() => {});

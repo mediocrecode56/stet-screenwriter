@@ -10,7 +10,7 @@
 import {
   buildChunks, chunkPrompt, validateFindings, planApply, afterApply, locateAll, shownRange,
   applyUserLists, listsPrompt, estimate, normalize, ignoreEntry, isApplied, sortByText, revisionIgnores,
-  CATEGORIES, CATEGORY_LABEL, DECISION_LABEL, MODEL, reviewTypes, ELEMENT_ORDER,
+  CATEGORIES, CATEGORY_LABEL, DECISION_LABEL, MODEL, reviewTypes, ELEMENT_ORDER, pageRange, outsidePages,
 } from '../core/revision.js';
 import { TYPE_LABEL } from '../core/model.js';
 import { macKeys } from '../core/keys.js';
@@ -158,8 +158,10 @@ export class Revision {
     }
     const viaCli = status.source === 'claude-code';
     const blocks = this.editor.blocks.slice(); // snapshot: blocks are immutable values
-    const types = this.types(), chunks = buildChunks(blocks, { types, skip: this.skipped() });
-    if (!chunks.length) { dlg.alertBox('NOTHING TO REVIEW', types.size ? 'There is nothing to review yet in the elements and scenes chosen under SCOPE.' : 'No element is chosen under SCOPE.'); return; }
+    const range = this.pageRange();
+    const types = this.types(), chunks = buildChunks(blocks, { types, skip: this.skipped(), outside: outsidePages(blocks, this.view.pages, range) });
+    if (!chunks.length) { dlg.alertBox('NOTHING TO REVIEW', types.size ? 'There is nothing to review yet in the elements, scenes and pages chosen under SCOPE.' : 'No element is chosen under SCOPE.'); return; }
+    const where = range ? (range[0] === range[1] ? ` on page ${range[0]}` : ` on pages ${range[0]}–${range[1]}`) : '';
     const est = estimate(chunks);
     const words = this.editor.words;
     if (!this.getSettings().reviewConsent) {
@@ -167,7 +169,7 @@ export class Revision {
       const v = await dlg.open({
         title: strict ? 'STRICT REVIEW' : 'REVISE', sub: MODEL,
         body: dlg.h('div', { class: 'body', style: 'max-width:560px' },
-          dlg.h('p', {}, `Send this screenplay's ${typesText(types)} (about ${words.toLocaleString()} words) to Claude for a review? Claude reads it in the language it is written in.`),
+          dlg.h('p', {}, `Send this screenplay's ${typesText(types)}${where}${range ? '' : ` (about ${words.toLocaleString()} words)`} to Claude for a review? Claude reads it in the language it is written in.`),
           dlg.h('p', { class: 'hint' }, `${est.requests} request${est.requests === 1 ? '' : 's'}, roughly ${est.inputTokens.toLocaleString()} input tokens plus Claude's reasoning and answers, ${viaCli ? 'through Claude Code on your Claude sign-in (counts toward your plan usage)' : 'billed to your Anthropic API account'}. Scene headings and character names are sent as context; the title page and your notes are not sent. Factual claims are each checked with a few web searches by a smaller model. Nothing in the script changes until you accept a suggestion.`),
           strict ? dlg.h('p', { class: 'hint' }, 'A strict review leaves your guidelines out: everything Claude finds is shown.') : null,
           this.findings.length ? dlg.h('p', { class: 'hint' }, 'The current suggestions and your decisions on them will be replaced by the new review.') : null,
@@ -557,6 +559,9 @@ export class Revision {
   /** The scenes left out of reviews in this screenplay: their headings' block ids. */
   skipped() { return new Set((this.doc && this.doc.revision && this.doc.revision.skip) || []); }
 
+  /** The pages reviews cover in this screenplay, [from, to], or null for all of them. */
+  pageRange() { return pageRange(this.doc && this.doc.revision && this.doc.revision.pages, this.view.pages.length); }
+
   /** SCOPE: which elements Revise reviews (every screenplay) and which scenes of this one. */
   async scopeDialog() {
     const types = this.types(), skip = this.skipped();
@@ -572,9 +577,17 @@ export class Revision {
     const recount = () => { const n = sceneRows.filter((r) => r.querySelector('input').checked).length; count.textContent = `${n} of ${sceneRows.length}`; };
     list.addEventListener('change', recount);
     recount();
+    // PAGES: a range instead of the whole screenplay.
+    const nPages = Math.max(1, this.view.pages.length), cur = this.pageRange() || [1, nPages];
+    const num = (v) => dlg.h('input', { type: 'number', class: 'sc-pg', min: 1, max: nPages, value: v, 'aria-label': 'page' });
+    const from = num(cur[0]), to = num(cur[1]);
+    const pages = dlg.h('div', { class: 'sc-pages' }, 'Pages', from, 'to', to, dlg.h('span', { class: 'sc-meta' }, `of ${nPages}`));
     const body = dlg.h('div', { class: 'body scope' },
       dlg.h('div', { class: 'sc-k' }, 'ELEMENTS', dlg.h('span', { class: 'sc-note' }, 'every screenplay')),
       dlg.h('div', { class: 'sc-els' }, ...els),
+      dlg.h('div', { class: 'sc-k' }, 'PAGES', dlg.h('span', { class: 'sc-note' }, 'this screenplay'), dlg.h('span', { class: 'grow' }),
+        dlg.h('button', { class: 'tb', onclick: () => { from.value = 1; to.value = nPages; } }, 'ALL')),
+      pages,
       dlg.h('div', { class: 'sc-k' }, 'SCENES', dlg.h('span', { class: 'sc-note' }, 'this screenplay'), count,
         dlg.h('span', { class: 'grow' }),
         sceneRows.length ? dlg.h('button', { class: 'tb', onclick: () => all(true) }, 'ALL') : null,
@@ -590,9 +603,12 @@ export class Revision {
     await this.setSettings({ reviewTypes: same ? null : chosen }); // (the usual three: no setting)
     const off = sceneRows.filter((r) => !r.querySelector('input').checked).map((r) => r.dataset.id);
     const before = [...skip].sort().join(), after = [...off].sort().join();
-    if (before !== after) {
+    const range = pageRange([from.value, to.value], this.view.pages.length);
+    const oldRange = String(this.pageRange());
+    if (before !== after || String(range) !== oldRange) {
       this.doc.revision = this.doc.revision || { ignored: [] };
       if (off.length) this.doc.revision.skip = off; else delete this.doc.revision.skip;
+      if (range) this.doc.revision.pages = range; else delete this.doc.revision.pages;
       this.session.touch();
     }
     this.render();
@@ -689,7 +705,7 @@ export class Revision {
     const r = this.run;
     if (!body && this.review && (!r || r.finished) && this.review.state === 'complete') body = '<div class="empty">No problems found. The writing reads naturally.</div>';
     const nApply = open.filter((f) => this.canApply(f)).length;
-    const foot = `<div class="rv-foot">${nApply > 1 ? '<button class="tb" data-act="all">ACCEPT ALL…</button>' : ''}<span class="grow"></span><button class="tb" data-act="scope" title="Choose the elements and scenes Revise reviews">SCOPE</button><button class="tb" data-act="guides">GUIDELINES</button><button class="tb" data-act="key">CONNECTION</button></div>`;
+    const foot = `<div class="rv-foot">${nApply > 1 ? '<button class="tb" data-act="all">ACCEPT ALL…</button>' : ''}<span class="grow"></span><button class="tb" data-act="scope" title="Choose the elements, pages and scenes Revise reviews">SCOPE</button><button class="tb" data-act="guides">GUIDELINES</button><button class="tb" data-act="key">CONNECTION</button></div>`;
     const list = this.host.querySelector('.rv-list');
     const scroll = list ? list.scrollTop : 0;
     const jump = decided.length ? `<button class="rv-jump" data-act="to-decided" title="Go to the decided suggestions">DECIDED · ${decided.length} ↓</button>` : '';

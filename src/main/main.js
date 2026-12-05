@@ -183,8 +183,17 @@ function driveUrls() {
   return { auth: base + '/auth', token: base + '/token', revoke: base + '/revoke', api: base + '/drive/v3', upload: base + '/upload/drive/v3', folder: base + '/folders/' };
 }
 
+/** Only STET's own page may ask the main process for anything (files, settings, Drive, Claude). */
+function fromApp(e) {
+  const url = e.senderFrame?.url || '';
+  return !!win && !win.isDestroyed() && e.sender === win.webContents && url.startsWith('stet://app/');
+}
+
 function handle(channel, fn) {
-  ipcMain.handle(channel, async (_e, ...args) => fn(...args));
+  ipcMain.handle(channel, async (e, ...args) => {
+    if (!fromApp(e)) throw new Error('Refused: not from the STET window.');
+    return fn(...args);
+  });
 }
 
 function registerIpc() {
@@ -323,6 +332,7 @@ function registerIpc() {
     }
   });
   handle('doc:save', async ({ path: file, rev, json, force, sync }) => {
+    if (typeof file !== 'string' || !/\.stet$/i.test(file)) return { ok: false, error: 'STET saves only .stet screenplays.' };
     const r = await queue.save(file, rev, json, { force });
     if (r.ok && !r.skipped && !(probeDir && path.dirname(file) === probeDir)) {
       addRecent(file, true);
@@ -439,7 +449,7 @@ function registerIpc() {
   // Stepping on the timeline locks the pointer; a modifier key held is no user gesture, so the
   // page can't ask for the lock itself. The code is fixed: nothing from the page runs here.
   handle('win:fullscreen', (on) => { if (win && !win.isDestroyed() && win.isFullScreen() !== !!on) win.setFullScreen(!!on); return true; }); // focus mode
-  ipcMain.handle('pointer:lock', (e) => e.sender.executeJavaScript('window.__stetPointerLock?.()', true).then(() => true, () => false));
+  ipcMain.handle('pointer:lock', (e) => !fromApp(e) ? false : e.sender.executeJavaScript('window.__stetPointerLock?.()', true).then(() => true, () => false));
   // Tests and `npm run mem` only: the memory of each of STET's processes (and of this one's own JavaScript).
   handle('e2e:memory', () => E2E && {
     main: process.memoryUsage(),
@@ -463,7 +473,7 @@ function registerIpc() {
   });
 
   handle('export:pdf', async ({ json, options, name, file }) => {
-    let target = file;
+    let target = typeof file === 'string' && /\.pdf$/i.test(file) ? file : null; // (a file named by the window: a PDF, nothing else)
     if (!target) {
       const r = await dialog.showSaveDialog(win, {
         defaultPath: path.join(settings.get().lastExportDir || settings.get().defaultDir || defaultDir(), (name || 'Screenplay') + '.pdf'),
@@ -482,11 +492,15 @@ function registerIpc() {
   });
 
   handle('print:html', async ({ html }) => {
-    const tmp = path.join(os.tmpdir(), `stet-print-${process.pid}-${Date.now()}.html`);
+    // In a folder of its own (only this user can read it), gone once printed.
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'stet-print-'));
+    const tmp = path.join(tmpDir, 'print.html');
     // The page names the script font's files bare; they are read from the app's own folder.
     const fonts = pathToFileURL(path.join(SRC, 'fonts') + path.sep).href;
     await fs.writeFile(tmp, html.replaceAll('url("STETCourier-', `url("${fonts}STETCourier-`), 'utf8');
     const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
+    pw.webContents.on('will-navigate', (e) => e.preventDefault());
+    pw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     try {
       await pw.loadFile(tmp);
       return await new Promise((resolve) => {
@@ -496,7 +510,7 @@ function registerIpc() {
       });
     } finally {
       pw.destroy();
-      fs.rm(tmp, { force: true }).catch(() => {});
+      fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
   });
 

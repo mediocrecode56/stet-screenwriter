@@ -51,7 +51,10 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
       tokens.add(a);
       return send(res, 200, { access_token: a, expires_in: 3600 });
     }
-    if (u.pathname === '/revoke') { refresh.delete(u.searchParams.get('token')); return send(res, 200, {}); }
+    if (u.pathname === '/revoke') { // (like Google: in the body; the address must not carry it)
+      if (u.searchParams.has('token')) return send(res, 400, { error: 'token in the address' });
+      refresh.delete(new URLSearchParams(body.toString()).get('token')); return send(res, 200, {});
+    }
     if (!tokens.has((req.headers.authorization || '').replace(/^Bearer /, ''))) return send(res, 401, { error: { message: 'Invalid Credentials' } });
     if (failNext.length) { const status = failNext.shift(); return send(res, status, { error: { message: 'slow down', errors: [{ reason: status === 403 ? 'userRateLimitExceeded' : 'rateLimitExceeded' }] } }); }
 
@@ -110,6 +113,8 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
     edit: (id, bytes) => { const f = files.get(id); f.bytes = bytes; touch(f); },
     trash: (id) => { files.get(id).trashed = true; },
     revokeAll: () => { refresh.clear(); tokens.clear(); },
+    /** How many sign-ins (refresh tokens) are still good. */
+    signIns: () => refresh.size,
     uploads: () => log.filter((l) => l.path.startsWith('/upload/')).length,
     close: () => new Promise((ok) => server.close(ok)),
   };

@@ -53,6 +53,24 @@ export function skippedBlocks(blocks, skip) {
   }
   return out;
 }
+/** A page range kept for reviews, `[from, to]` (1-based, inclusive), clamped to `n` pages; null when it is
+ *  missing, unreadable or covers every page (the whole screenplay). */
+export function pageRange(range, n) {
+  if (!Array.isArray(range) || range.length !== 2 || !(n > 0)) return null;
+  let [a, b] = range.map((x) => Math.trunc(Number(x)));
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  if (a > b) [a, b] = [b, a];
+  a = Math.max(1, Math.min(n, a)); b = Math.max(1, Math.min(n, b));
+  return a <= 1 && b >= n ? null : [a, b];
+}
+/** For each block, whether no line of it is printed on pages `range` (see pageRange; `pages` from layout.paginate). */
+export function outsidePages(blocks, pages, range) {
+  const r = pageRange(range, pages ? pages.length : 0);
+  const out = new Array(blocks.length).fill(!!r);
+  if (!r) return out;
+  for (let p = r[0] - 1; p < r[1]; p++) for (const it of pages[p].items) if (it.bi < out.length) out[it.bi] = false;
+  return out;
+}
 const LABEL = { scene: 'SCENE HEADING', action: 'ACTION', character: 'CHARACTER', paren: 'PARENTHETICAL', dialogue: 'DIALOGUE', transition: 'TRANSITION', shot: 'SHOT' };
 
 export const SYSTEM_PROMPT = `You are a line editor reviewing a screenplay for language problems. The screenplay may be written in any language, and the writer may not be a native speaker of it. Your job is to find real problems and propose the smallest possible fix — never to restyle the script.
@@ -212,9 +230,11 @@ function describe(blocks, i, id) {
  * elements with short ids and carries up to `contextChars` of the preceding
  * text as read-only context.
  */
-export function buildChunks(blocks, { target = 6000, contextChars = 1200, types = REVIEWABLE, skip = null } = {}) {
+export function buildChunks(blocks, { target = 6000, contextChars = 1200, types = REVIEWABLE, skip = null, outside = null } = {}) {
   const chunks = [];
-  const out = skippedBlocks(blocks, skip); // (a scene left out is not sent at all, not even as context)
+  // A scene left out, or a block on no page of the chosen range, is not sent at all, not even as context.
+  const out = skippedBlocks(blocks, skip);
+  if (outside) for (let i = 0; i < out.length; i++) out[i] = out[i] || !!outside[i];
   let start = 0;
   while (start < blocks.length) {
     let end = start, size = 0, lastScene = -1;
@@ -577,12 +597,13 @@ export function reviewToJSON(review, blocks) {
 }
 
 const isStr = (v) => typeof v === 'string';
+const SAFE_ID = /^[\w-]{1,64}$/; // (ids go into the page's markup: a file cannot smuggle any in)
 /** Rebuild a stored review against freshly loaded blocks; invalid entries are dropped. */
 export function reviewFromJSON(r, blocks) {
   if (!r || typeof r !== 'object' || !Array.isArray(r.findings)) return null;
   const findings = [];
   for (const x of r.findings) {
-    if (!x || !isStr(x.id) || !isStr(x.original) || !isStr(x.replacement) || !CATEGORIES.includes(x.category)) continue;
+    if (!x || !isStr(x.id) || !SAFE_ID.test(x.id) || !isStr(x.original) || !isStr(x.replacement) || !CATEGORIES.includes(x.category)) continue;
     const el = Number.isInteger(x.el) && x.el >= 0 && x.el < blocks.length ? x.el : -1;
     findings.push({
       id: x.id, blockId: el === -1 ? null : blocks[el].id, ref: null,
@@ -601,7 +622,7 @@ export function reviewFromJSON(r, blocks) {
       ...(x.guide && typeof x.guide.score === 'number' ? { guide: { score: x.guide.score, notes: Array.isArray(x.guide.notes) ? x.guide.notes.filter(isStr) : [] } } : {}),
     });
   }
-  return { id: isStr(r.id) ? r.id : 'r0', at: isStr(r.at) ? r.at : null, model: isStr(r.model) ? r.model : MODEL, state: isStr(r.state) ? r.state : 'complete', ...(r.strict === true ? { strict: true } : {}), findings };
+  return { id: isStr(r.id) && SAFE_ID.test(r.id) ? r.id : 'r0', at: isStr(r.at) ? r.at : null, model: isStr(r.model) ? r.model : MODEL, state: isStr(r.state) ? r.state : 'complete', ...(r.strict === true ? { strict: true } : {}), findings };
 }
 
 /** Rough size of a review for the consent dialog. */
