@@ -11,6 +11,8 @@ import { recentCloud } from './cloud.js';
 import { HIGHLIGHT_REACH } from '../../core/model.js';
 import { paginate } from '../../core/layout.js';
 import { PAGE } from '../../core/format.js';
+import { current as sheetNow, TRIMS, PRESETS, PRESET_ORDER } from '../../core/sheet.js';
+import { buildBook, PROFILES, PROFILE_ORDER, PAPER } from '../../core/book.js';
 import { parseTime, formatTime, toAmPm, fromAmPm, label as timeLabel } from '../../core/schedule.js';
 import { fmtWords, weekScale } from '../../core/chart.js';
 
@@ -34,8 +36,33 @@ function field(label, control, hint) {
  * New document / first save setup. Returns
  * { name, dir, backup: {enabled, intervalMin, retentionDays, dir} , untitled } or null.
  */
-export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled Screenplay', dir, backup, allowUntitled = true, ok = 'Create' }) {
+export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled Screenplay', dir, backup, allowUntitled = true, ok = 'Create', kind = null, preset = 'novel' }) {
+  // A new document (kind given): a screenplay or prose, and for prose its preset.
+  let mode = kind || 'script', pre = PRESETS[preset] ? preset : 'novel';
+  const untitled = () => (mode === 'script' ? 'Untitled Screenplay' : `Untitled ${PRESETS[pre].label.replace('Plain A4', 'Document')}`);
+  if (kind) name = untitled();
   const nameIn = h('input', { type: 'text', value: name, spellcheck: false });
+  let kindRow = null;
+  if (kind) {
+    const seg = h('div', { class: 'seg kind-seg' });
+    const presetSel = h('select', {}, ...PRESET_ORDER.map((k) => h('option', { value: k, selected: k === pre, title: PRESETS[k].hint }, PRESETS[k].label)));
+    const hint = h('div', { class: 'hint' });
+    const btns = ['script', 'prose'].map((m) => h('button', { class: 'tb', type: 'button', 'data-m': m, onclick: () => setMode(m) }, m === 'script' ? 'SCRIPT' : 'PROSE'));
+    seg.append(...btns);
+    const setMode = (m) => {
+      const was = untitled();
+      mode = m;
+      pre = presetSel.value;
+      if (nameIn.value === was) nameIn.value = untitled();
+      for (const b of btns) b.classList.toggle('cur', b.dataset.m === m);
+      presetSel.disabled = m !== 'prose';
+      presetSel.style.visibility = m === 'prose' ? '' : 'hidden';
+      hint.textContent = m === 'prose' ? PRESETS[pre].hint : 'A screenplay: scene headings, action, dialogue';
+    };
+    presetSel.addEventListener('change', () => setMode('prose'));
+    setMode(mode);
+    kindRow = field('Write', h('div', { class: 'inline' }, seg, presetSel), hint);
+  }
   const dirIn = h('input', { type: 'text', value: dir, spellcheck: false });
   const browse = h('button', { class: 'btn', onclick: async () => { const d = await api.invoke('dialog:folder', dirIn.value); if (d) { dirIn.value = d; upd(); } } }, 'Browse');
   const bkOn = h('input', { type: 'checkbox', checked: backup.enabled });
@@ -55,6 +82,7 @@ export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled S
   custom.addEventListener('change', upd);
   upd();
   const body = h('div', { class: 'body' },
+    kindRow,
     field('Name', nameIn),
     field('Save in', h('div', { class: 'inline' }, dirIn, browse)),
     h('div', { style: 'height:8px' }),
@@ -64,7 +92,7 @@ export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled S
   const buttons = [{ label: 'Cancel', value: null }];
   if (allowUntitled) buttons.push({ label: 'Not now', value: 'untitled' });
   buttons.push({ label: ok, value: 'ok', primary: true });
-  const v = await open({ title, sub: 'name · location · backups', body, buttons, foot: allowUntitled ? 'Not now: write without a file — protected by crash recovery' : '' });
+  const v = await open({ title, sub: kind ? 'script or prose · name · location · backups' : 'name · location · backups', body, buttons, foot: allowUntitled ? 'Not now: write without a file — protected by crash recovery' : '' });
   if (!v) return null;
   const cfg = {
     // Characters no file name may hold are left out (and Windows drops trailing dots and spaces).
@@ -77,6 +105,8 @@ export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled S
       dir: custom.checked && bkDir.value.trim() ? bkDir.value.trim() : null,
     },
     untitled: v === 'untitled',
+    mode,
+    preset: pre,
   };
   return cfg;
 }
@@ -560,6 +590,7 @@ export async function previewDialog(doc, initial) {
   let pages = [], io = null;
   const sheetFor = (n) => sheets.querySelector(`.sheet[data-n="${n}"]`);
   const fill = (sheet, p) => {
+    if (p.pt) { sheet.innerHTML = ptSheet(p, scale) + `<div class="cap">${sheet.dataset.cap}</div>`; return; }
     const col = 9.6 * scale, row = 16 * scale;
     let s = '';
     for (const r of p.rects) s += `<div class="mk hl-${r.color}" style="left:${r.col * col}px;top:${(r.row - HIGHLIGHT_REACH.above) * row}px;width:${r.w * col}px;height:${(1 + HIGHLIGHT_REACH.above + HIGHLIGHT_REACH.below) * row}px"></div>`;
@@ -576,7 +607,8 @@ export async function previewDialog(doc, initial) {
     const frag = document.createDocumentFragment(), byEl = new Map();
     for (const p of pages) {
       const cap = p.kind === 'title' ? 'title' : p.kind === 'notes' ? 'notes' : 'p.' + p.number;
-      const sheet = h('div', { class: 'sheet', style: `width:${PAGE.cols * col}px;height:${PAGE.rows * row}px;font-size:${row}px`, 'data-cap': cap, ...(p.kind !== 'title' && p.kind !== 'notes' ? { 'data-n': String(p.number) } : {}) });
+      const k = 4 / 3 * scale;
+      const sheet = h('div', { class: 'sheet' + (p.pt ? ' prose' + (p.font === 'mono' ? ' mono' : '') : ''), style: p.pt ? `width:${p.w * k}px;height:${p.h * k}px` : `width:${PAGE.cols * col}px;height:${PAGE.rows * row}px;font-size:${row}px`, 'data-cap': cap, ...(p.kind !== 'title' && p.kind !== 'notes' ? { 'data-n': String(p.number) } : {}) });
       byEl.set(sheet, p);
       frag.appendChild(sheet);
     }
@@ -619,7 +651,7 @@ export async function previewDialog(doc, initial) {
       h('div', { class: 'pv-bar' }, strip, allBtn, h('span', { class: 'pv-zoom' }, out, zoomLabel, inn)),
       sheets));
   const v = await open({
-    title: 'PRINT / EXPORT', sub: `${total} script pages · A4 · Courier 12`, cls: 'preview', body,
+    title: 'PRINT / EXPORT', sub: sheetNow.prose ? `${total} pages · ${TRIMS[sheetNow.trim].label} · ${sheetNow.mono ? 'Courier' : 'Times'} ${sheetNow.size}` : `${total} script pages · A4 · Courier 12`, cls: 'preview', body,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Print…', value: 'print' }, { label: 'Export PDF…', value: 'pdf', primary: true }],
     init: (d, close, b) => { btns = b.slice(1); setTimeout(render, 0); },
   });
@@ -627,6 +659,80 @@ export async function previewDialog(doc, initial) {
   if (!v) return null;
   return { action: v, options: { titlePage: tp.checked, highlights: hl.checked, comments: cm.checked, range: range.value, zoom: scale } };
 }
+/** A page in points (prose, a book) as the preview draws it, `scale` of its size at 96 dpi. */
+function ptSheet(p, scale) {
+  const k = 4 / 3 * scale;
+  let s = '';
+  for (const r of p.rects) s += `<div class="mk hl-${r.color}" style="left:${r.x * k}px;top:${r.y * k}px;width:${r.w * k}px;height:${r.h * k}px"></div>`;
+  for (const u of p.notes) s += `<div class="mk" style="left:${u.x * k}px;top:${u.y * k - 1}px;width:${u.w * k}px;height:1px;border-bottom:1px dashed #000;background:none"></div>`;
+  for (const l of p.lines) {
+    const lh = (l.h || p.lead) * k;
+    s += `<div class="l${l.st ? [...l.st].map((c) => ' s' + c).join('') : ''}" style="left:${l.x * k}px;top:${l.y * k}px;font-size:${(l.size || p.size) * k}px;line-height:${lh}px;height:${lh}px${l.ws ? `;word-spacing:${l.ws * k}px` : ''}">${esc(l.text)}</div>`;
+  }
+  return s;
+}
+
+/**
+ * File > Export Book for Print: the edition (paperback, hardcover, large print), its trim, the paper
+ * and the front matter, with what the book comes to (pages, the inside margin, the spine's width for
+ * the cover) worked out as they change, and its first pages to look at. Returns the options for
+ * core/book.js, or null.
+ */
+export async function bookDialog(doc, initial) {
+  const o = { profile: 'paperback', trim: null, paper: 'cream', frontMatter: true, ...(initial || {}) };
+  const prof = h('select', {}, ...PROFILE_ORDER.map((k) => h('option', { value: k, selected: k === o.profile }, PROFILES[k].label)));
+  const trim = h('select', {});
+  const paper = h('select', {}, ...Object.entries(PAPER).map(([k, p]) => h('option', { value: k, selected: k === o.paper }, p.label)));
+  const front = h('input', { type: 'checkbox', checked: o.frontMatter });
+  const profHint = h('div', { class: 'hint' });
+  const info = h('div', { class: 'book-info' });
+  const warn = h('div', { class: 'book-warn' });
+  const sheets = h('div', { class: 'sheets book-sheets' });
+  const fillTrims = () => {
+    const P = PROFILES[prof.value], want = trim.value || o.trim || (doc.settings.prose && doc.settings.prose.trim);
+    trim.replaceChildren(...P.trims.map((t) => h('option', { value: t, selected: t === (P.trims.includes(want) ? want : P.trim) }, TRIMS[t].label)));
+    profHint.textContent = P.hint;
+  };
+  const opts = () => ({ profile: prof.value, trim: trim.value, paper: paper.value, frontMatter: front.checked });
+  let raf = 0;
+  const render = () => {
+    raf = 0;
+    const r = buildBook(doc, opts());
+    const i = r.info;
+    info.replaceChildren(
+      h('div', {}, h('b', {}, String(i.pages)), ' pages · ', i.trimLabel),
+      h('div', {}, 'inside margin ', h('b', {}, i.gutter + ' in'), ' (by page count)'),
+      h('div', {}, 'spine ', h('b', {}, i.spine + ' in'), ' on ', PAPER[paper.value].label.toLowerCase()));
+    warn.replaceChildren(...i.warnings.map((w) => h('div', {}, w)));
+    // The first pages: the front matter, a chapter opening and the running heads.
+    const k = 4 / 3 * 0.3;
+    sheets.replaceChildren(...r.pages.slice(0, 10).map((p, n) => {
+      const sh = h('div', { class: 'sheet prose' + (p.font === 'mono' ? ' mono' : ''), style: `width:${p.w * k}px;height:${p.h * k}px` });
+      sh.innerHTML = ptSheet(p, 0.3) + `<div class="cap">${p.kind === 'script' ? 'p.' + p.number : n + 1}</div>`;
+      return sh;
+    }));
+  };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(render); };
+  prof.addEventListener('change', () => { fillTrims(); schedule(); });
+  for (const x of [trim, paper, front]) x.addEventListener('change', schedule);
+  fillTrims();
+  const body = h('div', { class: 'body' },
+    h('div', { class: 'opts' },
+      field('Edition', prof, profHint),
+      field('Trim size', trim),
+      field('Paper', paper),
+      h('label', { class: 'chk' }, front, 'front matter (half title, title page, copyright)'),
+      h('div', { style: 'height:10px' }), info, warn),
+    h('div', { class: 'pv-main' }, sheets));
+  const v = await open({
+    title: 'EXPORT BOOK FOR PRINT', sub: 'print-ready interior · fonts embedded · mirrored margins', cls: 'preview book', body,
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Export PDF…', value: true, primary: true }],
+    init: () => setTimeout(render, 0),
+  });
+  if (!v) return null;
+  return opts();
+}
+
 // The preview's sizes: from a whole row of small sheets to larger than the page itself.
 const PREVIEW_ZOOMS = [0.25, 0.33, 0.42, 0.5, 0.62, 0.75, 0.9, 1, 1.2, 1.5];
 

@@ -3,8 +3,9 @@
 // Serialization is deterministic (fixed key order, sorted comment ids, no
 // runtime ids), so save(load(save(doc))) is byte-identical to save(doc).
 
-import { TYPES, HIGHLIGHT_COLORS, STYLES, makeBlock, withAlign, withText, setHighlight, writtenText, defaultDocSettings, emptyTitlePage, uuid, cueName } from './model.js';
+import { TYPES, PROSE_TYPES, HIGHLIGHT_COLORS, STYLES, makeBlock, withAlign, withText, setHighlight, writtenText, defaultDocSettings, emptyTitlePage, uuid, cueName } from './model.js';
 import { ALIGNS } from './format.js';
+import { proseSettings } from './sheet.js';
 import { reviewToJSON, reviewFromJSON } from './revision.js';
 import { readCast } from './cast.js';
 import { timecodesToJSON, timecodesFromJSON } from './timeline.js';
@@ -44,6 +45,8 @@ export function toPayload(doc, appVersion) {
       sceneSpacing: s.sceneSpacing,
       autoCapitalize: s.autoCapitalize,
       backup: { enabled: s.backup.enabled, intervalMin: s.backup.intervalMin, retentionDays: s.backup.retentionDays, dir: s.backup.dir },
+      // Optional (v0.61+): prose (a novel, a manuscript, an essay) and how its pages are set.
+      ...(s.mode === 'prose' ? { mode: 'prose', prose: proseSettings(s.prose) } : {}),
     },
     titlePage: tp,
     blocks: doc.blocks.map(blockPayload),
@@ -140,10 +143,13 @@ export function deserialize(json) {
 
   const warnings = [];
   const blocks = [];
+  // Prose (v0.61+) has elements of its own; anything of the other kind opens as the plain paragraph.
+  const prose = !!(p.settings && p.settings.mode === 'prose');
+  const KINDS = prose ? PROSE_TYPES : TYPES, PLAIN = prose ? 'prose' : 'action';
   for (const raw of p.blocks) {
     if (!raw || typeof raw !== 'object') { warnings.push('Skipped an unreadable element.'); continue; }
     let type = raw.t;
-    if (!TYPES.includes(type)) { warnings.push(`Unknown element type "${type}" opened as Action.`); type = 'action'; }
+    if (!KINDS.includes(type)) { warnings.push(`Unknown element type "${type}" opened as ${prose ? 'Prose' : 'Action'}.`); type = PLAIN; }
     const text = str(raw.x).replace(/\r\n?/g, '\n');
     const marks = [];
     if (Array.isArray(raw.m)) {
@@ -164,7 +170,7 @@ export function deserialize(json) {
     if (ALIGNS.includes(raw.a)) b = withAlign(b, raw.a);
     blocks.push(b);
   }
-  if (!blocks.length) blocks.push(makeBlock('scene', ''));
+  if (!blocks.length) blocks.push(makeBlock(prose ? 'prose' : 'scene', ''));
 
   const comments = {};
   if (p.comments && typeof p.comments === 'object') {
@@ -207,6 +213,7 @@ export function deserialize(json) {
       dir: typeof bk.dir === 'string' && bk.dir ? bk.dir : null,
     },
   };
+  if (prose) { settings.mode = 'prose'; settings.prose = proseSettings(s.prose && typeof s.prose === 'object' ? s.prose : {}); }
   const titlePage = emptyTitlePage();
   const tp = p.titlePage || {};
   for (const k of TITLE_KEYS) titlePage[k] = str(tp[k]);

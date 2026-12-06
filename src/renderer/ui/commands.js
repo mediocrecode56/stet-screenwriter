@@ -142,13 +142,17 @@ function quickSub(menu, row, load) {
 
 function showSub(menu, row, items) {
   clearTimeout(menu._hide);
-  if (menu.querySelector('.msub')) return; // already showing
+  const open = menu.querySelector('.msub');
+  if (open && open._row === row) return; // already showing
+  if (open) hideSub(menu); // (another row's)
   if (!items.length) return;
   const sub = h('div', { class: 'menu msub' });
+  sub._row = row;
+  if (items.some((it) => it.pick)) sub.classList.add('pick'); // (a choice: the one in effect marked)
   sub.addEventListener('mouseenter', () => clearTimeout(menu._hide));
   row.classList.add('sub-open');
   for (const it of items) {
-    const r = h('div', { class: 'mi' + (it.disabled ? ' disabled' : '') + (it.current ? ' cur' : ''), title: it.title || '' }, h('span', { class: 'mi-t' }, it.label));
+    const r = h('div', { class: 'mi' + (it.disabled ? ' disabled' : '') + (it.current ? ' cur' : ''), title: it.title || '' }, h('span', { class: 'mi-t' }, it.label), ...(it.keys ? [h('span', { class: 'k' }, it.keys)] : []));
     if (it.driveState) r.prepend(recentCloud(it.driveState));
     r.addEventListener('mouseup', (e) => { e.stopPropagation(); closeMenu(); setTimeout(it.run, 0); });
     sub.appendChild(r);

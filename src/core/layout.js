@@ -8,18 +8,30 @@
 
 import { ELEMENT, PAGE, spaceBefore, wrap, lineText } from './format.js';
 import { cueName } from './model.js';
+import { current, wrapProse, rowsBefore } from './sheet.js';
 
 const cache = new WeakMap();
 
-/** Wrapped line starts for a block (cached). */
+/** Wrapped line starts for a block (cached), on the current sheet (core/sheet.js). */
 export function linesOf(block) {
+  const S = current;
+  if (S.prose) {
+    let l = S.cache.get(block);
+    if (l === undefined) { l = wrapProse(block, S); S.cache.set(block, l); }
+    return l;
+  }
   let l = cache.get(block);
   if (l === undefined) {
-    l = wrap(block.text, ELEMENT[block.type].width);
+    l = wrap(block.text, (ELEMENT[block.type] || ELEMENT.action).width);
     cache.set(block, l);
   }
   return l;
 }
+
+/** Rows of body text a page holds on the current sheet. */
+export function bodyRows() { return current.prose ? current.bodyRows : PAGE.bodyRows; }
+/** Rows of the top margin, above the first line of body text. */
+export function topRows() { return current.prose ? current.topRows : PAGE.topRows; }
 
 /** Whether visual line k of block b is an empty line: the gap between two paragraphs of a speech. */
 function blankLine(b, starts, k) {
@@ -100,6 +112,7 @@ function makePage(blocks, bi, line) {
  * only the affected region is recomputed.
  */
 export function paginate(blocks, settings, prev = null, dirty = null) {
+  if (current.prose) return paginateProse(blocks, current);
   const N = blocks.length;
   let pages = [];
   let startBi = 0, startLine = 0;
@@ -277,4 +290,70 @@ export function rowOf(page, bi, line) {
     if (it.bi === bi && line >= it.l0 && line < it.l1) return it.y + line - it.l0;
   }
   return -1;
+}
+
+// ---- prose pages ------------------------------------------------------------------------------
+//
+// Prose is paginated whole on every change: there is no (MORE) or (CONT'D) to carry from page to
+// page, and every block's lines are cached, so a pass over a novel is a fraction of a millisecond per
+// thousand paragraphs. Pages are the screenplay's shape ({ startBi, startLine, items: [{ bi, l0, l1,
+// y }] }, y in rows of the sheet's leading), so the view, the caret and the print model read them alike.
+//
+//  - A chapter starts a new page (when its preset says so), about a third of the way down.
+//  - A heading (chapter, section) keeps with the first two lines of what follows it.
+//  - A paragraph is split only with two lines or more on each side (no widows, no orphans).
+//  - Blank rows before an element are dropped at the top of a page.
+
+function proseNeed(blocks, bi, S) {
+  const b = blocks[bi], n = linesOf(b).length, e = S.el[b.type] || S.el.prose;
+  if (e.keep && bi + 1 < blocks.length) {
+    const m = linesOf(blocks[bi + 1]).length;
+    return n + rowsBefore(blocks, bi + 1, S) + Math.min(m, 2);
+  }
+  return n < 4 ? n : 2;
+}
+
+export function paginateProse(blocks, S = current) {
+  const N = blocks.length, BODY = S.bodyRows;
+  const pages = [];
+  let page = { startBi: 0, startLine: 0, items: [], more: -1, cont: null, contRow: -1 };
+  pages.push(page);
+  let y = 0;
+  const newPage = (bi, line) => {
+    page = { startBi: bi, startLine: line, items: [], more: -1, cont: null, contRow: -1 };
+    pages.push(page);
+    y = 0;
+  };
+  for (let bi = 0; bi < N; bi++) {
+    const b = blocks[bi], L = linesOf(b);
+    const chapter = b.type === 'scene' && S.chapterPage;
+    if (chapter && (page.items.length || y > 0)) newPage(bi, 0);
+    let line = 0;
+    for (;;) {
+      const n = L.length - line;
+      const sb = y === 0 ? (chapter && line === 0 ? S.drop : 0) : rowsBefore(blocks, bi, S);
+      if (line === 0 && y > 0 && y + sb + Math.min(proseNeed(blocks, bi, S), BODY) > BODY) { newPage(bi, 0); continue; }
+      if (y + sb + n <= BODY) {
+        page.items.push({ bi, l0: line, l1: line + n, y: y + sb });
+        y += sb + n;
+        break;
+      }
+      const fresh = page.items.length === 0;
+      let avail = BODY - y - sb;
+      if (!fresh) avail = Math.min(avail, n - 2);
+      if (avail >= 2 || (fresh && avail >= 1)) {
+        page.items.push({ bi, l0: line, l1: line + avail, y: y + sb });
+        line += avail;
+        newPage(bi, line);
+        continue;
+      }
+      if (fresh) { // (a page with no room even for a line: one goes on it anyway, so pages always move on)
+        page.items.push({ bi, l0: line, l1: line + 1, y: y + sb });
+        line += 1;
+        if (line >= L.length) break;
+      }
+      newPage(bi, line);
+    }
+  }
+  return pages;
 }

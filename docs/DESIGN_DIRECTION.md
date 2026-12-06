@@ -107,6 +107,21 @@ and live in core/format.js; change them only on the owner's word.
 - One blank line before scene headings, action, character, transitions and shots; none before
   parentheticals and dialogue. Two before a scene heading is the writer's choice in Preferences.
 
+## Prose (owner, 6 Dec 2026)
+
+- STET writes prose as well as screenplays: File > New… asks Script or Prose (and for prose, a preset).
+- One Script / Prose toggle on the toolbar, left of the elements, styled like the format buttons: it names
+  the document's form and a click turns it into the other. Not two buttons.
+- A blank document switches at once. One with text asks first, converts it, and keeps a copy in the old
+  form unless the writer unticks it.
+- Prose elements: Chapter, Prose, Dialogue, Quote, Section, Epigraph, Scene Break. Chapters are scenes
+  renamed: everything a scene does, a chapter does.
+- Presets follow publishing standards (a trade paperback's interior, standard manuscript format, MLA, a
+  plain A4 page with nothing else). Format offers only changes that stay within the preset's standard.
+- The Format menu groups its commands in submenus (Text Style, Alignment, Highlight, Notes, and the prose
+  settings) rather than listing everything at once.
+- Book export is its own command, File > Export Book for Print…, with editions a printer takes.
+
 ## The dinosaur
 
 - It should feel alive and continuous: never frozen for long while awake, never several things at

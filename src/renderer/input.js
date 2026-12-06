@@ -94,7 +94,7 @@ export class Input {
     const sc = this.view.scroller.getBoundingClientRect();
     const x = r.x - this.view.scroller.scrollLeft + sc.left;
     const y = r.y - this.view.scroller.scrollTop + sc.top;
-    Object.assign(this.ta.style, { left: x + 'px', top: y + 'px', height: r.h + 'px', fontSize: this.view.row + 'px', lineHeight: r.h + 'px' });
+    Object.assign(this.ta.style, { left: x + 'px', top: y + 'px', height: r.h + 'px', fontSize: this.view.fs + 'px', lineHeight: r.h + 'px' });
   }
 
   // ---- text ------------------------------------------------------------------

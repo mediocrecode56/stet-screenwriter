@@ -23,6 +23,7 @@ import { GOOGLE_DESKTOP } from './drive-config.js';
 import { check as checkContainer } from './container.js';
 import { patchRoot, confirmLaunch, cleanupPatches } from './patch.js';
 import { linkFiles } from './assoc.js';
+import { serifFonts } from './fonts.js';
 import { SpellService, findDictionaries, pickDictionary, dictionaryDirs } from './spell.js';
 import { installDictionary, localeCode } from './dictinstall.js';
 import { languageName } from '../core/spell.js';
@@ -576,8 +577,9 @@ async function scriptFonts() {
 
 async function renderPdf(json, options) {
   const fonts = await scriptFonts();
+  const serif = /"mode":\s*"prose"/.test(json) || options.book ? await serifFonts() : null; // (prose's Times: core/pdf.js)
   return new Promise((resolve, reject) => {
-    const w = new Worker(new URL('./pdf-worker.js', import.meta.url), { workerData: { json, options, fonts } });
+    const w = new Worker(new URL('./pdf-worker.js', import.meta.url), { workerData: { json, options, fonts, serif } });
     w.once('message', (m) => { m.ok ? resolve(m.bytes) : reject(new Error(m.error)); w.terminate(); });
     w.once('error', reject);
     // A worker that dies without a word (out of memory) must not leave the export waiting forever.

@@ -6,14 +6,30 @@
 // used by incremental pagination. Undo/redo replays those steps.
 
 import {
-  makeBlock, withText, withType, withTyped, withAlign, withWritten, writtenText, writtenOf, sliceBlock, UPPER_TYPES, TYPES, cueName,
+  makeBlock, withText, withType, withTyped, withAlign, withWritten, writtenText, writtenOf, sliceBlock, upper, typesOf, isProse, cueName,
   marksAfterInsert, marksAfterDelete, sliceMarks, concatMarks, setHighlight, removeCommentMarks, STYLES, setStyle, hasStyle,
 } from './model.js';
 import { blockWords, documentWords, isWordChar, wordLeft, wordRight, escapeRegExp } from './text.js';
 import { mergeDirty } from './layout.js';
-import { ELEMENT, alignOf } from './format.js';
+import { alignOf, ownAlign } from './sheet.js';
 
-export const NEXT_ON_ENTER = { scene: 'action', action: 'action', character: 'dialogue', paren: 'dialogue', dialogue: 'action', transition: 'scene', shot: 'action' };
+export const NEXT_ON_ENTER = {
+  scene: 'action', action: 'action', character: 'dialogue', paren: 'dialogue', dialogue: 'action', transition: 'scene', shot: 'action',
+  // prose: after anything, a paragraph (a chapter's 'scene' is the one key both share: see nextOnEnter())
+  prose: 'prose', speech: 'prose', quote: 'prose', section: 'prose', epigraph: 'prose', break: 'prose',
+};
+/** The element Enter starts after one of `type`. */
+export const nextOnEnter = (type) => (isProse() && type === 'scene' ? 'prose' : NEXT_ON_ENTER[type] || (isProse() ? 'prose' : 'action'));
+
+// Typographer's quotes, for prose: a quote mark opens after a space, a line's start or an opening
+// bracket or dash, and closes everywhere else.
+const OPENS_AFTER = /[\s([{—–“‘-]/;
+export function smartQuote(ch, before) {
+  const open = !before || OPENS_AFTER.test(before);
+  if (ch === '"') return open ? '“' : '”';
+  if (ch === "'") return open ? '‘' : '’';
+  return ch;
+}
 
 const SCENE_PREFIX = /^(int|ext|est|i\/e|int\.?\s?\/\s?ext|ext\.?\s?\/\s?int)\.(\s|$)/i;
 const MERGE_WINDOW_MS = 1500;
@@ -59,6 +75,7 @@ export class Editor {
     this.dirty = null;     // pending dirty range for pagination
     this.txn = null;
     this.tabTypes = null;  // the element types Tab steps through (null: all)
+    this.proseTabTypes = null; // the same, in prose
     this.words = 0;
     for (const b of this.blocks) this.words += blockWords(b);
     this.namesRev = -1;
@@ -339,11 +356,11 @@ export class Editor {
   _insertAt(p, str, styles = null) {
     const b = this.blocks[p.b];
     const typed = str;
-    if (UPPER_TYPES.has(b.type)) str = str.toUpperCase();
+    if (upper(b.type)) str = str.toUpperCase();
     let marks = marksAfterInsert(b.marks, p.o, str.length);
     if (styles) for (const [k, on] of Object.entries(styles)) marks = setStyle(marks, p.o, p.o + str.length, k, on);
     let nb = withText(b, b.text.slice(0, p.o) + str + b.text.slice(p.o), marks);
-    if (UPPER_TYPES.has(b.type)) nb = withTyped(b, nb, p.o, typed);
+    if (upper(b.type)) nb = withTyped(b, nb, p.o, typed);
     this._replace(p.b, nb);
     const np = pos(p.b, p.o + str.length);
     this.sel = { a: np, f: np };
@@ -374,6 +391,11 @@ export class Editor {
           return;
         }
       }
+      if (isProse()) {
+        // Typographer's quotes; and a Dialogue paragraph opens with its quotation mark.
+        if (str.length === 1 && (str === '"' || str === "'")) str = smartQuote(str, b.text[p.o - 1]);
+        else if (b.type === 'speech' && b.text === '' && p.o === 0 && !/^[“‘"'—–-]/.test(str)) str = '“' + str;
+      }
       const pend = this._pendingAt(p);
       p = this._insertAt(p, str, pend);
       if (pend) this.pending = { at: p, set: pend };
@@ -394,7 +416,7 @@ export class Editor {
       const cur = this.blocks[p.b];
       // Every piece is kept as it was written: in a capitalised element it shows in capitals and keeps
       // its own case, so a change of element brings that case back.
-      const piece = (f, type) => (UPPER_TYPES.has(type) ? writtenOf(f) : f.text).replace(/\r\n?/g, '\n');
+      const piece = (f, type) => (upper(type) ? writtenOf(f) : f.text).replace(/\r\n?/g, '\n');
       const w = asWritten(cur);
       const head = w.slice(0, p.o), tail = w.slice(p.o);
       const headMarks = sliceMarks(cur.marks, 0, p.o), tailMarks = sliceMarks(cur.marks, p.o, cur.text.length);
@@ -475,15 +497,16 @@ export class Editor {
       const p = this.caret;
       const b = this.blocks[p.b];
       if (b.text === '' || (b.type === 'paren' && b.text === '()')) {
-        // Empty element: Enter steps back to Action, and from Action to Scene Heading.
-        const t = b.type === 'action' ? 'scene' : 'action';
+        // Empty element: Enter steps back to Action, and from Action to Scene Heading (in prose: back
+        // to Prose, and from Prose to Chapter).
+        const t = isProse() ? (b.type === 'prose' ? 'scene' : 'prose') : b.type === 'action' ? 'scene' : 'action';
         this._replace(p.b, { ...b, type: t, text: '', marks: [] });
         this.sel = { a: pos(p.b, 0), f: pos(p.b, 0) };
         return;
       }
       const atEnd = p.o === b.text.length || (b.type === 'paren' && p.o === b.text.length - 1 && b.text.endsWith(')'));
       if (atEnd) {
-        const nb = makeBlock(NEXT_ON_ENTER[b.type], '');
+        const nb = makeBlock(nextOnEnter(b.type), '');
         this._splice(p.b + 1, 0, [nb]);
         this.sel = { a: pos(p.b + 1, 0), f: pos(p.b + 1, 0) };
         return;
@@ -519,7 +542,9 @@ export class Editor {
 
   /** The element type after (or before) `type` in the Tab cycle; `type` itself when it is alone there. */
   nextType(type, reverse = false) {
-    const keep = TYPES.filter((t) => !this.tabTypes || this.tabTypes.includes(t));
+    const TYPES = typesOf();
+    const cycle = isProse() ? this.proseTabTypes : this.tabTypes;
+    const keep = TYPES.filter((t) => !cycle || cycle.includes(t));
     if (!keep.length) return type;
     const n = TYPES.length, at = TYPES.indexOf(type);
     for (let k = 1; k <= n; k++) {
@@ -675,7 +700,7 @@ export class Editor {
     this.edit('mark', () => {
       for (let i = s.b; i <= e.b; i++) {
         const b = this.blocks[i];
-        const want = align === (ELEMENT[b.type].right ? 'right' : 'left') ? null : align;
+        const want = align === ownAlign(b.type) ? null : align;
         if ((b.align || null) !== want) this._replace(i, withAlign(b, want));
       }
     }, { close: true });
@@ -895,13 +920,13 @@ export class Editor {
         const m = matches[k];
         const b = this.blocks[m.b];
         const replacement = replacements[k];
-        const r = UPPER_TYPES.has(b.type) ? replacement.toUpperCase() : replacement;
+        const r = upper(b.type) ? replacement.toUpperCase() : replacement;
         let marks = marksAfterInsert(marksAfterDelete(b.marks, m.s, m.e), m.s, r.length);
         // A replaced word keeps the styles it had throughout.
         for (const k of STYLES) if (m.e > m.s && hasStyle(b.marks, m.s, m.e, k)) marks = setStyle(marks, m.s, m.s + r.length, k, true);
         // (in capitals, the replacement keeps its own case as written, for a change of element)
         const w = asWritten(b);
-        this._replace(m.b, UPPER_TYPES.has(b.type) ? withWritten(b, w.slice(0, m.s) + replacement + w.slice(m.e), marks) : withText(b, b.text.slice(0, m.s) + r + b.text.slice(m.e), marks));
+        this._replace(m.b, upper(b.type) ? withWritten(b, w.slice(0, m.s) + replacement + w.slice(m.e), marks) : withText(b, b.text.slice(0, m.s) + r + b.text.slice(m.e), marks));
       }
       const first = matches[0];
       this.sel = { a: pos(first.b, first.s), f: pos(first.b, first.s) };

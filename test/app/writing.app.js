@@ -104,9 +104,13 @@ test('the style buttons sit after the highlights, work with no selection, and th
   assert.ok((await styles()).includes('b18-23'));
   assert.equal(await app.eval('document.activeElement.id'), 'input', 'the script keeps the focus');
   await app.eval(`[...document.querySelectorAll('#menubar .mb')].find((b) => b.textContent === 'Format').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
-  const items = await app.until(`(() => { const t = [...document.querySelectorAll('.mi')].map((r) => r.textContent); return t.length && t; })()`);
+  // The styles are in Format > Text Style, with their shortcuts.
+  await app.until(`!!document.querySelector('.menu > .mi')`);
+  const row = await app.eval(`(() => { const r = [...document.querySelectorAll('.menu > .mi')].find((m) => m.firstChild.textContent === 'Text Style').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+  await app.move(row.x, row.y);
+  const items = await app.until(`(() => { const t = [...document.querySelectorAll('.msub .mi')].map((r) => r.textContent); return t.length && t; })()`);
   for (const n of ['Bold', 'Italic', 'Underline', 'Strikethrough']) assert.ok(items.some((t) => t.startsWith(n + mod)), `${n} in ${items.join(' | ')}`);
-  assert.ok(items.some((t) => t.startsWith('Clear Formatting')), 'Clear Formatting in the Format menu');
+  assert.ok(items.some((t) => t.startsWith('Clear Formatting')), 'Clear Formatting in Format > Text Style');
   await app.key('Escape');
   await app.until('document.querySelectorAll(".menu").length === 0', { what: 'the menu to slide away' });
 });

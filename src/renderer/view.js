@@ -8,7 +8,8 @@
 
 import { PAGE, ELEMENT, lineText, lineX, lineGaps, colIn, offsetAtCol, setText } from '../core/format.js';
 import { ZOOM_MIN, ZOOM_MAX } from '../core/wheelzoom.js';
-import { linesOf, paginate, pageOf, rowOf, roomRows, keyTop, titleSlide } from '../core/layout.js';
+import { linesOf, paginate, pageOf, rowOf, roomRows, keyTop, titleSlide, topRows } from '../core/layout.js';
+import { current, lineSet, xIn, offsetIn, flushAt, breakText, pageMarks, textWidth } from '../core/sheet.js';
 import { EASE_OUT, EASE_IN_OUT, DUR_PAGE, reducedMotion } from './ui/motion.js';
 import { lineIndexOf, lineEndOffset } from '../core/nav.js';
 import { cmp, pos } from '../core/editor.js';
@@ -101,6 +102,25 @@ export class View {
    * hit-testing use. Re-measured on zoom, display-scale and font changes.
    */
   measure() {
+    const S = current;
+    this.S = S.prose ? S : null; // a prose sheet (core/sheet.js): pages in points, proportional type
+    if (this.S) {
+      // Prose: positions come from the type's own widths (core/metrics.js), 96px to the inch.
+      const k = this.k = 4 / 3 * this.z;
+      this.row = S.lead * k;
+      this.fs = S.size * k;
+      this.cw = S.size * 0.5 * k; // (an average letter: the selection's reach past a line's end)
+      this.col = 7.2 * k;         // (0.1in)
+      this.PW = S.page.w * k;
+      this.PH = S.page.h * k;
+      this.gap = GAP * this.z;
+      // Selection, find and caret cover the type, not the whole of a double-spaced line.
+      const bh = Math.min(this.row, Math.round(this.fs * 1.25 * 100) / 100);
+      this.band = { off: (this.row - bh) / 2, h: bh };
+      const ch = Math.min(this.row, this.fs * 1.15);
+      this.caretBand = { off: (this.row - ch) / 2, h: ch };
+      return;
+    }
     if (!this.probe) {
       this.probe = el('div', 'page metric-probe');
       this.probe.setAttribute('aria-hidden', 'true');
@@ -116,12 +136,24 @@ export class View {
     this.PW = PAGE.cols * this.col;
     this.PH = PAGE.rows * this.row;
     this.gap = GAP * this.z;
+    this.fs = this.row;
+    this.band = { off: 0, h: this.row };
+    this.caretBand = this.band;
   }
 
   remeasure() {
     const old = this.cw;
     this.measure();
     if (Math.abs(old - this.cw) > 1e-4) this.invalidate();
+  }
+
+  /** The document's sheet changed (Script / Prose, a preset, a page size): lay everything out again. */
+  resheet() {
+    this.measure();
+    this.pages = [];
+    this.editor.takeDirty();
+    this.relayout();
+    this.invalidate();
   }
 
   get offset() { return this.showTitle ? 1 : 0; }
@@ -230,10 +262,12 @@ export class View {
     const pi = vi - this.offset;
     const page = this.pages[pi];
     const blocks = this.editor.blocks;
+    const P = this.S;
     let sig = `${pi}|${page.more}|${page.cont}|${this.z}|${left}|`;
+    if (P) sig += `${P.key}|${this.doc.titlePage.author}|${this.doc.titlePage.title}|`; // (the running head)
     const times = this.sceneTimes();
     for (const it of page.items) {
-      sig += `${ver(blocks[it.bi])}.${it.l0}.${it.l1}.${it.y}.${it.bi},`;
+      sig += `${ver(blocks[it.bi])}.${it.l0}.${it.l1}.${it.y}.${it.bi}${P && flushAt(blocks, it.bi) ? 'f' : ''},`;
       const tc = times.get(blocks[it.bi].id);
       if (tc) sig += `${tc.t}.${tc.tag},`;
     }
@@ -253,8 +287,72 @@ export class View {
     s.top = this.pageTop(vi) + 'px';
     s.width = this.PW + 'px';
     s.height = this.PH + 'px';
-    s.fontSize = this.row + 'px';
-    node.innerHTML = this.pageHTML(page, pi, blocks, times);
+    s.fontSize = this.fs + 'px';
+    this.pageClass(node);
+    node.innerHTML = P ? this.proseHTML(page, pi, blocks, times) : this.pageHTML(page, pi, blocks, times);
+  }
+
+  /** A page's classes and row height for the sheet: prose pages set their type in Times (or Courier). */
+  pageClass(node) {
+    const P = this.S;
+    node.classList.toggle('prose', !!P);
+    node.classList.toggle('mono', !!P && P.mono);
+    if (P) node.style.setProperty('--lh', this.row + 'px'); else node.style.removeProperty('--lh');
+  }
+
+  /** A prose page: lines set from the sheet (core/sheet.js), in points times this.k. */
+  proseHTML(page, pi, blocks, times = NONE) {
+    const P = this.S, k = this.k, row = this.row, band = this.band;
+    const top = P.topRows;
+    const hlA = Math.round(band.h * HIGHLIGHT_REACH.above), hlB = Math.round(band.h * HIGHLIGHT_REACH.below);
+    const cls = (st) => [...st].map((c) => 's' + c).join(' ');
+    let h = '';
+    for (const m of pageMarks(pi + 1, this.doc.titlePage, P)) {
+      const t = m.st ? `<span class="${cls(m.st)}">${esc(m.text)}</span>` : esc(m.text);
+      h += `<div class="l pm" style="left:${m.x * k}px;top:${m.y * k}px${m.size !== P.size ? `;font-size:${m.size * k}px` : ''}">${t}</div>`;
+    }
+    const ticks = new Set();
+    for (const it of page.items) {
+      const b = blocks[it.bi];
+      const starts = linesOf(b), flush = flushAt(blocks, it.bi);
+      const face = (P.el[b.type] || P.el.prose).face;
+      const mark = breakText(b);
+      for (let l = it.l0; l < it.l1; l++) {
+        const y = (top + it.y + l - it.l0) * row;
+        const set = lineSet(b, starts, l, flush);
+        const txt = lineText(b.text, starts, l);
+        if (mark) h += `<div class="l" style="left:${(P.textLeft + (P.textWidth - textWidth(mark, P.size, '', P.mono)) / 2) * k}px;top:${y}px">${esc(mark)}</div>`;
+        if (txt) {
+          let inner = '';
+          if (!b.marks.length) inner = esc(txt);
+          else for (const r of styleRuns(b.marks, starts[l], starts[l] + txt.length)) {
+            const t = esc(txt.slice(r.s - starts[l], r.e - starts[l]));
+            inner += r.st ? `<span class="${cls(r.st)}">${t}</span>` : t;
+          }
+          h += `<div class="l${face ? ' ' + cls(face) : ''}" style="left:${set.x * k}px;top:${y}px${set.ws ? `;word-spacing:${set.ws * k}px` : ''}">${inner}</div>`;
+        }
+        const tc = l === 0 && times.get(b.id);
+        if (tc) h += `<div class="sctc" style="left:${xIn(b, starts, l, set, txt.length) * k + this.cw * 2}px;top:${y}px" title="Chapter timecode (right-click the chapter on the timeline to change it)">${formatTime(tc.t)}${tc.tag ? ` · ${esc(tc.tag)}` : ''}</div>`;
+        if (!b.marks.length) continue;
+        const ls = starts[l], le = ls + txt.length;
+        for (const m of b.marks) {
+          const a = Math.max(m.s, ls), z = Math.min(m.e, le);
+          if (z <= a) continue;
+          const x = xIn(b, starts, l, set, a - ls) * k, w = xIn(b, starts, l, set, z - ls) * k - x;
+          if (m.k === 'hl') h += `<div class="mk hl-${m.v}" style="left:${x}px;top:${y + band.off - hlA}px;width:${w}px;height:${band.h + hlA + hlB}px"></div>`;
+          else if (m.k === 'cm' && this.noteShown(m.v)) {
+            const c = this.noteColor(m.v);
+            h += `<div class="mk cm" style="left:${x}px;top:${y + band.off}px;width:${w}px;height:${band.h}px"></div>`;
+            if (!ticks.has(m.v)) {
+              ticks.add(m.v);
+              const cur = m.v === this.activeComment, d = Math.round(band.h * (cur ? 0.62 : 0.46));
+              h += `<div class="mk cmtick${cur ? ' cur' : ''}${c ? ' c-' + c : ''}" data-c="${esc(m.v)}" style="left:${(P.page.w - P.margins.outer) * k + Math.round(this.col * 1.5)}px;top:${y + Math.round((row - d) / 2)}px;width:${d}px;height:${d}px" title="Note"></div>`;
+            }
+          }
+        }
+      }
+    }
+    return h;
   }
 
   /** A note's colour: the highlight on its passage ('' for none). */
@@ -325,24 +423,51 @@ export class View {
 
   paintTitle(left) {
     let node = this.els.get(0);
-    if (node && node._z === this.z && node._left === left) return;
+    const key = this.S ? this.S.key : 'script';
+    if (node && node._z === this.z && node._left === left && node._key === key) return;
     if (!node) {
       node = this.titleEl || this.buildTitle();
       this.titleEl = node;
       this.content.appendChild(node);
       this.els.set(0, node);
     }
-    node._z = this.z; node._left = left;
-    Object.assign(node.style, { left: left + 'px', top: this.pageTop(0) + 'px', width: this.PW + 'px', height: this.PH + 'px', fontSize: this.row + 'px' });
-    for (const f of node.querySelectorAll('.tp-f')) {
-      const spec = TITLE_FIELDS.find((t) => t.key === f.dataset.k);
-      Object.assign(f.style, {
-        left: spec.col * this.col + 'px', top: spec.row * this.row + 'px', width: spec.w * this.cw + 'px',
-        height: (spec.rows || 1) * this.row + 'px', fontSize: this.row + 'px', lineHeight: this.row + 'px',
-      });
+    node._z = this.z; node._left = left; node._key = key;
+    Object.assign(node.style, { left: left + 'px', top: this.pageTop(0) + 'px', width: this.PW + 'px', height: this.PH + 'px', fontSize: this.fs + 'px' });
+    this.pageClass(node);
+    const P = this.S;
+    if (P) {
+      // A prose title page: the screenplay's fields where they fall on the smaller page, in the text's type.
+      // A prose title page: the title a quarter of the way down in larger type, the byline under it,
+      // contact details at the foot on the left, revision and date at the foot on the right.
+      const lh = this.fs * 1.3, L = P.margins.inner * this.k, W = P.textWidth * this.k;
+      const top = P.margins.top * this.k, foot = this.PH - P.margins.bottom * this.k;
+      const ty = top + (foot - top) / 4;
+      const at = {
+        title: [L, ty, W, this.fs * 2.4, this.fs * 1.8],
+        credit: [L, ty + this.fs * 3, W, lh],
+        author: [L, ty + this.fs * 3 + lh * 1.2, W, lh],
+        source: [L, ty + this.fs * 3 + lh * 3, W, lh],
+        contact: [L, foot - 5 * lh, W * 0.55, 5 * lh],
+        revision: [L + W * 0.5, foot - 2 * lh, W * 0.5, lh],
+        draftDate: [L + W * 0.5, foot - lh, W * 0.5, lh],
+      };
+      for (const f of node.querySelectorAll('.tp-f')) {
+        const [x, y, w, hgt, size = this.fs] = at[f.dataset.k];
+        Object.assign(f.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: hgt + 'px', fontSize: size + 'px', lineHeight: (f.dataset.k === 'title' ? hgt : lh) + 'px' });
+      }
+    } else {
+      for (const f of node.querySelectorAll('.tp-f')) {
+        const spec = TITLE_FIELDS.find((t) => t.key === f.dataset.k);
+        Object.assign(f.style, {
+          left: spec.col * this.col + 'px', top: spec.row * this.row + 'px', width: spec.w * this.cw + 'px',
+          height: (spec.rows || 1) * this.row + 'px', fontSize: this.row + 'px', lineHeight: this.row + 'px',
+        });
+      }
     }
     const tag = node.querySelector('.tp-tag');
-    Object.assign(tag.style, { left: PAGE.leftCol * this.col + 'px', top: 2 * this.row + 'px' });
+    Object.assign(tag.style, { left: (P ? P.margins.inner * this.k : PAGE.leftCol * this.col) + 'px', top: (P ? this.fs * 2 : 2 * this.row) + 'px' });
+    const credit = node.querySelector('.tp-f[data-k="credit"]');
+    if (credit) credit.placeholder = P ? 'by' : 'Written by';
   }
 
   buildTitle() {
@@ -394,7 +519,8 @@ export class View {
     for (let vi = Math.max(first, this.offset); vi <= last; vi++) {
       const pi = vi - this.offset;
       const page = this.pages[pi];
-      const ptop = this.pageTop(vi) + PAGE.topRows * this.row;
+      const ptop = this.pageTop(vi) + topRows() * this.row + this.band.off;
+      const bh = this.band.h;
       for (const it of page.items) {
         const inSel = hasSel && it.bi >= s.b && it.bi <= e.b;
         let fk = -1;
@@ -408,12 +534,19 @@ export class View {
         if (!inSel && !hasFind && !hasRev && !hasSp) continue;
         const b = blocks[it.bi];
         const starts = linesOf(b);
+        const flush = this.S && flushAt(blocks, it.bi);
         for (let l = it.l0; l < it.l1; l++) {
           const ls = starts[l];
           const le = lineEndOffset(b.text, starts, l);
-          const x0 = lineX(b, starts, l);
-          const gaps = lineGaps(b, starts, l);
-          const cx = (k) => this.xAt(x0, colIn(gaps, k - ls)); // page x of offset k on this line
+          let cx; // page x of offset k on this line
+          if (this.S) {
+            const set = lineSet(b, starts, l, flush);
+            cx = (k) => xIn(b, starts, l, set, k - ls) * this.k;
+          } else {
+            const x0 = lineX(b, starts, l);
+            const gaps = lineGaps(b, starts, l);
+            cx = (k) => this.xAt(x0, colIn(gaps, k - ls));
+          }
           const y = ptop + (it.y + l - it.l0) * this.row;
           if (inSel) {
             const a = it.bi === s.b ? Math.max(ls, s.o) : ls;
@@ -421,7 +554,7 @@ export class View {
             const extend = (it.bi < e.b && (l === starts.length - 1 || z === le)) || (it.bi === e.b && e.o > le);
             if (z > a || (extend && a <= le && (it.bi > s.b || s.o <= le))) {
               const w = Math.max(0, cx(z) - cx(a)) + (extend ? this.cw * 0.6 : 0);
-              selHTML += `<div class="selr" style="left:${left + cx(a)}px;top:${y}px;width:${w}px;height:${this.row}px"></div>`;
+              selHTML += `<div class="selr" style="left:${left + cx(a)}px;top:${y}px;width:${w}px;height:${bh}px"></div>`;
             }
           }
           if (hasFind) {
@@ -430,7 +563,7 @@ export class View {
               const a = Math.max(m.s, ls), z = Math.min(m.e, le === b.text.length ? le : le + 1);
               if (z <= a) continue;
               const cur = k === this.find.cur ? ' cur' : '';
-              findHTML += `<div class="findr${cur}" style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${this.row}px"></div>`;
+              findHTML += `<div class="findr${cur}" style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${bh}px"></div>`;
             }
           }
           if (hasRev) {
@@ -438,14 +571,14 @@ export class View {
               const m = rm[k];
               const a = Math.max(m.s, ls), z = Math.min(m.e, le === b.text.length ? le : le + 1);
               if (z <= a) continue;
-              revHTML += `<div class="revr r-${m.cat}${m.cur ? ' cur' : ''}${m.hov ? ' hov' : ''}"${m.id ? ` data-f="${esc(m.id)}"` : ''} style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${this.row}px"></div>`;
+              revHTML += `<div class="revr r-${m.cat}${m.cur ? ' cur' : ''}${m.hov ? ' hov' : ''}"${m.id ? ` data-f="${esc(m.id)}"` : ''} style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${bh}px"></div>`;
             }
           }
           if (hasSp) {
             for (let k = sk; k < sm.length && sm[k].b === it.bi; k++) {
               const m = sm[k];
               const a = Math.max(m.s, ls), z = Math.min(m.e, le);
-              if (z > a) spHTML += `<div class="spr" style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${this.row}px"></div>`;
+              if (z > a) spHTML += `<div class="spr" style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${bh}px"></div>`;
             }
           }
         }
@@ -470,8 +603,10 @@ export class View {
     let r = rowOf(page, p.b, li);
     if (r < 0) r = 0;
     const vi = pi + this.offset;
-    const x = this.pageLeft + this.xAt(lineX(b, starts, li), colIn(lineGaps(b, starts, li), p.o - starts[li]));
-    const y = this.pageTop(vi) + (PAGE.topRows + r) * this.row;
+    const x = this.pageLeft + (this.S
+      ? xIn(b, starts, li, lineSet(b, starts, li, flushAt(blocks, p.b)), p.o - starts[li]) * this.k
+      : this.xAt(lineX(b, starts, li), colIn(lineGaps(b, starts, li), p.o - starts[li])));
+    const y = this.pageTop(vi) + (topRows() + r) * this.row;
     return { x, y, h: this.row, page: pi };
   }
 
@@ -492,8 +627,8 @@ export class View {
       const devWidth = Math.max(1, Math.round(1.5 * dpr * Math.min(1.5, this.z)));
       c.style.left = devLeft / dpr - origin + 'px';
       c.style.width = devWidth / dpr + 'px';
-      c.style.top = r.y + 'px';
-      c.style.height = r.h + 'px';
+      c.style.top = r.y + this.caretBand.off + 'px';
+      c.style.height = this.caretBand.h + 'px';
       // Restart the blink (solid while typing) by alternating two identical
       // animations — no forced reflow needed.
       c.classList.toggle('blink-a');
@@ -529,7 +664,7 @@ export class View {
    *  negative above the body, past PAGE.bodyRows below it (the timeline's band reads the window with it). */
   rowAt(y) {
     const vi = Math.max(0, Math.floor((y - PAD) / (this.PH + this.gap)));
-    return { pi: vi - this.offset, row: (y - this.pageTop(vi)) / this.row - PAGE.topRows };
+    return { pi: vi - this.offset, row: (y - this.pageTop(vi)) / this.row - topRows() };
   }
 
   /** Document position nearest to a client point (title page maps to document start). */
@@ -540,7 +675,7 @@ export class View {
     vi = Math.max(this.offset, Math.min(this.viewCount - 1, vi));
     const pi = vi - this.offset;
     const page = this.pages[pi];
-    const row = Math.floor((y - this.pageTop(vi)) / this.row) - PAGE.topRows;
+    const row = Math.floor((y - this.pageTop(vi)) / this.row - topRows() + 1e-6);
     const px = x - this.pageLeft;
     const blocks = this.editor.blocks;
     if (!page.items.length) return pos(Math.min(page.startBi, blocks.length - 1), 0);
@@ -557,8 +692,12 @@ export class View {
       // Below the item (blank space): end of its last line on this page.
       return pos(best.bi, lineEndOffset(b.text, starts, best.l1 - 1));
     }
-    const x0 = lineX(b, starts, l) * this.col;
-    const o = starts[l] + offsetAtCol(lineGaps(b, starts, l), (px - x0) / this.cw, lineEndOffset(b.text, starts, l) - starts[l]);
+    let o;
+    if (this.S) o = starts[l] + offsetIn(b, starts, l, lineSet(b, starts, l, flushAt(blocks, best.bi)), px / this.k);
+    else {
+      const x0 = lineX(b, starts, l) * this.col;
+      o = starts[l] + offsetAtCol(lineGaps(b, starts, l), (px - x0) / this.cw, lineEndOffset(b.text, starts, l) - starts[l]);
+    }
     return pos(best.bi, Math.min(o, lineEndOffset(b.text, starts, l)));
   }
 
@@ -649,7 +788,7 @@ export class View {
   topOf(p, free = false) {
     const r = this.caretRect(p), sc = this.scroller;
     if (!r) return null;
-    const first = this.pageTop(r.page + this.offset) + (PAGE.topRows - 1) * this.row; // (one row above the page's first line)
+    const first = this.pageTop(r.page + this.offset) + (topRows() - 1) * this.row; // (one row above the page's first line)
     const want = Math.ceil(Math.max(first, r.y - this.roomAbove(p) * this.row));
     return free ? want : Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, want));
   }

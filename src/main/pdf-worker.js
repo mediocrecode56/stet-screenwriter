@@ -6,7 +6,7 @@ import { buildPrintPages } from '../core/printmodel.js';
 import { buildPdf } from '../core/pdf.js';
 
 try {
-  const { json, options, fonts } = workerData;
+  const { json, options, fonts, serif } = workerData;
   const { doc } = deserialize(json);
   const { pages } = buildPrintPages(doc, options);
   if (!pages.length) throw new Error('Nothing to export: the selected range contains no pages.');
@@ -15,7 +15,7 @@ try {
     author: doc.titlePage.author || '',
     creator: 'STET ' + (options.appVersion || ''),
     deflate: (b) => zlib.deflateSync(b, { level: 6 }),
-    fonts,
+    fonts, serif,
   });
   parentPort.postMessage({ ok: true, bytes }, [bytes.buffer]);
 } catch (e) {

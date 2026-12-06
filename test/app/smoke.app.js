@@ -674,6 +674,19 @@ test('a changed shortcut works, and the old keys no longer do', async () => {
   await app.eval(`__stet.cmd.setShortcuts({})`);
 });
 
+test('Script / Prose: a blank document switches at once, its elements and page with it, and back', async () => {
+  await app.load([['action', '']]);
+  const state = () => app.eval(`({ mode: document.getElementById('btn-mode')?.dataset.m, first: document.querySelector('#eltypes .tb')?.dataset.t, n: document.querySelectorAll('#eltypes .tb').length, prose: !!document.querySelector('#content .page.prose') })`);
+  await app.clickOn('#btn-mode'); // (one button: a click turns the blank screenplay into prose)
+  await app.until(async () => (await state()).prose, { what: 'a prose page' });
+  assert.deepEqual(await state(), { mode: 'prose', first: 'scene', n: 7, prose: true });
+  assert.equal(await app.dialog(), '', 'a blank document is not asked about');
+  await app.type('Once.');
+  assert.equal(await app.eval('__stet.editor.blocks[0].type'), 'prose');
+  await app.load([['action', '']]);
+  assert.deepEqual(await state(), { mode: 'script', first: 'scene', n: 7, prose: false });
+});
+
 test('save, reopen and export a PDF on A4 in the script font', async () => {
   await app.load([['scene', 'INT. HARBOUR - NIGHT'], ['character', 'MARA'], ['dialogue', 'And instead of a Watson he always has with him a cute twenty-year-old.']]);
   const file = path.join(tmp, 'smoke.stet'), pdf = path.join(tmp, 'smoke.pdf');

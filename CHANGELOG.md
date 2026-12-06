@@ -2,6 +2,23 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.8 · 6 Dec 2026
+
+### FEATURES
+
+- Prose: write novels and essays. Choose Script or Prose under File > New…, or click the SCRIPT / PROSE button at the left of the toolbar.
+- Prose has its own elements: Chapter, Prose, Dialogue, Quote, Section, Epigraph and Scene Break. Chapters work everything scenes do: the panel, navigation, numbering.
+- Classic presets for novels, manuscripts and essays, set in Times with book margins and spacing. Change the font, size, spacing, first-line indent and justification under Format, always within book standards.
+- Book page sizes: the three common trims (5 × 8, 5.5 × 8.5, 6 × 9 inches), plus A4 and Letter.
+- A4 Blank Page: a plain A4 sheet with standard margins and no formatting, for simply writing.
+- Turning a screenplay into prose (or back) asks first when there is text, reformats it, and keeps a copy in the original form unless you untick it. A blank document switches at once.
+- File > Export Book for Print: a print-ready PDF for paperback, hardcover or large print, with mirrored margins sized for the page count, chapters starting on right-hand pages, running heads, front matter and the spine width.
+- The Format menu is now arranged in submenus: Text Style, Alignment, Highlight, Notes, and the prose settings.
+
+### BUGS, PERFORMANCE
+
+- The toolbar fits its buttons again after the window is resized narrower and back.
+
 ## 0.60.7 · 5 Dec 2026
 
 ### FEATURES

@@ -6,6 +6,9 @@ import { PAGE, ELEMENT, PITCH, lineText, lineX, lineGaps, colIn, setText } from 
 import { paginate, linesOf, pageOf } from './layout.js';
 import { TITLE_FIELDS_SPEC } from './titlepage.js';
 import { styleRuns } from './model.js';
+import { sheetOf, withSheet, SCRIPT } from './sheet.js';
+import { buildProsePages } from './printprose.js';
+import { buildBook } from './book.js';
 
 /**
  * Parse a page-range string ("1-3, 7, 10-") into a predicate over script page
@@ -60,6 +63,14 @@ export function hasTitlePage(tp) {
  */
 export function buildPrintPages(doc, options = {}) {
   const opt = { titlePage: true, highlights: false, comments: false, range: '', ...options };
+  // Prose (core/printprose.js): its own pages, in points; a print-ready book (core/book.js) the same.
+  if (opt.book) { const b = buildBook(doc, opt.book); return { pages: b.pages, total: b.pages.length, book: b.info }; }
+  const S = sheetOf(doc);
+  if (S.prose) return buildProsePages(doc, S, opt, parseRange, hasTitlePage);
+  return withSheet(SCRIPT, () => buildScriptPages(doc, opt));
+}
+
+function buildScriptPages(doc, opt) {
   const blocks = doc.blocks;
   const pages = paginate(blocks, doc.settings);
   const total = pages.length;
@@ -167,6 +178,7 @@ function wrapPlain(text, w) {
   return out;
 }
 
+/** The page cells a print preview shows a chapter or scene starting on: page number -> headings. */
 export function sceneStartsByPage(blocks, layout) {
   const scenes = new Map();
   blocks.forEach((b, i) => {

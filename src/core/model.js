@@ -11,18 +11,37 @@
 //                           | a text style in STYLES (v = 1)
 
 export const TYPES = ['scene', 'action', 'character', 'dialogue', 'paren', 'transition', 'shot'];
+/** Prose's elements (core/sheet.js). A chapter is the screenplay's scene under another name: it is a
+ *  'scene' block, so everything scenes do (the navigator, the timeline, Revise's scope) chapters do. */
+export const PROSE_TYPES = ['scene', 'prose', 'speech', 'quote', 'section', 'epigraph', 'break'];
+export const ALL_TYPES = [...new Set([...TYPES, ...PROSE_TYPES])];
+
+// Whether the open document is prose (core/sheet.js useSheet()): names and capitals follow it.
+let proseMode = false;
+export function setProseMode(on) { proseMode = !!on; }
+export function isProse() { return proseMode; }
+/** The element types of a mode ('script' or 'prose'), or of the open document's. */
+export function typesOf(mode = proseMode ? 'prose' : 'script') { return mode === 'prose' ? PROSE_TYPES : TYPES; }
 
 export const TYPE_LABEL = {
-  scene: 'Scene Heading',
+  get scene() { return proseMode ? 'Chapter' : 'Scene Heading'; },
   action: 'Action',
   character: 'Character',
   dialogue: 'Dialogue',
   paren: 'Parenthetical',
   transition: 'Transition',
   shot: 'Shot',
+  prose: 'Prose',
+  speech: 'Dialogue',
+  quote: 'Quote',
+  section: 'Section',
+  epigraph: 'Epigraph',
+  break: 'Scene Break',
 };
 
 export const UPPER_TYPES = new Set(['scene', 'character', 'transition', 'shot']);
+/** Whether an element shows its text in capitals: a screenplay's headings, cues, transitions and shots. */
+export function upper(type) { return UPPER_TYPES.has(type) && !(proseMode && type === 'scene'); }
 export const HIGHLIGHT_COLORS = ['blue', 'yellow', 'pink', 'red', 'green'];
 /** A highlight on paper (the light theme, the print preview, the PDF and the print dialog): pale
  *  pastels of one lightness and colourfulness, black text fully readable on all of them. The CSS
@@ -65,10 +84,10 @@ export function withText(block, text, marks = block.marks) {
 /** Change a block's type. Into capitals, the text as written is kept (cased); out of them, it comes back. */
 export function withType(block, type) {
   const written = writtenText(block);
-  const text = UPPER_TYPES.has(type) ? written.toUpperCase() : written;
+  const text = upper(type) ? written.toUpperCase() : written;
   // Changing case can change length (e.g. "ß" -> "SS"); drop marks rather than misplace them.
   const marks = text.length === block.text.length ? block.marks : EMPTY;
-  return extras({ id: block.id, type, text, marks }, block.align, UPPER_TYPES.has(type) ? written : undefined);
+  return extras({ id: block.id, type, text, marks }, block.align, upper(type) ? written : undefined);
 }
 
 /**
@@ -77,9 +96,9 @@ export function withType(block, type) {
  * `marks` index the text; they are dropped if capitals change its length.
  */
 export function withWritten(block, written, marks = block.marks) {
-  const upper = UPPER_TYPES.has(block.type);
-  const text = upper ? written.toUpperCase() : written;
-  return extras({ id: block.id, type: block.type, text, marks: text.length === written.length ? marks : EMPTY }, block.align, upper ? written : undefined);
+  const up = upper(block.type);
+  const text = up ? written.toUpperCase() : written;
+  return extras({ id: block.id, type: block.type, text, marks: text.length === written.length ? marks : EMPTY }, block.align, up ? written : undefined);
 }
 
 /** The written text of a fragment piece or block, falling back to its text. */
@@ -115,7 +134,7 @@ function extras(b, align, cased) {
  * `text` (in capitals), the rest keeps its written case.
  */
 function recase(block, text) {
-  if (!UPPER_TYPES.has(block.type)) return undefined;
+  if (!upper(block.type)) return undefined;
   const c = writtenText(block), old = block.text;
   if (c === old || c.length !== old.length) return undefined;
   let a = 0;
@@ -135,8 +154,8 @@ export function withTyped(block, next, o, typed) {
   return extras({ id: next.id, type: next.type, text: next.text, marks: next.marks }, next.align, cased);
 }
 
-export function emptyTitlePage(title = '') {
-  return { title, credit: 'Written by', author: '', source: '', contact: '', draftDate: '', revision: '' };
+export function emptyTitlePage(title = '', mode = 'script') {
+  return { title, credit: mode === 'prose' ? 'by' : 'Written by', author: '', source: '', contact: '', draftDate: '', revision: '' };
 }
 
 export function defaultDocSettings() {
@@ -147,13 +166,16 @@ export function defaultDocSettings() {
   };
 }
 
-export function newDocument(title = '') {
+/** A new document: a screenplay, or with mode 'prose' a novel (prose: its settings, core/sheet.js). */
+export function newDocument(title = '', mode = 'script', prose = null) {
   const now = new Date().toISOString();
+  const settings = defaultDocSettings();
+  if (mode === 'prose') { settings.mode = 'prose'; settings.prose = prose || { preset: 'novel' }; }
   return {
     meta: { id: uuid(), created: now, modified: now },
-    settings: defaultDocSettings(),
-    titlePage: emptyTitlePage(title),
-    blocks: [makeBlock('scene', '')],
+    settings,
+    titlePage: emptyTitlePage(title, mode),
+    blocks: [makeBlock(mode === 'prose' ? 'prose' : 'scene', '')],
     comments: {},
     revision: { ignored: [] },
     cast: [], // character names, most recently used first (core/cast.js)

@@ -8,7 +8,15 @@
 // (cp1252); characters outside it become "?", and the one cp1252 character STET Courier lacks
 // (the euro sign) prints in Courier.
 
+//
+// Prose pages (core/printprose.js, `pt: true`) are placed in points and set in Times: the computer's
+// own Times New Roman embedded when it is there and its licence allows embedding (`serif`, read by
+// the main process), else the Times every PDF reader provides; or in STET Courier for a manuscript
+// set in Courier. A print-ready book's pages carry a TrimBox, as printers ask.
+
 import { HIGHLIGHT_PAPER, HIGHLIGHT_REACH } from './model.js';
+import { charEm, textWidth } from './sheet.js';
+import { baselineIn } from './printprose.js';
 
 const PT_COL = 7.2;   // 0.1in
 const PT_CHAR = 7;    // a character's advance
@@ -48,6 +56,9 @@ const n = (v) => (Math.round(v * 100) / 100).toString();
 
 const FONTS = ['Courier', 'Courier-Bold', 'Courier-Oblique', 'Courier-BoldOblique'];
 const EMBEDDED = ['STETCourier-Regular', 'STETCourier-Bold', 'STETCourier-Italic', 'STETCourier-BoldItalic'];
+const TIMES = ['Times-Roman', 'Times-Bold', 'Times-Italic', 'Times-BoldItalic'];
+const SERIF = ['TimesNewRomanPSMT', 'TimesNewRomanPS-BoldMT', 'TimesNewRomanPS-ItalicMT', 'TimesNewRomanPS-BoldItalicMT'];
+const CP_OF = new Map([...CP1252].map(([u, b]) => [b, u])); // cp1252 byte -> character
 const fontOf = (st = '') => (st.includes('b') ? 1 : 0) + (st.includes('i') ? 2 : 0);
 const MISSING = /\u20ac/; // in cp1252 but not in STET Courier
 const UNDER = -1.6, STRIKE = 3.2; // rule heights from the baseline, in pt
@@ -92,23 +103,61 @@ function pageStream(page, embedded, used) {
   return s;
 }
 
+// A prose page: everything in points from the top left corner (core/printprose.js).
+function proseStream(page, used) {
+  const H = page.h, mono = page.font === 'mono';
+  let s = '';
+  for (const r of page.rects) s += `${HL_RGB[r.color] || '0.9 0.9 0.9'} rg ${n(r.x)} ${n(H - r.y - r.h)} ${n(r.w)} ${n(r.h)} re f\n`;
+  if (page.notes.length) {
+    s += '0 0 0 RG 0.5 w [2 1.5] 0 d\n';
+    for (const u of page.notes) s += `${n(u.x)} ${n(H - u.y)} m ${n(u.x + u.w)} ${n(H - u.y)} l S\n`;
+    s += '[] 0 d\n';
+  }
+  s += '0 0 0 rg BT\n';
+  let font = -1, size = -1, ws = 0;
+  const rules = [];
+  for (const l of page.lines) {
+    const sz = l.size || page.size, h = l.h || page.lead;
+    const id = fontOf(l.st) + (mono ? 0 : 8);
+    if (id !== font || sz !== size) { s += `/F${id + 1} ${n(sz)} Tf\n`; font = id; size = sz; used.add(id); }
+    const w = l.ws || 0;
+    if (w !== ws) { s += `${n(w)} Tw\n`; ws = w; }
+    const y = H - l.y - baselineIn(h, sz);
+    s += `1 0 0 1 ${n(l.x)} ${n(y)} Tm (${pdfString(l.text)}) Tj\n`;
+    if (l.st && (l.st.includes('u') || l.st.includes('s'))) {
+      let width = textWidth(l.text, sz, l.st, mono);
+      if (w) for (const ch of l.text) if (ch === ' ') width += w;
+      if (l.st.includes('u')) rules.push([l.x, y - sz * 0.12, width]);
+      if (l.st.includes('s')) rules.push([l.x, y + sz * 0.27, width]);
+    }
+  }
+  s += 'ET\n';
+  if (rules.length) {
+    s += '0 0 0 RG 0.5 w\n';
+    for (const [x, y, w] of rules) s += `${n(x)} ${n(y)} m ${n(x + w)} ${n(y)} l S\n`;
+  }
+  return s;
+}
+
 /**
  * Build a PDF. `deflate` (optional) compresses content streams: (Uint8Array) => Uint8Array.
  * Returns a Uint8Array.
  */
-export function buildPdf(pages, { title = '', author = '', creator = 'STET', deflate = null, date = new Date(), fonts: files = null } = {}) {
+export function buildPdf(pages, { title = '', author = '', creator = 'STET', deflate = null, date = new Date(), fonts: files = null, serif = null } = {}) {
   const objs = []; // index = object number - 1; each entry is a string (latin1)
   const add = (body) => { objs.push(body); return objs.length; };
   const catalogId = add(null);
   const pagesId = add(null);
   const embedded = !!(files && files.length === 4);
-  // /F1-/F4: the script's faces; /F5-/F8: standard Courier (the fallback). Only faces used are written.
-  const fontIds = [...EMBEDDED, ...FONTS].map(() => add(null));
+  // /F1-/F4: the script's faces; /F5-/F8: standard Courier (the fallback); /F9-/F12: Times, for prose.
+  // Only faces used are written.
+  const fontIds = [...EMBEDDED, ...FONTS, ...TIMES].map(() => add(null));
+  const serifOk = !!(serif && serif.length === 4);
   const fonts = fontIds.map((id, i) => `/F${i + 1} ${id} 0 R`).join(' ');
   const used = new Set();
   const kids = [];
   for (const p of pages) {
-    let data = pageStream(p, embedded, used);
+    let data = p.pt ? proseStream(p, used) : pageStream(p, embedded, used);
     let filter = '';
     if (deflate) {
       const bytes = deflate(latin1Bytes(data));
@@ -116,9 +165,31 @@ export function buildPdf(pages, { title = '', author = '', creator = 'STET', def
       filter = ' /Filter /FlateDecode';
     }
     const contentId = add(`<< /Length ${data.length}${filter} >>\nstream\n${data}\nendstream`);
-    kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << ${fonts} >> >> /Contents ${contentId} 0 R >>`));
+    const W = p.pt ? n(p.w) : PAGE_W, H = p.pt ? n(p.h) : PAGE_H;
+    const boxes = p.box === 'trim' ? ` /TrimBox [0 0 ${W} ${H}] /BleedBox [0 0 ${W} ${H}]` : '';
+    kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}]${boxes} /Resources << /Font << ${fonts} >> >> /Contents ${contentId} 0 R >>`));
   }
   fontIds.forEach((id, i) => {
+    if (i >= 8) {
+      // Times: the computer's Times New Roman, embedded, or the reader's own Times.
+      const f = i - 8;
+      if (!serifOk || !used.has(i)) { objs[id - 1] = `<< /Type /Font /Subtype /Type1 /BaseFont /${TIMES[f]} /Encoding /WinAnsiEncoding >>`; return; }
+      let data = bytesToLatin1(serif[f]);
+      let filter = '';
+      if (deflate) { data = bytesToLatin1(deflate(serif[f])); filter = ' /Filter /FlateDecode'; }
+      const file = add(`<< /Length ${data.length} /Length1 ${serif[f].length}${filter} >>
+stream
+${data}
+endstream`);
+      const bold = f & 1, italic = f & 2;
+      const desc = add(`<< /Type /FontDescriptor /FontName /${SERIF[f]} /Flags ${2 + 32 + (italic ? 64 : 0)} /FontBBox [-568 -307 2046 1007] ` +
+        `/ItalicAngle ${italic ? -16 : 0} /Ascent 891 /Descent -216 /CapHeight 662 /StemV ${bold ? 136 : 82} /FontFile2 ${file} 0 R >>`);
+      const widths = [];
+      for (let c = 32; c <= 255; c++) widths.push(Math.round(charEm(CP_OF.get(c) ?? c, f) * 1000));
+      objs[id - 1] = `<< /Type /Font /Subtype /TrueType /BaseFont /${SERIF[f]} /FirstChar 32 /LastChar 255 ` +
+        `/Widths [${widths.join(' ')}] /Encoding /WinAnsiEncoding /FontDescriptor ${desc} 0 R >>`;
+      return;
+    }
     const base = i < 4 ? EMBEDDED[i] : FONTS[i - 4];
     if (i >= 4 || !embedded) {
       objs[id - 1] = `<< /Type /Font /Subtype /Type1 /BaseFont /${FONTS[i % 4]} /Encoding /WinAnsiEncoding >>`;

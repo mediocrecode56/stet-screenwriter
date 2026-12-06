@@ -4,6 +4,9 @@
 
 import { lineX, lineGaps, colIn, offsetAtCol, PITCH } from './format.js';
 import { linesOf } from './layout.js';
+import { current, lineSet, xIn, offsetIn, flushAt } from './sheet.js';
+
+const PT_COL = 7.2; // a column is 0.1in: prose positions (points) in the same columns
 import { wordLeft, wordRight } from './text.js';
 import { pos } from './editor.js';
 
@@ -28,12 +31,17 @@ export function columnOf(blocks, p) {
   const b = blocks[p.b];
   const starts = linesOf(b);
   const i = lineIndexOf(starts, p.o);
+  if (current.prose) return xIn(b, starts, i, lineSet(b, starts, i, flushAt(blocks, p.b)), p.o - starts[i]) / PT_COL;
   return lineX(b, starts, i) + colIn(lineGaps(b, starts, i), p.o - starts[i]) * PITCH;
 }
 
-/** Offset on line i of block nearest to page column col. */
-export function offsetAtColumn(block, i, col) {
+/** Offset on line i of block nearest to page column col (`flush`: a prose paragraph set without its indent). */
+export function offsetAtColumn(block, i, col, flush = false) {
   const starts = linesOf(block);
+  if (current.prose) {
+    const set = lineSet(block, starts, i, flush);
+    return Math.min(starts[i] + offsetIn(block, starts, i, set, col * PT_COL), lineEndOffset(block.text, starts, i));
+  }
   const x = lineX(block, starts, i);
   const o = starts[i] + offsetAtCol(lineGaps(block, starts, i), (col - x) / PITCH, lineEndOffset(block.text, starts, i) - starts[i]);
   return Math.min(o, lineEndOffset(block.text, starts, i));
@@ -72,15 +80,16 @@ export function vertical(blocks, p, dir, goalCol) {
   const b = blocks[p.b];
   const starts = linesOf(b);
   const i = lineIndexOf(starts, p.o);
+  const fl = (bi) => current.prose && flushAt(blocks, bi);
   if (dir < 0) {
-    if (i > 0) return pos(p.b, offsetAtColumn(b, i - 1, goalCol));
+    if (i > 0) return pos(p.b, offsetAtColumn(b, i - 1, goalCol, fl(p.b)));
     if (p.b === 0) return pos(0, 0);
     const pb = blocks[p.b - 1];
-    return pos(p.b - 1, offsetAtColumn(pb, linesOf(pb).length - 1, goalCol));
+    return pos(p.b - 1, offsetAtColumn(pb, linesOf(pb).length - 1, goalCol, fl(p.b - 1)));
   }
-  if (i < starts.length - 1) return pos(p.b, offsetAtColumn(b, i + 1, goalCol));
+  if (i < starts.length - 1) return pos(p.b, offsetAtColumn(b, i + 1, goalCol, fl(p.b)));
   if (p.b === blocks.length - 1) return pos(p.b, b.text.length);
-  return pos(p.b + 1, offsetAtColumn(blocks[p.b + 1], 0, goalCol));
+  return pos(p.b + 1, offsetAtColumn(blocks[p.b + 1], 0, goalCol, fl(p.b + 1)));
 }
 
 export function lineHome(blocks, p) {

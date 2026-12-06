@@ -7,6 +7,7 @@
 
 import { serialize, deserialize } from '../core/serialize.js';
 import { newDocument } from '../core/model.js';
+import { useSheet, sheetOf } from '../core/sheet.js';
 
 const api = window.stet;
 
@@ -47,6 +48,7 @@ export class Session {
     clearTimeout(this.timer);
     this.doc = doc;
     this.path = path;
+    useSheet(sheetOf(doc)); // (a screenplay's page or a prose sheet: core/sheet.js)
     this.editor.reset(doc.blocks);
     this.editor.autoCapitalize = doc.settings.autoCapitalize;
     this.metaRev = 0;

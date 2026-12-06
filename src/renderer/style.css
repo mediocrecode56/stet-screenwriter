@@ -9,6 +9,7 @@
 :root {
   --ui: "Cascadia Mono", "Consolas", "SF Mono", ui-monospace, monospace;
   --script: "STET Courier", "Courier New", Courier, "Liberation Mono", monospace;
+  --serif: "Times New Roman", Times, "Liberation Serif", "Nimbus Roman", serif;
   --desk: #d9d9d5;
   --page: #ffffff;
   --ink: #000000;
@@ -259,6 +260,9 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea { curso
 .msub .mi-t { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .msub .mi.cur { color: var(--ink-3); }
 .msub .mi.cur:hover { color: var(--ink); }
+.msub.pick { max-width: 320px; }
+.msub.pick .mi.cur, .msub.pick .mi.cur:hover { color: var(--ink); box-shadow: inset 2px 0 0 var(--ink); }
+.msub .mi .k { margin-left: auto; padding-left: 18px; }
 /* A toolbar menu (alignment): the current choice marked like the current scene or note. */
 .menu > .mi.cur { box-shadow: inset 2px 0 0 var(--ink); }
 /* A row the menu points out (SPELLING > Add a Language with no dictionary): tinted, marked, gently pulsing. */
@@ -267,7 +271,11 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea { curso
 
 /* ---- element bar ----------------------------------------------------- */
 #elbar { height: 30px; flex: none; display: flex; align-items: stretch; border-bottom: 1px solid var(--rule); background: var(--bar); padding: 0 6px; }
-#eltypes, #hlbar, #stbar, #albar { display: flex; }
+#modebar, #eltypes, #hlbar, #stbar, #albar { display: flex; }
+/* The Script / Prose toggle: as wide for either word, so the toolbar never shifts on a switch; a narrow window shortens it (SCR, then S). */
+#btn-mode { min-width: 64px; }
+#elbar[class*="tight-"] #btn-mode { min-width: 0; }
+#elbar.tight-6 #btn-mode .m1 { display: none; }
 /* The Tab cycle: a box around each run of element types Tab steps through, with a grip at each end. */
 #eltypes { position: relative; }
 #tabcycle { position: absolute; inset: 0; pointer-events: none; }
@@ -621,6 +629,12 @@ body.note-drag, body.note-drag * { cursor: grabbing !important; user-select: non
   font-family: var(--script); color: var(--ink); cursor: text; overflow: hidden;
 }
 .page .l { position: absolute; white-space: pre; line-height: 1; z-index: 2; }
+/* Prose (core/sheet.js): proportional type at its own widths (core/metrics.js), each line set on a row
+   of the sheet's leading. Times New Roman where the system has it; Liberation Serif has the same widths. */
+.page.prose, .page.prose .tp-f { font-family: var(--serif); letter-spacing: 0; text-rendering: geometricPrecision; }
+.page.prose.mono, .page.prose.mono .tp-f { font-family: var(--script); }
+.page.prose .l, .page.prose .sctc { line-height: var(--lh); height: var(--lh); }
+.page.prose .sctc { padding-top: 0; }
 .page .pn { position: absolute; white-space: pre; line-height: 1; color: var(--ink); z-index: 2; }
 .page .mk { position: absolute; z-index: 1; }
 .page .sctc { position: absolute; white-space: pre; line-height: 1; z-index: 2; font-size: .72em; padding-top: .2em; letter-spacing: .04em; color: var(--ink-3); font-variant-numeric: tabular-nums; pointer-events: none; } /* a scene's own timecode, beside its heading */
@@ -1033,6 +1047,15 @@ table.t tr.missing td:first-child { text-decoration: line-through; color: var(--
 .sheet .l { position: absolute; white-space: pre; line-height: 1; }
 .sheet .mk { position: absolute; background: var(--paper); } /* (on paper whatever the theme) */
 .sheet .cap { position: absolute; bottom: -1px; right: 0; font: 9px var(--ui); background: #000; color: #fff; padding: 1px 4px; }
+/* Prose and book pages (in points): Times, or Courier, at the type's own widths. */
+.sheet.prose { font-family: var(--serif); letter-spacing: 0; text-rendering: geometricPrecision; }
+.sheet.prose.mono { font-family: var(--script); }
+.book .book-info { line-height: 1.7; }
+.book .book-info b { font-weight: 700; color: var(--ink); }
+.book .book-warn { margin-top: 8px; color: var(--spell, var(--ink)); line-height: 1.5; }
+.book .book-sheets { height: 52vh; }
+.kind-seg { display: inline-flex; border: 1px solid var(--rule-strong); height: 24px; }
+.kind-seg .tb { padding: 0 10px; font-size: 10px; }
 
 /* changelog */
 .md h3 { font-size: 11px; letter-spacing: .2em; margin: 14px 0 4px; }

@@ -45,6 +45,12 @@ serialising an unchanged document always produces identical bytes
   "settings": {
     "sceneSpacing": 1,             // blank lines before scene headings (1 or 2)
     "autoCapitalize": true,        // first-appearance capitalisation of names
+    "mode": "prose",               // (since 0.60.8) only in prose documents; absent: a screenplay
+    "prose": {                     // (since 0.60.8) only with mode "prose"
+      "preset": "novel",           // novel | manuscript | essay | plain
+      "trim": "5.5x8.5",           // a4 | letter | 5x8 | 5.5x8.5 | 6x9
+      "font": "serif", "size": 11, "spacing": 1.3, "align": "justify", "indent": 0.25, "chapterPage": true
+    },
     "backup": {
       "enabled": true,
       "intervalMin": 5,
@@ -95,6 +101,17 @@ stored uppercase, when that differs from `x` (`c` uppercased is always `x`).
 Turning the element into one that isn't uppercase brings this text back.
 
 Older versions of STET open files with `a` or `c` and leave them out.
+
+### Prose (since 0.60.8)
+
+A document with `settings.mode: "prose"` is a novel, manuscript or essay. Its blocks take the prose
+elements instead: `scene` (a Chapter: the same element, so everything a scene does a chapter does),
+`prose`, `speech` (Dialogue), `quote`, `section`, `epigraph` and `break` (a scene break; empty, it
+shows the preset's mark). `settings.prose` holds the preset and the choices made within it; every value
+is checked against what the preset allows (core/sheet.js `PRESETS`), and one it does not allow is
+replaced by the preset's own. A type that is not one of the document's elements opens as `prose` (or
+`action` in a screenplay), with a warning. Older versions of STET open a prose document as a screenplay
+whose unknown elements become action.
 
 ### Revision (optional, since 0.4.0)
 

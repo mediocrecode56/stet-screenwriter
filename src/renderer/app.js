@@ -3,7 +3,11 @@
 
 import './ui/wake.js'; // (first: the click that wakes the window reaches nothing else)
 import { Editor, pos, cmp } from '../core/editor.js';
-import { makeBlock, TYPES, TYPE_LABEL, HIGHLIGHT_COLORS, STYLES, newDocument, uuid } from '../core/model.js';
+import { makeBlock, TYPES, TYPE_LABEL, HIGHLIGHT_COLORS, STYLES, newDocument, uuid, typesOf, isProse } from '../core/model.js';
+import { useSheet, sheetOf, PRESETS, PRESET_ORDER, TRIMS, TRIM_ORDER, FONTS, switchPreset, proseSettings, alignOf } from '../core/sheet.js';
+import { convertDocument, isBlank } from '../core/convert.js';
+import { serialize as serializeDoc } from '../core/serialize.js';
+import { buildBook, PROFILES, PROFILE_ORDER, PAPER } from '../core/book.js';
 import { buildPrintPages } from '../core/printmodel.js';
 import { printHTML } from '../core/printhtml.js';
 import { View } from './view.js';
@@ -37,7 +41,6 @@ import { MAC, macKeys } from '../core/keys.js';
 import { stepZoom, panelScale } from '../core/wheelzoom.js';
 import { castOrder, touchCast } from '../core/cast.js';
 import { parseFdx } from '../core/fdx.js';
-import { alignOf } from '../core/format.js';
 import { restoredName } from '../core/when.js';
 import { documentWords } from '../core/text.js';
 
@@ -156,8 +159,8 @@ view.scroller.addEventListener('contextmenu', (e) => {
   if (!p || cmp(p, s) < 0 || cmp(p, z) > 0) return;
   e.preventDefault();
   selectionMenu(e.clientX, e.clientY, {
-    types: () => (editor.tabTypes || TYPES).map((t) => 'type-' + t),
-    typeLabel: () => { const ts = new Set(selectedBlocks().map((b) => b.type)); return ts.size === 1 ? TYPE_SHORT[[...ts][0]] : 'MIXED'; },
+    types: () => tabList().map(slotOf),
+    typeLabel: () => { const ts = new Set(selectedBlocks().map((b) => b.type)); return ts.size === 1 ? typeShort([...ts][0]) : 'MIXED'; },
     styles: styleCmds.map((c) => c.id), aligns: alignCmds.map((c) => c.id), align: () => alignOf(editor.block),
     highlights: [...hlCmds.map((c) => c.id), 'hl-none'],
   });
@@ -210,6 +213,8 @@ view.onFrame = () => { renderStatus(); timeline.update(); };
 function onDocLoaded(s) {
   drive.opened();
   view.doc = s.doc;
+  view.measure(); // (the sheet: session.load() set it for this document)
+  renderMode();
   view.pages = [];
   view.relayout();
   view.refreshTitleFields();
@@ -318,12 +323,12 @@ function renderStatus() {
   scene = renderStatus._scene;
   const styles = STYLES.map((k) => (editor.styleActive(k) ? k : '')).join('');
   const align = alignOf(b);
-  const key = `${b.type}|${page}|${view.pages.length}|${scene}|${editor.words}|${styles}|${align}`;
+  const key = `${b.type}|${page}|${view.pages.length}|${scene}|${editor.words}|${styles}|${align}|${isProse()}`;
   if (key !== statusKey) {
     statusKey = key;
     $('st-el').textContent = TYPE_LABEL[b.type].toUpperCase();
     $('st-page').textContent = `PAGE ${page} / ${view.pages.length}`;
-    $('st-scene').textContent = scene ? `SCENE ${scene}` : 'NO SCENE';
+    $('st-scene').textContent = isProse() ? (scene ? `CHAPTER ${scene}` : 'NO CHAPTER') : scene ? `SCENE ${scene}` : 'NO SCENE';
     $('st-words').textContent = `${editor.words.toLocaleString()} WORDS`;
     for (const btn of $('eltypes').querySelectorAll('.tb')) btn.classList.toggle('on', btn.dataset.t === b.type);
     for (const btn of $('stbar').children) btn.classList.toggle('on', styles.includes(btn.dataset.s));
@@ -526,18 +531,116 @@ function renderTips() {
 
 // Each element type's name on the toolbar (the part after the bar is left out on the narrowest
 // windows: fitToolbar()), and whole (the selection menu).
-const TYPE_NAME = { scene: 'SCENE', action: 'ACTION', character: 'CHAR|ACTER', paren: 'PAREN', dialogue: 'DIAL|OGUE', transition: 'TRANS', shot: 'SHOT' };
-const TYPE_SHORT = Object.fromEntries(TYPES.map((t) => [t, TYPE_NAME[t].replace('|', '')]));
-for (const [i, t] of TYPES.entries()) {
-  const [short, more = ''] = TYPE_NAME[t].split('|');
-  const b = dlg.h('button', { class: 'tb', 'data-t': t }, short, ...(more ? [dlg.h('span', { class: 'more' }, more)] : []), dlg.h('sup', {}, String(i + 1)));
-  tip(b, TYPE_LABEL[t], 'type-' + t, MAC ? ' · ⌘-click: in or out of the Tab cycle' : ' · Ctrl+click: in or out of the Tab cycle');
-  b.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-    if (e.button !== 0) return;
-    if (e.ctrlKey || e.metaKey) toggleTabType(t); else cmd.run('type-' + t);
-  });
-  $('eltypes').appendChild(b);
+const TYPE_NAME = {
+  scene: 'SCENE', action: 'ACTION', character: 'CHAR|ACTER', paren: 'PAREN', dialogue: 'DIAL|OGUE', transition: 'TRANS', shot: 'SHOT',
+  prose: 'PROSE', speech: 'DIAL|OGUE', quote: 'QUOTE', section: 'SECT|ION', epigraph: 'EPI|GRAPH', break: 'BREAK',
+};
+const typeName = (t) => (t === 'scene' && isProse() ? 'CHAP|TER' : TYPE_NAME[t] || 'PROSE');
+const typeShort = (t) => typeName(t).replace('|', '');
+// The Element command for type t: one for each place in the list (Ctrl+1…7), the same in a screenplay and in prose.
+const slotOf = (t) => 'type-' + TYPES[Math.max(0, typesOf().indexOf(t))];
+
+// ---- Script / Prose -------------------------------------------------------------------------
+//
+// The switch left of the element buttons. A blank document changes at once; one with text is
+// converted (core/convert.js) after the writer agrees, a copy in the form it had kept by default.
+
+// One button: it names the document's form, and a click turns it into the other.
+const modeBtn = dlg.h('button', { class: 'tb', id: 'btn-mode', 'data-m': 'script' }, 'SCRIPT');
+modeBtn.addEventListener('mousedown', (e) => { e.preventDefault(); if (e.button === 0) cmd.run(isProse() ? 'mode-script' : 'mode-prose'); });
+$('modebar').appendChild(modeBtn);
+
+/** The toolbar, panel and status for the document's mode. */
+function renderMode() {
+  const prose = isProse();
+  modeBtn.dataset.m = prose ? 'prose' : 'script';
+  // (a narrow window shortens it as it does CHAR|ACTER: SCR, then S)
+  modeBtn.innerHTML = prose ? 'P<span class="m1">RO</span><span class="more">SE</span>' : 'S<span class="m1">CR</span><span class="more">IPT</span>';
+  modeBtn.title = prose ? 'Prose: click to turn it into a screenplay' : 'Screenplay: click to turn it into prose';
+  if (renderMode.was === prose) return;
+  renderMode.was = prose;
+  buildTypeButtons();
+  $('scene-head').textContent = prose ? 'CHAPTERS' : 'SCENES';
+  $('btn-scenes').textContent = prose ? 'CHAPTERS' : 'SCENES';
+  $('btn-scenes').title = prose ? 'Chapter navigator (Ctrl+\\)' : 'Scene navigator (Ctrl+\\)';
+  statusKey = '';
+  if (typeof fitToolbar === 'function' && $('elbar').offsetWidth) fitToolbar(); else renderTabTypes();
+}
+
+/** The document laid out again on its sheet (a preset, page size or type changed). */
+function applySheet() {
+  useSheet(sheetOf(session.doc));
+  view.resheet();
+  renderMode();
+  scenes.lastKey = '';
+  if (scenes.visible) scenes.refresh();
+  view.revealCaret(true);
+}
+
+/** A copy of doc beside the open file (or in the default folder), as "<name> (<label>).stet". */
+async function saveCopy(doc, label) {
+  const clean = (n) => n.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim().replace(/[. ]+$/, '') || 'Untitled';
+  const dir = session.path ? session.path.replace(/[\\/][^\\/]*$/, '') : await api.invoke('path:default-dir');
+  const base = clean(session.path ? session.path.replace(/^.*[\\/]/, '').replace(/\.stet$/i, '') : (doc.titlePage.title || 'Untitled').trim()) + ` (${label})`;
+  let file = null;
+  for (let i = 1; i < 100; i++) {
+    file = await api.invoke('path:join', dir, base + (i > 1 ? ` ${i}` : '') + '.stet');
+    if (!(await api.invoke('doc:exists', file))) break;
+  }
+  const json = serializeDoc({ ...doc, meta: { ...doc.meta, id: uuid(), modified: new Date().toISOString() } }, info.version);
+  const r = await api.invoke('doc:save', { path: file, rev: 1, json, sync: false });
+  return { ...r, path: file };
+}
+
+/** Turn the open document into a screenplay ('script') or prose. Returns whether it changed. */
+async function switchMode(mode, { copy = null } = {}) {
+  if (!session.doc || (mode === 'prose') === isProse()) return false;
+  const doc = { ...session.doc, blocks: editor.blocks };
+  let keep = false;
+  if (!isBlank(doc)) {
+    if (copy === null) {
+      const box = dlg.h('input', { type: 'checkbox', checked: true });
+      const toProse = mode === 'prose';
+      const v = await dlg.open({
+        title: toProse ? 'TURN INTO PROSE' : 'TURN INTO A SCREENPLAY',
+        sub: toProse ? 'scenes become chapters · speeches become dialogue' : 'chapters become scenes · dialogue becomes speeches',
+        body: dlg.h('div', { class: 'body' },
+          dlg.h('p', {}, toProse
+            ? 'Each scene becomes a chapter, action becomes prose and each speech a line of quoted dialogue.'
+            : 'Each chapter becomes a scene, prose becomes action and quoted dialogue becomes speeches.'),
+          dlg.h('label', { class: 'chk' }, box, toProse ? 'Keep a copy of the screenplay' : 'Keep a copy of the prose')),
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Convert', value: true, primary: true }],
+      });
+      if (!v) { input.focus(); return false; }
+      keep = box.checked;
+    } else keep = copy;
+  }
+  if (keep) {
+    const r = await saveCopy(doc, isProse() ? 'Prose' : 'Screenplay');
+    if (!r.ok) { await dlg.alertBox('COPY NOT SAVED', 'The copy could not be written, so nothing was changed.', r.error); return false; }
+    toast(`A copy was kept as ${r.path.replace(/^.*[\\/]/, '')}`);
+  }
+  // In place: the same file and identity, its history starting again (an undo cannot cross the change).
+  const next = convertDocument(doc, mode);
+  Object.assign(session.doc, next);
+  useSheet(sheetOf(session.doc));
+  editor.reset(session.doc.blocks);
+  session.touch();
+  onDocLoaded(session);
+  return true;
+}
+
+/** Change the prose settings (Format menu): a preset, the page, the type, within what the preset allows. */
+const proseNow = () => proseSettings(session.doc.settings.prose);
+function setProse(patch) {
+  if (!isProse()) return;
+  const was = proseNow();
+  const next = patch.preset ? switchPreset(was, patch.preset) : proseSettings({ ...was, ...patch });
+  if (JSON.stringify(next) === JSON.stringify(was)) return;
+  session.doc.settings.prose = next;
+  session.touch();
+  applySheet();
+  input.focus();
 }
 
 // ---- the Tab cycle ---------------------------------------------------------------------------
@@ -551,21 +654,43 @@ $('eltypes').appendChild(tabTypesEl);
 const typeButtons = () => [...$('eltypes').querySelectorAll('.tb')];
 let tabDrag = null;
 
+// The element buttons, for a screenplay's elements or prose's (rebuilt when the document changes mode).
+function buildTypeButtons() {
+  for (const b of typeButtons()) b.remove();
+  for (let i = tips.length - 1; i >= 0; i--) if (tips[i].el.dataset && tips[i].el.dataset.t) tips.splice(i, 1);
+  for (const [i, t] of typesOf().entries()) {
+    const [short, more = ''] = typeName(t).split('|');
+    const b = dlg.h('button', { class: 'tb', 'data-t': t }, short, ...(more ? [dlg.h('span', { class: 'more' }, more)] : []), dlg.h('sup', {}, String(i + 1)));
+    tip(b, TYPE_LABEL[t], slotOf(t), MAC ? ' · ⌘-click: in or out of the Tab cycle' : ' · Ctrl+click: in or out of the Tab cycle');
+    b.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      if (e.button !== 0) return;
+      if (e.ctrlKey || e.metaKey) toggleTabType(t); else cmd.run(slotOf(t));
+    });
+    $('eltypes').insertBefore(b, tabTypesEl);
+  }
+  renderTips();
+}
+
+// The types Tab steps through, a screenplay's and prose's each kept apart.
+const tabList = () => (isProse() ? editor.proseTabTypes : editor.tabTypes) || typesOf();
 function setTabTypes(list, save = true) {
-  const keep = TYPES.filter((t) => list.includes(t));
+  const T = typesOf();
+  const keep = T.filter((t) => list.includes(t));
   if (!keep.length) return;
-  editor.tabTypes = keep.length === TYPES.length ? null : keep;
+  const v = keep.length === T.length ? null : keep;
+  if (isProse()) editor.proseTabTypes = v; else editor.tabTypes = v;
   renderTabTypes();
-  if (save) api.invoke('settings:set', { tabTypes: editor.tabTypes });
+  if (save) api.invoke('settings:set', isProse() ? { proseTabTypes: v } : { tabTypes: v });
 }
 function toggleTabType(t) {
-  const cur = editor.tabTypes || TYPES;
+  const cur = tabList();
   setTabTypes(cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]);
 }
 function renderTabTypes() {
-  const keep = editor.tabTypes || TYPES;
+  const keep = tabList();
   const btns = typeButtons();
-  tabTypesEl.classList.toggle('some', keep.length < TYPES.length);
+  tabTypesEl.classList.toggle('some', keep.length < typesOf().length);
   if (!$('eltypes').offsetWidth) { for (const b of btns) b.classList.toggle('cyc', keep.includes(b.dataset.t)); return; } // (hidden: nothing to measure, and it is fitted when it shows)
   const runs = [];
   btns.forEach((b, i) => {
@@ -594,8 +719,8 @@ tabTypesEl.addEventListener('mousedown', (e) => {
   if (!h || e.button !== 0) return;
   e.preventDefault();
   const a = +h.dataset.a, z = +h.dataset.z, left = h.classList.contains('l');
-  const start = editor.tabTypes || TYPES;
-  const outside = start.filter((t) => { const i = TYPES.indexOf(t); return i < a || i > z; });
+  const start = tabList(), T = typesOf();
+  const outside = start.filter((t) => { const i = T.indexOf(t); return i < a || i > z; });
   tabDrag = { a, z, left };
   document.body.classList.add('cyc-dragging');
   const at = (x) => {
@@ -609,7 +734,7 @@ tabTypesEl.addEventListener('mousedown', (e) => {
     if (!(ev.buttons & 1)) return up(); // (let go where no mouseup reached us)
     const i = at(ev.clientX);
     const [na, nz] = left ? [Math.min(i, z), z] : [a, Math.max(i, a)];
-    setTabTypes([...outside, ...TYPES.slice(na, nz + 1)], false);
+    setTabTypes([...outside, ...T.slice(na, nz + 1)], false);
   };
   const up = () => {
     removeEventListener('mousemove', move, true);
@@ -617,7 +742,7 @@ tabTypesEl.addEventListener('mousedown', (e) => {
     removeEventListener('blur', up);
     tabDrag = null;
     document.body.classList.remove('cyc-dragging');
-    setTabTypes(editor.tabTypes || TYPES);
+    setTabTypes(tabList());
   };
   addEventListener('mousemove', move, true);
   addEventListener('mouseup', up, true);
@@ -662,6 +787,7 @@ function fitToolbar() {
   const bar = $('elbar'), end = $('elright');
   const fits = () => end.getBoundingClientRect().right <= bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight) + 0.5;
   bar.classList.remove(...TIGHT);
+  for (const b of typeButtons()) b.style.width = ''; // (their whole-pixel widths of the last fit: each step measured afresh)
   for (const t of TIGHT) { if (fits()) break; bar.classList.add(t); }
   renderTabTypes(); // (the Tab-cycle boxes on the buttons' new edges)
 }
@@ -854,7 +980,7 @@ async function releaseCurrent() {
 
 async function saveUntitled() {
   const dir = await api.invoke('path:default-dir');
-  const cfg = await dialogs.setupDialog({ title: 'SAVE SCREENPLAY', name: (session.doc.titlePage.title || 'Untitled Screenplay').trim(), dir, backup: session.doc.settings.backup, allowUntitled: false });
+  const cfg = await dialogs.setupDialog({ title: isProse() ? 'SAVE DOCUMENT' : 'SAVE SCREENPLAY', name: (session.doc.titlePage.title || (isProse() ? 'Untitled' : 'Untitled Screenplay')).trim(), dir, backup: session.doc.settings.backup, allowUntitled: false });
   if (!cfg) return false;
   const file = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
   if (await api.invoke('doc:exists', file)) {
@@ -976,9 +1102,12 @@ async function openPath(file, { quiet = false, onlyOver = null } = {}) {
 async function newDoc() {
   if (!(await releaseCurrent())) return;
   const dir = await api.invoke('path:default-dir');
-  const cfg = await dialogs.setupDialog({ dir, backup: newDocument().settings.backup });
+  const cfg = await dialogs.setupDialog({ title: 'NEW', dir, backup: newDocument().settings.backup, kind: isProse() ? 'prose' : 'script', preset: isProse() ? proseNow().preset : 'novel' });
   if (!cfg) return;
-  const doc = newDocument(cfg.name === 'Untitled Screenplay' ? '' : cfg.name.toUpperCase());
+  const untitled = /^Untitled( Screenplay| Novel| Manuscript| Essay| Document)?$/.test(cfg.name);
+  const doc = cfg.mode === 'prose'
+    ? newDocument(untitled ? '' : cfg.name, 'prose', { preset: cfg.preset })
+    : newDocument(untitled ? '' : cfg.name.toUpperCase());
   doc.settings.backup = cfg.backup;
   if (cfg.untitled) { session.load(doc, null); return; }
   const file = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
@@ -1183,6 +1312,19 @@ async function preview() {
   if (!r.ok && r.error && r.error !== 'cancelled') dlg.alertBox('PRINT FAILED', 'The document could not be printed.', r.error);
 }
 
+/** File > Export Book for Print: a print-ready interior (core/book.js), as a printer takes it. */
+let lastBook = null;
+async function exportBook() {
+  if (!isProse()) return;
+  const doc = { ...session.doc, blocks: editor.blocks };
+  const v = await dialogs.bookDialog(doc, lastBook);
+  if (!v) return;
+  lastBook = v;
+  const r = await api.invoke('export:pdf', { json: session.serialize(), options: { book: v, appVersion: info.version }, name: session.name + ' (Print)' });
+  if (r.canceled) return;
+  if (!r.ok) return dlg.alertBox('EXPORT FAILED', 'The PDF could not be written.', r.error);
+}
+
 async function exportPdf(options = lastPrintOpts) {
   const r = await api.invoke('export:pdf', { json: session.serialize(), options: { ...options, appVersion: info.version }, name: session.name });
   if (r.canceled) return;
@@ -1193,7 +1335,11 @@ async function exportPdf(options = lastPrintOpts) {
 
 // The paragraphs a selection touches (or the caret's).
 const selectedBlocks = () => (editor.hasSelection() ? editor._touched() : [editor.block]);
-const typeCmds = TYPES.map((t, i) => ({ id: 'type-' + t, cat: 'Element', label: TYPE_LABEL[t], keys: `Ctrl+${i + 1}`, checked: () => selectedBlocks().every((b) => b.type === t), run: () => { editor.applyType(t); input.after(); input.focus(); } }));
+const typeCmds = TYPES.map((t0, i) => ({
+  id: 'type-' + t0, cat: 'Element', label: () => TYPE_LABEL[typesOf()[i]], keys: `Ctrl+${i + 1}`,
+  checked: () => selectedBlocks().every((b) => b.type === typesOf()[i]),
+  run: () => { editor.applyType(typesOf()[i]); input.after(); input.focus(); },
+}));
 // A highlight with no selection covers the whole paragraph.
 function highlight(color) {
   if (!editor.hasSelection()) editor.setSel(pos(editor.caret.b, 0), pos(editor.caret.b, editor.block.text.length));
@@ -1211,6 +1357,23 @@ const styleCmds = STYLE_CMDS.map((s) => ({
 }));
 styleCmds.push({ id: 'style-clear', cat: 'Format', label: 'Clear Formatting', keys: 'Ctrl+Shift+Space', run: () => { editor.clearStyles(); input.after(); input.focus(); } });
 
+// A submenu of commands: their names, shortcuts and ticks as the menu shows them.
+function subOf(ids) {
+  return Promise.resolve(ids.map((id) => {
+    const c = cmd.get(id);
+    return { pick: true, label: typeof c.label === 'function' ? c.label() : c.label, keys: cmd.keyText(id), current: !!(c.checked && c.checked()), disabled: !!(c.enabled && !c.enabled()), run: () => cmd.run(id) };
+  }));
+}
+// A submenu of choices, the one in effect ticked.
+function choices(list, label, current, run, title = () => '') {
+  return Promise.resolve(list.map((v) => ({ pick: true, label: label(v), current: current(v), run: () => run(v), title: title(v) })));
+}
+// The values a prose setting may take in the document's preset (core/sheet.js PRESETS allow).
+function allowed(key, label) {
+  const P = PRESETS[proseNow().preset];
+  return choices(P.allow[key], label, (v) => proseNow()[key] === v, (v) => setProse({ [key]: v }));
+}
+
 // The File menu's hover list of recent screenplays: one click opens one; the full Open Recent
 // window (dismiss, move to bin, details) is still the row itself.
 async function recentList() {
@@ -1227,7 +1390,7 @@ async function quickRecent() {
 }
 
 cmd.register([
-  { id: 'new', cat: 'File', label: 'New Screenplay…', keys: 'Ctrl+N', global: true, run: newDoc },
+  { id: 'new', cat: 'File', label: 'New…', keys: 'Ctrl+N', global: true, run: newDoc },
   { id: 'open', cat: 'File', label: 'Open…', keys: 'Ctrl+O', global: true, run: async () => { const f = await api.invoke('doc:open-dialog'); if (f) openPath(f); } },
   { id: 'recent', cat: 'File', label: 'Open Recent…', keys: 'Ctrl+Shift+O', global: true, sub: quickRecent, run: async () => {
     const f = await dialogs.recentDialog({
@@ -1256,6 +1419,7 @@ cmd.register([
   { id: 'recover', cat: 'File', label: 'Recover Unsaved Work…', run: () => checkRecovery(false) },
   { id: 'print', cat: 'File', label: 'Print / Export Preview…', keys: 'Ctrl+P', global: true, run: preview },
   { id: 'export-pdf', cat: 'File', label: 'Export PDF…', keys: 'Ctrl+Shift+E', global: true, run: () => exportPdf() },
+  { id: 'export-book', cat: 'File', label: 'Export Book for Print…', enabled: () => isProse(), run: exportBook },
   { id: 'prefs', cat: 'File', label: 'Preferences…', keys: 'Ctrl+,', global: true, run: async () => {
     const v = await dialogs.preferencesDialog(settings, session.doc, focus.on);
     if (!v) return;
@@ -1293,6 +1457,26 @@ cmd.register([
   { id: 'note-add', cat: 'Format', label: 'Add Note', keys: 'Ctrl+Alt+M', global: true, run: addNote },
   { id: 'note-next', cat: 'Format', label: 'Next Note', keys: 'F8', global: true, run: () => stepNote(1) },
   { id: 'note-prev', cat: 'Format', label: 'Previous Note', keys: 'Shift+F8', global: true, run: () => stepNote(-1) },
+  // Format's submenus: each groups commands above (their shortcuts shown) or the prose settings.
+  { id: 'fmt-style', cat: 'Format', label: 'Text Style', hidden: true, sub: () => subOf([...styleCmds.map((c) => c.id)]) },
+  { id: 'fmt-align', cat: 'Format', label: 'Alignment', hidden: true, sub: () => subOf(alignCmds.map((c) => c.id)) },
+  { id: 'fmt-hl', cat: 'Format', label: 'Highlight', hidden: true, sub: () => subOf([...hlCmds.map((c) => c.id), 'hl-none']) },
+  { id: 'fmt-notes', cat: 'Format', label: 'Notes', hidden: true, sub: () => subOf(['note-add', 'note-next', 'note-prev']) },
+  { id: 'mode-script', cat: 'Format', label: 'Script', checked: () => !isProse(), run: () => switchMode('script') },
+  { id: 'mode-prose', cat: 'Format', label: 'Prose', checked: () => isProse(), run: () => switchMode('prose') },
+  { id: 'fmt-preset', cat: 'Format', label: 'Preset', hidden: true, sub: () => choices(PRESET_ORDER, (k) => PRESETS[k].label, (k) => proseNow().preset === k, (k) => setProse({ preset: k }), (k) => PRESETS[k].hint) },
+  { id: 'fmt-page', cat: 'Format', label: 'Page Size', hidden: true, sub: () => {
+    const P = PRESETS[proseNow().preset];
+    const list = TRIM_ORDER.filter((t) => P.allow.trims.includes(t)).map((t) => ({ pick: true, label: TRIMS[t].label + (TRIMS[t].book ? ' (book)' : ''), current: proseNow().trim === t, run: () => setProse({ trim: t }) }));
+    if (!P.plain) list.push({ label: 'A4 Blank Page', title: PRESETS.plain.hint, run: () => setProse({ preset: 'plain' }) });
+    return Promise.resolve(list);
+  } },
+  { id: 'fmt-font', cat: 'Format', label: 'Font', hidden: true, sub: () => allowed('font', (f) => (f === 'serif' ? 'Times New Roman' : 'Courier')) },
+  { id: 'fmt-size', cat: 'Format', label: 'Type Size', hidden: true, sub: () => allowed('size', (n) => n + ' pt') },
+  { id: 'fmt-spacing', cat: 'Format', label: 'Line Spacing', hidden: true, sub: () => allowed('spacing', (n) => (n === 2 ? 'Double' : n === 1.5 ? '1.5 lines' : n + '×')) },
+  { id: 'fmt-body', cat: 'Format', label: 'Body Text', hidden: true, sub: () => allowed('align', (a) => (a === 'justify' ? 'Justified' : 'Ragged right')) },
+  { id: 'fmt-indent', cat: 'Format', label: 'First-Line Indent', hidden: true, sub: () => allowed('indent', (n) => (n ? n + ' in' : 'None')) },
+  { id: 'fmt-chapters', cat: 'Format', label: 'Chapters Start a New Page', enabled: () => isProse() && !PRESETS[proseNow().preset].plain, checked: () => isProse() && proseNow().chapterPage, run: () => setProse({ chapterPage: !proseNow().chapterPage }) },
 
   { id: 'palette', cat: 'View', label: 'Command Palette…', keys: ['Ctrl+K', 'Ctrl+Shift+P'], global: true, run: () => cmd.palette() },
   { id: 'theme-toggle', cat: 'View', label: () => (document.documentElement.dataset.theme === 'dark' ? 'Light Mode' : 'Dark Mode'), keys: 'Ctrl+Shift+L', global: true, run: () => setManualTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') },
@@ -1368,11 +1552,11 @@ cmd.onShortcuts(renderTips);
 renderTips();
 
 cmd.buildMenubar($('menubar'), [
-  { label: 'File', items: () => ['new', 'open', 'recent', 'import-fdx', '-', 'save', 'save-as', 'rename', 'reveal', '-', 'backups', 'backup-now', 'recover', '-', 'print', 'export-pdf', '-',
+  { label: 'File', items: () => ['new', 'open', 'recent', 'import-fdx', '-', 'save', 'save-as', 'rename', 'reveal', '-', 'backups', 'backup-now', 'recover', '-', 'print', 'export-pdf', ...(isProse() ? ['export-book'] : []), '-',
     ...(!drive.account.configured ? [] : drive.connected ? ['drive-folder', 'drive-open', 'drive-sync', 'drive-disconnect', '-'] : ['drive-connect', '-']), 'prefs'] }, // (no Google setup in this copy: no section)
   { label: 'Edit', items: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'select-all', '-', 'find', 'replace', 'find-next', 'find-prev'] },
   { label: 'Element', items: [...typeCmds.map((c) => c.id), '-', 'type-cycle'] },
-  { label: 'Format', items: [...styleCmds.map((c) => c.id), '-', ...alignCmds.map((c) => c.id), '-', ...hlCmds.map((c) => c.id), 'hl-none', '-', 'note-add', 'note-next', 'note-prev'] },
+  { label: 'Format', items: () => ['mode-script', 'mode-prose', '-', ...(isProse() ? ['fmt-preset', 'fmt-page', 'fmt-font', 'fmt-size', 'fmt-spacing', 'fmt-body', 'fmt-indent', 'fmt-chapters', '-'] : []), 'fmt-style', 'fmt-align', 'fmt-hl', 'fmt-notes'] },
   { label: 'View', items: () => ['palette', '-', 'theme-toggle', 'theme-auto', 'theme-schedule', 'zoom-in', 'zoom-out', 'zoom-reset', '-', 'focus', 'toolbar', 'panel-scenes', 'panel-notes', 'timeline', 'note-lines', 'title-toggle', 'title-edit', 'companion', 'focus-dino', '-', 'goto-page', 'scene-next', 'scene-prev'] },
   { label: 'Tools', items: () => ['stats', '-', 'revise-panel', 'revise-run', 'revise-next', 'revise-prev', 'revise-guides', 'claude-key', '-', 'spell-toggle', 'spell-suggest', 'spell-auto', 'spell-dict', '-', 'perf', 'browser-version'] },
   { label: 'Help', items: ['keys', 'changelog', '-', 'check-updates', ...(info.platform === 'win32' || info.platform === 'darwin' ? ['link-files'] : []), 'github', '-', 'about'] },
@@ -1443,7 +1627,7 @@ window.addEventListener('drop', (e) => {
 });
 
 // Test hook for the end-to-end driver (only with --e2e).
-if (info.e2e) window.__stet = { editor, view, session, input, writing, notes, cmd, revision, timeline, spelling, focus, openPath, importFdx, save, exportPdf, checkRecovery, api, renderGoal, drive, settings: () => settings, get dino() { return dino; } };
+if (info.e2e) window.__stet = { switchMode, setProse, exportBook, editor, view, session, input, writing, notes, cmd, revision, timeline, spelling, focus, openPath, importFdx, save, exportPdf, checkRecovery, api, renderGoal, drive, settings: () => settings, get dino() { return dino; } };
 
 // ---- startup -----------------------------------------------------------------------------------------
 
@@ -1454,7 +1638,11 @@ if (settings.zoom && settings.zoom !== 1) view.setZoom(settings.zoom);
 renderZoom();
 if (settings.toolbar === false) { $('elbar').hidden = true; $('elbar').dataset.open = '0'; }
 if (settings.panels?.scenes) showPanel('scenes', true);
-setTabTypes(Array.isArray(settings.tabTypes) ? settings.tabTypes : TYPES, false);
+editor.tabTypes = Array.isArray(settings.tabTypes) && settings.tabTypes.length && settings.tabTypes.length < TYPES.length ? TYPES.filter((t) => settings.tabTypes.includes(t)) : null;
+editor.proseTabTypes = Array.isArray(settings.proseTabTypes) && settings.proseTabTypes.length ? typesOf('prose').filter((t) => settings.proseTabTypes.includes(t)) : null;
+if (editor.proseTabTypes && (!editor.proseTabTypes.length || editor.proseTabTypes.length === typesOf('prose').length)) editor.proseTabTypes = null;
+if (editor.tabTypes && !editor.tabTypes.length) editor.tabTypes = null;
+renderMode();
 if (document.fonts) document.fonts.ready.then(renderTabTypes);
 // The writing companion above TODAY: fed by trackWords() and the TODAY numbers.
 dino = new Dino({ anchor: $('st-goal'), area: $('scroller'), getProgress: () => goalState });
