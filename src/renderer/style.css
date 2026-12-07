@@ -1144,22 +1144,25 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
    boxes that scroll on their own: STET's folders on the left, the projects on the right; the chosen
    project's place on the disk under them. Rows are plain: the cloud (filled: in Google Drive), the name,
    its kind, where it is, when it changed, and its buttons on the row pointed at or chosen. */
-.pm-dlg { width: min(1040px, 94vw); max-width: min(1040px, 94vw); height: min(640px, 82vh); }
+.pm-dlg { width: min(1080px, 94vw); max-width: min(1080px, 94vw); height: min(680px, 84vh); }
 .dlg .body.pm { padding: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
-.pm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 14px; border-bottom: 1px solid var(--rule); }
+/* One height for the bar's controls (26 px); Sync All a step quieter, at the end. */
+.pm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
 .pm-bar .grow { flex: 1; }
-.pm-search { width: 220px; border: 1px solid var(--rule); background: var(--page); padding: 3px 6px; }
+.pm-search { box-sizing: border-box; width: 260px; height: 26px; border: 1px solid var(--rule); background: var(--page); padding: 0 8px; font-size: 12px; }
 .pm-search:focus { border-color: var(--rule-strong); outline: 0; }
-.pm-seg { display: flex; border: 1px solid var(--rule); }
-.pm-seg .tb { padding: 2px 8px; font-size: 9px; letter-spacing: .12em; border: 0; }
+.pm-seg { display: flex; height: 26px; box-sizing: border-box; border: 1px solid var(--rule); }
+.pm-seg .tb { padding: 0 12px; font-size: 10px; letter-spacing: .12em; border: 0; }
 .pm-seg .tb + .tb { border-left: 1px solid var(--rule); }
 .pm-seg .tb.cur { background: var(--inv-bg); color: var(--inv-fg); }
+.pm-seg .pm-flip { display: inline-grid; place-items: center; padding: 0 8px; }
+.pm-seg .tb:not(.cur):hover { background: var(--hover-on); color: var(--ink); transition: none; }
 .pm-account { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-.pm-syncall { padding: 3px 10px; }
+.pm-syncall { padding: 2px 8px; font-size: 9px; letter-spacing: .14em; }
 .pm-main { flex: 1; display: flex; min-height: 0; }
-.pm-sidewrap { flex: 0 0 210px; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--rule); min-height: 0; }
+.pm-sidewrap { flex: 0 0 220px; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--rule); min-height: 0; }
 .pm-side { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 6px 0; }
-.pm-f { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px calc(10px + var(--depth, 0) * 14px); cursor: default; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out); }
+.pm-f { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px calc(12px + var(--depth, 0) * 14px); font-size: 12px; cursor: default; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out); }
 .pm-f:hover { background: var(--hover); transition: none; }
 .pm-f.cur { background: var(--hover-on); box-shadow: inset 2px 0 0 var(--ink); }
 .pm-f.drop { background: var(--inv-bg); color: var(--inv-fg); transition: none; }
@@ -1168,22 +1171,29 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 .pm-fi { flex: 0 0 12px; display: inline-grid; place-items: center; color: var(--ink-3); }
 .pm-fn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pm-fn.editing, .pm-label.editing { outline: 1px solid var(--rule-strong); background: var(--page); text-overflow: clip; cursor: text; user-select: text; }
-.pm-fc { color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 10px; }
+.pm-fc { color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 11px; }
 .pm-f .pm-fdel { opacity: 0; width: 18px; height: 18px; margin: 0; }
 .pm-f:hover .pm-fdel, .pm-f.cur .pm-fdel, .pm-fdel.armed, .pm-fdel:focus-visible { opacity: 1; }
-.pm-sep { padding: 10px 10px 4px; font-size: 9px; letter-spacing: .16em; color: var(--ink-3); }
+.pm-sep { padding: 12px 12px 4px; font-size: 9px; letter-spacing: .16em; color: var(--ink-3); }
 .pm-tip { padding: 10px 12px; white-space: normal; line-height: 1.5; }
-.pm-newf { display: flex; align-items: center; gap: 6px; border: 0; border-top: 1px solid var(--rule); background: none; padding: 7px 10px; font-size: 9px; letter-spacing: .14em; color: var(--ink-2); cursor: default; text-align: left; transition: background-color var(--dur-fast) var(--ease-out); }
+.pm-newf { display: flex; align-items: center; gap: 8px; border: 0; border-top: 1px solid var(--rule); background: none; padding: 9px 12px; font-size: 10px; letter-spacing: .14em; color: var(--ink-2); cursor: default; text-align: left; transition: background-color var(--dur-fast) var(--ease-out); }
 .pm-newf:hover { background: var(--hover-on); color: var(--ink); transition: none; }
 .pm-newf span { display: inline-grid; place-items: center; }
 .pm-listwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
 .pm-list { flex: 1; overflow-y: auto; overflow-x: hidden; outline: 0; }
-.pm-list .empty { padding: 24px 16px; color: var(--ink-3); }
-.pm-row { display: grid; grid-template-columns: 22px minmax(120px, 1.2fr) 58px minmax(80px, 1.4fr) 92px 140px; align-items: center; gap: 8px; padding: 4px 12px 4px 8px; border-bottom: 1px solid var(--rule); cursor: default; transition: background-color var(--dur-fast) var(--ease-out); }
+.pm-list .empty { padding: 24px 16px; color: var(--ink-3); font-size: 12px; }
+.pm-row { display: grid; grid-template-columns: 22px minmax(120px, 1.2fr) 58px minmax(80px, 1.4fr) 92px 70px; align-items: center; gap: 10px; padding: 6px 12px 6px 10px; border-bottom: 1px solid var(--rule); cursor: default; transition: background-color var(--dur-fast) var(--ease-out); }
 .pm-row:hover { background: var(--hover); transition: none; }
 .pm-row.on { background: var(--hover-on); box-shadow: inset 2px 0 0 var(--ink); }
+.pm-row.last-pin { border-bottom-color: var(--rule-strong); }
+/* Custom: where a dragged project lands, a line above or below the row. */
+.pm-list.custom .pm-row { cursor: grab; }
+.pm-row.drop-above { box-shadow: inset 0 2px 0 var(--ink); transition: none; }
+.pm-row.drop-below { box-shadow: inset 0 -2px 0 var(--ink); transition: none; }
 .pm-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.pm-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.pm-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 12px; }
+.pm-pin { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--ink-2); cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.pm-pin:hover { background: var(--hover-on); color: var(--ink); transition: none; }
 .pm-tag { flex: none; font-size: 8px; letter-spacing: .14em; padding: 1px 4px; border: 1px solid var(--rule-strong); }
 .pm-kind { font-size: 9px; letter-spacing: .12em; color: var(--ink-3); }
 .pm-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; }
@@ -1197,11 +1207,11 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 /* A narrow window: where it is goes first, then its kind, so the row's buttons always stay in reach
    (the path is in the line under the list). */
 @container (max-width: 640px) {
-  .pm-row { grid-template-columns: 22px minmax(100px, 1fr) 58px 80px 140px; }
+  .pm-row { grid-template-columns: 22px minmax(100px, 1fr) 58px 80px 70px; }
   .pm-row .pm-where { display: none; }
 }
 @container (max-width: 500px) {
-  .pm-row { grid-template-columns: 22px minmax(80px, 1fr) 72px 132px; }
+  .pm-row { grid-template-columns: 22px minmax(80px, 1fr) 72px 70px; }
   .pm-row .pm-kind { display: none; }
 }
 .pm-cloud { border: 0; padding: 0; background: none; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
@@ -1211,7 +1221,7 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 .pm-cloud.out .cloud path { stroke-dasharray: 2 1; }
 .pm-status { flex: none; max-height: 0; overflow: hidden; padding: 0 14px; color: var(--ink-2); border-top: 0 solid var(--rule); transition: max-height var(--dur-panel) var(--ease-out), padding var(--dur-panel) var(--ease-out); }
 .pm-status.on { max-height: 3em; padding: 6px 14px; border-top-width: 1px; }
-.pm-detail { flex: none; display: flex; align-items: center; gap: 14px; padding: 6px 14px; border-top: 1px solid var(--rule); min-height: 30px; white-space: nowrap; }
+.pm-detail { flex: none; display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--rule); min-height: 34px; box-sizing: border-box; white-space: nowrap; }
 .pm-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
 .pm-detail .klink { margin-left: 0; }
 

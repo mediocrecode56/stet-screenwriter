@@ -89,10 +89,21 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
       if (!f) return send(res, 404, { error: { message: 'File not found' } });
       const b = body.length ? JSON.parse(body.toString()) : {};
       if (b.name) f.name = b.name;
+      if (b.trashed !== undefined) f.trashed = !!b.trashed;
       const add = u.searchParams.get('addParents'), rm = u.searchParams.get('removeParents');
       if (rm) f.parents = (f.parents || []).filter((p) => !rm.split(',').includes(p));
       if (add) f.parents = [...new Set([...(f.parents || []), ...add.split(',')])];
       touch(f);
+      return send(res, 200, meta(f));
+    }
+    m = /^\/drive\/v3\/files\/([^/]+)\/copy$/.exec(u.pathname);
+    if (m && req.method === 'POST') { // (a copy: its own id, the bytes and the folder of the original unless named)
+      const o = files.get(m[1]);
+      if (!o || o.trashed) return send(res, 404, { error: { message: 'File not found' } });
+      const b = body.length ? JSON.parse(body.toString()) : {};
+      const f = { ...o, id: 'id' + seq++, name: b.name || o.name, parents: b.parents || o.parents, trashed: false };
+      touch(f);
+      files.set(f.id, f);
       return send(res, 200, meta(f));
     }
     m = /^\/upload\/drive\/v3\/files(?:\/([^/]+))?$/.exec(u.pathname);

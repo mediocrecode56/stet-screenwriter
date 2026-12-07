@@ -255,7 +255,7 @@ function registerIpc() {
   handle('drive:pull', (file) => drive.pull(file));
   handle('drive:keep', async (file) => { await drive.keepLocal(file); return drive.stateOf(file); });
   handle('drive:list', () => drive.list());
-  handle('drive:download', (id) => drive.download(String(id), settings.get().defaultDir || defaultDir()));
+  handle('drive:download', (id) => projects.download(String(id)));
   handle('drive:folder', async () => { const { folderUrl } = await drive.status(); if (folderUrl.startsWith(driveUrls().folder)) await shell.openExternal(folderUrl); return !!folderUrl; });
 
   handle('settings:get', () => settings.get());
@@ -443,6 +443,14 @@ function registerIpc() {
   handle('projects:folder-rename', (id, name) => projects.renameFolder(String(id), String(name || '')));
   handle('projects:folder-move', (id, parent) => projects.moveFolder(String(id), typeof parent === 'string' ? parent : null));
   handle('projects:folder-remove', (id) => projects.removeFolder(String(id)));
+  handle('projects:pin', (key, view, on) => projects.pin(String(key), String(view || 'all'), !!on));
+  handle('projects:sort', (by, reverse) => projects.sort(String(by), !!reverse));
+  handle('projects:arrange', (keys) => projects.arrange(Array.isArray(keys) ? keys.map(String) : []));
+  handle('projects:drive', async (action, id, arg) => {
+    const r = await projects.inDrive(String(action), String(id), arg == null ? null : String(arg));
+    if (r.url) { if (r.url.startsWith(driveUrls().folder)) await shell.openExternal(r.url); return { ok: true }; }
+    return r;
+  });
 
   handle('claude:key-status', () => claude.keyStatus());
   handle('claude:key-set', (key) => claude.setKey(key));

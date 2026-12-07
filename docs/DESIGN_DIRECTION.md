@@ -148,8 +148,9 @@ and live in core/format.js; change them only on the owner's word.
   Explorer / Finder, its backups opened, taken off the list (the file stays) or moved to the Bin. A
   missing one offers Locate and Take Off the List. A change made there reaches everything else: the file
   and its backups, Open Recent, the window when it is the open one, and Google Drive.
-- Folders are STET's own, for organising: a sidebar with All Projects, Not in a Folder and the writer's
-  folders (nested, counted). New Folder names it in place; double-click or F2 renames; drag a project or
+- Folders are STET's own, for organising: a sidebar with All Projects and the writer's folders (nested,
+  counted); no "Not in a Folder" (owner, 7 Dec 2026: unnecessary). A project leaves its folder by Move
+  to > Out of Its Folder, or dragged onto All Projects. New Folder names it in place; double-click or F2 renames; drag a project or
   a folder onto one to file it; deleting a folder keeps its projects one level up. Google Drive gets the
   same folders inside STET.
 - Raw and square as everywhere else; destructive actions take a second press (no confirmation dialogs),
@@ -162,6 +163,18 @@ and live in core/format.js; change them only on the owner's word.
   never leave reach. Delete arms the bin on the chosen row, as everywhere a second press (7 Dec 2026).
 - A menu opened from a window is always in front of it, and Escape closes the menu only, never the
   window under it (owner, 7 Dec 2026).
+- No Synced / Not Synced filters: the cloud on each row says it. The order is RECENT, A–Z or CUSTOM, with
+  a button beside them that reverses any of them; in Custom the writer drags projects into place (a line
+  shows where it lands) and the order is kept (owner, 7 Dec 2026).
+- Pin to Top, in All Projects and in each folder separately (each view its own pins): pinned projects stay
+  first whatever the order, marked with a pin that unpins on a click (owner, 7 Dec 2026).
+- A project only in Google Drive has the same menu as the others, done in Drive: Open (downloaded, then
+  opened), Download, Rename, Move to a folder, Duplicate, Show in Google Drive, Pin, Take Off the List, and
+  Move to Google Drive's Bin (a second press). Downloaded, it keeps its folder and its pins (owner, 7 Dec 2026).
+- A row's own buttons are only Show in Folder (Download, for one only in Drive) and ⋯: Rename, Move to and
+  Duplicate live in the right-click menu, F2 still renames (owner, 7 Dec 2026: no icons for them on hover).
+- Proportions: every control in the bar 26 px high, Sync All a step smaller at its end; projects and
+  folders in 12 px rows, so the list reads before the chrome does (owner, 7 Dec 2026).
 
 ## The dinosaur
 

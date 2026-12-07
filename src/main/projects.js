@@ -31,6 +31,7 @@ export class Projects {
     Object.assign(this, { store, settings, drive, queue, defaultDir, trash, current, platform, recoveryDir });
     this.cache = new Map(); // key -> { mtimeMs, size, info }: what a file says about itself, read once per change
     this.seen = new Set();  // the keys the last list showed: only these can be changed from the window
+    this.remote = new Map(); // Drive id -> { name, folder, modified }: the projects only in Drive, as Drive last listed them
   }
 
   key(file) { return fileKey(file, this.platform); }
@@ -104,6 +105,7 @@ export class Projects {
       };
     }));
     this.seen = new Set(projects.map((p) => p.key));
+    if (remote) this.remote = new Map();
     let driveError = null;
     if (remote && account.signedIn) {
       const r = await this.drive.list();
@@ -111,12 +113,20 @@ export class Projects {
       else {
         const here = new Set(projects.filter((p) => p.exists).map((p) => p.key));
         for (const f of r.files) {
-          if (f.path && here.has(this.key(f.path))) continue;
-          projects.push({ key: 'drive:' + f.id, driveId: f.id, name: f.name, where: 'drive', exists: false, modified: Date.parse(f.modified) || 0, folder: null, sync: 'cloud' });
+          // (one taken off the list here is off it in Drive too)
+          if ((f.path && (here.has(this.key(f.path)) || s.hidden[this.key(f.path)])) || s.hidden['drive:' + f.id]) continue;
+          projects.push({ key: 'drive:' + f.id, driveId: f.id, name: f.name, where: 'drive', exists: false, modified: Date.parse(f.modified) || 0, folder: f.dir && s.folders[f.dir] ? f.dir : null, sync: 'cloud' });
+          this.remote.set(f.id, { name: f.name, folder: f.dir, modified: Date.parse(f.modified) || 0 });
         }
       }
     }
-    return { projects, folders: P.folderList(s), counts: P.counts(s, projects), drive: account, driveError, defaultDir: this.defaultDir(), current: this.current() };
+    if (!account.signedIn) this.remote.clear();
+    if (!remote) for (const [id, f] of this.remote) { // (the ones only in Drive, as Drive last said)
+      if (s.hidden['drive:' + id] || projects.some((p) => p.key === 'drive:' + id)) continue;
+      projects.push({ key: 'drive:' + id, driveId: id, name: f.name, where: 'drive', exists: false, modified: f.modified || 0, folder: f.folder && s.folders[f.folder] ? f.folder : null, sync: 'cloud' });
+    }
+    for (const p of projects) this.seen.add(p.key);
+    return { projects, folders: P.folderList(s), counts: P.counts(s, projects), pins: s.pins, order: s.order, sort: s.sort, drive: account, driveError, defaultDir: this.defaultDir(), current: this.current() };
   }
 
   /** Where a project's backups are kept (beside it, or in the folder its settings name). */
@@ -310,6 +320,8 @@ export class Projects {
     if (r.error) return { ok: false, error: r.error };
     this.commit(r.state);
     this.replace(P.within(r.state, id));
+    // (its folder in Drive moves too, with the ones only there inside it, even when nothing here is filed in it)
+    if ((this.drive.data().dirs || {})[id]) this.drive.remote(() => this.drive.dirId(P.chainOf(r.state, id)));
     return { ok: true };
   }
 
@@ -321,6 +333,11 @@ export class Projects {
     const up = new Set();
     for (const [fid, f] of Object.entries(s.folders)) if (f.parent === id) for (const x of P.within(r.state, fid)) up.add(x);
     this.replace(up);
+    // The ones only in Drive that were in it: up a level there too.
+    const parent = s.folders[id]?.parent || null;
+    for (const [did, f] of this.remote) if (f.folder === id) { f.folder = parent; this.drive.moveRemote(did, P.chainOf(r.state, parent)); }
+    const dirs = this.drive.data().dirs || {};
+    for (const [fid, f] of Object.entries(s.folders)) if (f.parent === id && dirs[fid]) this.drive.remote(() => this.drive.dirId(P.chainOf(r.state, fid)));
     return { ok: true };
   }
 
@@ -336,6 +353,86 @@ export class Projects {
     this.commit(s);
     for (const f of files) if (this.listed(f)) this.drive.place(f);
     return { ok: true };
+  }
+
+  // ---- order: pins, the sort, the writer's own order --------------------------------------------
+
+  /** Project `key` pinned to the top of `view` ('all' or a folder id), or unpinned. */
+  pin(key, view, on) {
+    if (!this.seen.has(key)) return { ok: false, error: 'That project is not on the list any more.' };
+    const r = P.pin(this.state, view, key, on);
+    if (r.error) return { ok: false, error: r.error };
+    this.commit(r.state);
+    return { ok: true };
+  }
+
+  sort(by, reverse) {
+    const r = P.setSort(this.state, by, reverse);
+    if (r.error) return { ok: false, error: r.error };
+    this.commit(r.state);
+    return { ok: true };
+  }
+
+  /** The writer's own order (Custom) for the keys of one view, top to bottom. */
+  arrange(keys) {
+    this.commit(P.arrange(this.state, keys.filter((k) => this.seen.has(k))).state);
+    return { ok: true };
+  }
+
+  // ---- a project only in Google Drive ------------------------------------------------------------
+
+  /** The work on one only in Drive (`id`): rename, trash (Drive's bin), place (in a folder), copy, forget
+   *  (off the list), download (to this computer, where it keeps its folder, pins and place in the order). */
+  async inDrive(action, id, arg) {
+    const f = this.remote.get(id), key = 'drive:' + id;
+    if (action === 'download') return this.download(id);
+    if (!f) return { ok: false, error: 'That project is not on the list any more.' };
+    const s = this.state;
+    if (action === 'rename') {
+      const name = P.cleanName(arg);
+      if (!name) return { ok: false, error: 'Invalid name.' };
+      const r = await this.drive.renameRemote(id, name);
+      if (r.ok) f.name = name;
+      return r;
+    }
+    if (action === 'trash') {
+      const r = await this.drive.trashRemote(id);
+      if (r.ok) { this.remote.delete(id); this.commit(P.hide(s, key)); this.seen.delete(key); }
+      return r;
+    }
+    if (action === 'place') {
+      const folder = typeof arg === 'string' && s.folders[arg] ? arg : null;
+      if (arg && !folder) return { ok: false, error: 'That folder is no longer there.' };
+      const r = await this.drive.moveRemote(id, P.chainOf(s, folder));
+      if (r.ok) f.folder = folder;
+      return r;
+    }
+    if (action === 'copy') {
+      const taken = [...this.remote.values()].map((x) => x.name);
+      const r = await this.drive.copyRemote(id, P.uniqueName(taken, `${f.name} copy`));
+      return r.ok ? { ok: true, refresh: true } : r;
+    }
+    if (action === 'show') { // (the Drive folder it is in, for main.js to open)
+      const d = this.drive.data(), dir = (f.folder && (d.dirs || {})[f.folder]) || d.folderId;
+      return dir ? { ok: true, url: this.drive.urls.folder + dir } : { ok: false, error: 'Google Drive is not connected.' };
+    }
+    if (action === 'forget') { this.remote.delete(id); this.commit(P.hide(s, key)); this.seen.delete(key); return { ok: true }; }
+    return { ok: false, error: 'Unknown action.' };
+  }
+
+  /** A screenplay from Drive to this computer (Open from Google Drive, or the Project Manager): it keeps
+   *  the folder it was in there, its pins and its place in the writer's order. */
+  async download(id) {
+    const f = this.remote.get(id), key = 'drive:' + id;
+    const r = await this.drive.download(id, this.defaultDir());
+    if (!r.ok) return r;
+    const k = this.key(r.path);
+    let t = P.retarget(P.remember(this.state, k, r.path), key, k, r.path);
+    if (f?.folder && t.folders[f.folder] && !t.place[k]) t = P.placeProject(t, k, f.folder).state;
+    this.commit(t);
+    this.remote.delete(id);
+    this.seen.add(k);
+    return r;
   }
 }
 

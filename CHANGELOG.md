@@ -2,6 +2,23 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.12 · 7 Dec 2026
+
+### FEATURES
+
+- Sort your projects by Recent, A–Z or Custom, and reverse any of them with the button beside them. In Custom, drag projects into the order you want.
+- Pin a project to the top of All Projects, or of any folder. Pinned projects stay first whatever the order; click the pin to unpin.
+- Projects that are only in your Google Drive now have the same menu as the others: open, download, rename, move to a folder, duplicate, show in Google Drive, pin, take off the list, or move to Google Drive's bin.
+- A tidier Project Manager: bigger names and folders, one height for the controls along the top, and a smaller Sync All. Rename, Move to and Duplicate are in the right-click menu (F2 still renames).
+- The Synced and Not Synced filters are gone: the cloud beside each project already says it. So is Not in a Folder; drag a project onto All Projects to take it out of its folder.
+
+### BUGS, PERFORMANCE
+
+- Greyed-out menu items can no longer be clicked, such as moving the open project to the bin.
+- A project taken off the list no longer comes back as a Google Drive project.
+- Deleting or moving a folder also moves the projects that are only in Google Drive inside it.
+- Pressing Enter on a project's button no longer opens the project as well.
+
 ## 0.60.11 · 7 Dec 2026
 
 ### FEATURES

@@ -710,7 +710,8 @@ test('File > Project Manager: the open project listed and renamed there; the win
   void app.eval('__stet.openProjects()');
   const row = (name) => `[...document.querySelectorAll('#overlay .pm-row')].find((r) => r.querySelector('.pm-label').textContent === ${JSON.stringify(name)})`;
   await app.until(`!!(${row('Dock')})`, { what: 'the open project listed' });
-  await app.eval(`${row('Dock')}.querySelector('.pm-rename').click()`);
+  await app.eval(`${row('Dock')}.click()`);
+  await app.key('F2');
   await app.until(`document.activeElement?.classList.contains('pm-label')`, { what: 'the name field' });
   await app.key('Mod+a');
   await app.type('Pier');

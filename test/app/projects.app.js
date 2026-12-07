@@ -67,7 +67,9 @@ test('every project is listed, wherever it is; a folder is made and a project dr
 test('the open project renamed from here: the file, the window and Open Recent follow', async () => {
   await app.eval(`[...document.querySelectorAll('#overlay .pm-f')][0].click()`); // All Projects
   await app.until(`!!(${row('Hall')})`);
-  await app.eval(`${row('Hall')}.querySelector('.pm-rename').click()`);
+  assert.equal(await app.eval(`!!${row('Hall')}.querySelector('.pm-rename, .pm-move, .pm-dup')`), false, 'rename, move and duplicate only in the menu');
+  await app.eval(`${row('Hall')}.click()`);
+  await app.key('F2');
   await app.until(`document.activeElement?.classList.contains('pm-label')`, { what: 'the name field' });
   await app.key('Mod+a');
   await app.type('Grand Hall');
@@ -139,7 +141,7 @@ test('right-click: Move to a folder, or to another Location on the disk; the ⋯
   await app.until(`[...document.querySelectorAll('.menu .mi')].some((m) => m.textContent.startsWith('Move to'))`);
   await app.eval(`[...document.querySelectorAll('.menu > .mi')].find((m) => m.textContent.startsWith('Move to')).dispatchEvent(new MouseEvent('mouseenter'))`);
   await app.until(`!!document.querySelector('.menu .msub')`, { what: 'the folders' });
-  assert.deepEqual(await app.eval(`[...document.querySelectorAll('.menu .msub .mi')].map((m) => m.textContent.trim())`), ['Not in a Folder', 'Features', 'New Folder…', 'Location…']);
+  assert.deepEqual(await app.eval(`[...document.querySelectorAll('.menu .msub .mi')].map((m) => m.textContent.trim())`), ['Features', 'New Folder…', 'Location…']);
   await clickItem('.menu .msub .mi', 'Features');
   await app.until(`[...document.querySelectorAll('#overlay .pm-f.user')].find((e) => e.textContent.includes('Features'))?.querySelector('.pm-fc').textContent === '2'`, { what: 'filed in Features' });
   // Move to > Location…: the file and its backups to another folder; the window, Open Recent and the
@@ -188,10 +190,11 @@ test('a narrow window keeps the row buttons in reach; Delete arms the bin; a pro
   await app.clickOn('#overlay .pm-search');
   await app.until(`!document.querySelector('#overlay .armed')`, { what: 'the bin taken back' });
   await fs.access(path.join(away, 'Far.stet'));
-  // Far is in Features: Not in a Folder hides it, and it is no longer the one Open opens.
-  await app.eval(`document.querySelector('#overlay .pm-f[data-f="none"]').click()`);
+  // A search that hides Far: it is no longer the one Open opens.
+  await app.type('Hall');
   await app.until(`!(${row('Far')})`, { what: 'Far hidden' });
   assert.equal(await app.eval(`[...document.querySelectorAll('#overlay .dlg button')].find((b) => /^open$/i.test(b.textContent)).disabled`), true);
+  assert.equal(await app.eval(`!!document.querySelector('#overlay .pm-f[data-f="none"]')`), false, 'no Not in a Folder');
   await app.key('Escape');
   await app.noDialog();
 });
@@ -206,6 +209,55 @@ test('taken off the list: the file is kept, and Open Recent forgets it', async (
   await fs.access(path.join(away, 'Far.stet'));
   const recent = await app.eval('__stet.api.invoke("recent:list")');
   assert.ok(!recent.some((r) => r.name === 'Far'));
+  await app.key('Escape');
+  await app.noDialog();
+});
+
+test('one only in Google Drive has the whole menu; pins stay on top; A–Z reversed; Custom is dragged into place', async () => {
+  const stet = [...g.files.values()].find((f) => f.name === 'STET');
+  const bytes = [...g.files.values()].find((f) => f.name === 'Grand Hall.stet').bytes;
+  g.files.set('cloudy', { id: 'cloudy', name: 'Cloudy.stet', mimeType: 'application/octet-stream', parents: [stet.id], bytes, modifiedTime: new Date().toISOString() });
+  void app.eval('__stet.openProjects()');
+  await app.until(`!!(${row('Cloudy')})`, { what: 'the one only in Drive' });
+  // (the open one's menu: what can't be done is greyed and can't be pressed)
+  await app.eval(`(() => { const r = ${row('Grand Hall')}; r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 200 })); })()`);
+  await app.until(`!!document.querySelector('.menu')`);
+  assert.deepEqual(await app.eval(`[...document.querySelectorAll('.menu > .mi.disabled')].map((m) => m.textContent.trim().split(/Delete$/)[0])`), ['Already Open', `Move to ${process.platform === 'darwin' ? 'Trash' : 'Recycle Bin'}…`]);
+  await app.key('Escape');
+  await app.until(`!document.querySelector('.menu')`);
+  await app.eval(`(() => { const r = ${row('Cloudy')}; r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 200 })); })()`);
+  await app.until(`!!document.querySelector('.menu')`, { what: 'its menu' });
+  const items = await app.eval(`[...document.querySelectorAll('.menu > .mi')].map((m) => m.textContent.trim())`);
+  for (const want of ['Open', 'Download to This Computer', 'Rename', 'Move to', 'Duplicate', 'Show in Google Drive', 'Pin to Top', 'Take Off the List', 'Move to Google Drive’s Bin…']) assert.ok(items.some((t) => t.startsWith(want)), `${want} in ${JSON.stringify(items)}`);
+  await app.eval(`[...document.querySelectorAll('.menu .mi')].find((m) => m.textContent.startsWith('Pin to Top')).dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`);
+  await app.until(`${row('Cloudy')}?.classList.contains('pinned') && document.querySelector('#overlay .pm-row') === ${row('Cloudy')}`, { what: 'pinned, at the top' });
+  assert.equal(await app.eval(`!!(${row('Far')})`), false, 'taken off the list: its copy in Drive is not listed either');
+  // A–Z reversed: Grand Hall would come first, but the pinned one stays on top.
+  await app.eval(`document.querySelector('#overlay .pm-seg [data-v="name"]').click()`);
+  await app.eval(`document.querySelector('#overlay .pm-flip').click()`);
+  await app.until(`JSON.stringify([...document.querySelectorAll('#overlay .pm-row .pm-label')].map((e) => e.textContent).filter((t) => t === 'Cloudy' || t === 'Grand Hall')) === '["Cloudy","Grand Hall"]'`, { what: 'the pinned one on top' });
+  await app.eval(`${row('Cloudy')}.querySelector('.pm-pin').click()`);
+  await app.until(`JSON.stringify([...document.querySelectorAll('#overlay .pm-row .pm-label')].map((e) => e.textContent).filter((t) => t === 'Cloudy' || t === 'Grand Hall')) === '["Grand Hall","Cloudy"]'`, { what: 'unpinned: Z to A' });
+  // Custom: Cloudy dragged above Grand Hall, and kept.
+  await app.eval(`document.querySelector('#overlay .pm-seg [data-v="custom"]').click()`);
+  await app.eval(`(() => {
+    const dt = new DataTransfer(), a = ${row('Cloudy')}, b = ${row('Grand Hall')}, y = b.getBoundingClientRect().top + 2;
+    a.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
+    b.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, clientY: y }));
+    b.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, clientY: y }));
+    a.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
+  })()`);
+  await app.until(`JSON.stringify([...document.querySelectorAll('#overlay .pm-row .pm-label')].map((e) => e.textContent).filter((t) => t === 'Cloudy' || t === 'Grand Hall')) === '["Cloudy","Grand Hall"]'`, { what: 'dragged into place' });
+  await app.until(`__stet.api.invoke('projects:list', { remote: false }).then((r) => r.sort.by === 'custom' && r.order[0] === 'drive:cloudy')`, { what: 'the order kept' });
+  // Renamed in Google Drive, in place (F2).
+  await app.eval(`${row('Cloudy')}.click()`);
+  await app.key('F2');
+  await app.until(`document.activeElement?.classList.contains('pm-label')`, { what: 'the name field' });
+  await app.key('Mod+a');
+  await app.type('Cloud Nine');
+  await app.key('Enter');
+  await app.until(`!!(${row('Cloud Nine')})`, { what: 'the new name' });
+  assert.equal(g.files.get('cloudy').name, 'Cloud Nine.stet');
   await app.key('Escape');
   await app.noDialog();
 });

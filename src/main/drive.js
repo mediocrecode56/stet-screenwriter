@@ -488,17 +488,21 @@ export class Drive {
     }
   }
 
-  /** The screenplays in the STET folder, newest first: [{ id, name, modified, path }] (path: the file on
-   *  this computer it is, if any). */
+  /** The screenplays in the STET folder, newest first: [{ id, name, modified, path, dir }] (path: the file
+   *  on this computer it is, if any; dir: the Project Manager's folder it is in there, if any). */
   async list() {
     try {
       // (the STET folder and the Project Manager's folders inside it)
       const dirs = [await this.folder(), ...Object.values(this.data().dirs || {})];
       const r = await this.json('GET', `${this.urls.api}/files?` + new URLSearchParams({
-        q: `(${dirs.map((d) => `'${q(d)}' in parents`).join(' or ')}) and trashed=false and mimeType!='${FOLDER_MIME}'`, fields: 'files(id,name,modifiedTime)', orderBy: 'modifiedTime desc', pageSize: '200', spaces: 'drive',
+        q: `(${dirs.map((d) => `'${q(d)}' in parents`).join(' or ')}) and trashed=false and mimeType!='${FOLDER_MIME}'`, fields: 'files(id,name,modifiedTime,parents)', orderBy: 'modifiedTime desc', pageSize: '200', spaces: 'drive',
       }));
       const byId = new Map(Object.entries(this.data().links || {}).map(([k, v]) => [v.id, k]));
-      return { ok: true, files: (r.files || []).filter((f) => /\.stet$/i.test(f.name)).map((f) => ({ id: f.id, name: f.name.replace(/\.stet$/i, ''), modified: f.modifiedTime, here: byId.has(f.id), path: (this.data().links || {})[byId.get(f.id)]?.path || null })) };
+      const dirOf = new Map(Object.entries(this.data().dirs || {}).map(([fid, did]) => [did, fid]));
+      return { ok: true, files: (r.files || []).filter((f) => /\.stet$/i.test(f.name)).map((f) => ({
+        id: f.id, name: f.name.replace(/\.stet$/i, ''), modified: f.modifiedTime, here: byId.has(f.id),
+        path: (this.data().links || {})[byId.get(f.id)]?.path || null, dir: (f.parents || []).map((p) => dirOf.get(p)).find(Boolean) || null,
+      })) };
     } catch (e) { return { ok: false, error: e.message }; }
   }
 
@@ -521,6 +525,44 @@ export class Drive {
     } catch (e) {
       return { ok: false, error: e instanceof DriveError ? e.message : 'That screenplay could not be read from Google Drive.' };
     }
+  }
+
+  // ---- a screenplay only in Drive (the Project Manager works on it there) ------------------------
+
+  /** Its name in Drive. */
+  renameRemote(id, name) { return this.remote(() => this.json('PATCH', `${this.urls.api}/files/${id}?fields=id`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name + '.stet' }) })); }
+
+  /** To Drive's own bin (the writer can restore it there for 30 days). */
+  trashRemote(id) { return this.remote(() => this.json('PATCH', `${this.urls.api}/files/${id}?fields=id`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) })); }
+
+  /** Into the Drive folder of a chain of the Project Manager's folders ([]: the STET folder). */
+  moveRemote(id, chain) {
+    return this.remote(async () => {
+      const want = await this.dirId(chain), m = await this.meta(id, 'id,parents,trashed');
+      if (!m || m.trashed) throw new DriveError('That screenplay is no longer in Google Drive.');
+      const old = (m.parents || []).filter((p) => p !== want);
+      if (!old.length && (m.parents || []).includes(want)) return;
+      const qs = new URLSearchParams({ addParents: want, fields: 'id' });
+      if (old.length) qs.set('removeParents', old.join(','));
+      await this.json('PATCH', `${this.urls.api}/files/${id}?${qs}`, { headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    });
+  }
+
+  /** A copy beside it in Drive, named `name`. */
+  copyRemote(id, name) {
+    return this.remote(async () => {
+      const m = await this.meta(id, 'id,parents,trashed');
+      if (!m || m.trashed) throw new DriveError('That screenplay is no longer in Google Drive.');
+      await this.json('POST', `${this.urls.api}/files/${id}/copy?fields=id`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name + '.stet', parents: m.parents || [] }) });
+    });
+  }
+
+  /** One of those, in turn with the other Drive work: { ok } or { ok: false, error }. */
+  remote(fn) {
+    if (!this.refresh) return Promise.resolve({ ok: false, error: 'Google Drive is not connected.' });
+    const run = this.chain.then(fn).then(() => ({ ok: true }), (e) => ({ ok: false, error: e instanceof DriveError ? e.message : 'Google Drive could not do that. Try again in a moment.' }));
+    this.chain = run.then(() => {});
+    return run;
   }
 
   /** A screenplay renamed on this computer: the same file in Drive, renamed at its next upload. */

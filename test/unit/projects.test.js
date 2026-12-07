@@ -83,7 +83,7 @@ test('folders: depth is limited, and a damaged record is cleaned on reading', ()
   assert.deepEqual(c.hidden, { h: true });
 });
 
-test('the view: a folder shows what is inside it at any depth; filters, search and sort', () => {
+test('the view: a folder shows what is inside it at any depth; search and sort', () => {
   let s = P.emptyState();
   s = P.addFolder(s, 'A', null, 'a').state;
   s = P.addFolder(s, 'B', 'a', 'b').state;
@@ -94,12 +94,56 @@ test('the view: a folder shows what is inside it at any depth; filters, search a
     { key: 'drive:9', name: 'Gamma', where: 'drive', folder: null, sync: 'cloud', modified: 4 },
   ];
   assert.deepEqual(P.viewOf(s, ps, { folder: 'a' }).map((p) => p.key), ['1', '3']);
-  assert.deepEqual(P.viewOf(s, ps, { folder: 'none' }).map((p) => p.key), ['2', 'drive:9']);
-  assert.deepEqual(P.viewOf(s, ps, { show: 'synced' }).map((p) => p.key), ['1']);
-  assert.deepEqual(P.viewOf(s, ps, { show: 'unsynced' }).map((p) => p.key), ['2', '3'], 'one only in Drive is not "not synced"');
+  assert.deepEqual(P.viewOf(s, ps).map((p) => p.key), ['2', 'drive:9', '1', '3'], 'Recent by default: the last changed first');
+  assert.deepEqual(P.viewOf(s, ps, { sort: { by: 'recent', reverse: true } }).map((p) => p.key), ['3', '1', 'drive:9', '2']);
   assert.deepEqual(P.viewOf(s, ps, { query: '/y/' }).map((p) => p.key), ['3']);
-  assert.deepEqual(P.viewOf(s, ps, { sort: 'name' }).map((p) => p.name), ['alpha', 'Beta', 'Gamma', 'Zeta']);
-  assert.deepEqual(P.counts(s, ps), { all: 4, none: 2, a: 2, b: 1 });
+  assert.deepEqual(P.viewOf(s, ps, { sort: { by: 'name' } }).map((p) => p.name), ['alpha', 'Beta', 'Gamma', 'Zeta']);
+  assert.deepEqual(P.viewOf(s, ps, { sort: { by: 'name', reverse: true } }).map((p) => p.name), ['Zeta', 'Gamma', 'Beta', 'alpha']);
+  assert.deepEqual(P.counts(s, ps), { all: 4, a: 2, b: 1 });
+});
+
+test('pins: each view its own, always on top whatever the sort; Custom keeps the writer\'s order', () => {
+  let s = P.emptyState();
+  s = P.addFolder(s, 'A', null, 'a').state;
+  const ps = [
+    { key: '1', name: 'One', folder: 'a', modified: 1 },
+    { key: '2', name: 'Two', folder: 'a', modified: 2 },
+    { key: '3', name: 'Three', folder: null, modified: 3 },
+    { key: '4', name: 'Four', folder: null, modified: 4 },
+  ];
+  const keys = (o) => P.viewOf(s, ps, o).map((p) => p.key);
+  s = P.pin(s, 'all', '1').state;
+  s = P.pin(s, 'a', '2').state;
+  assert.deepEqual(keys(), ['1', '4', '3', '2'], 'pinned in All Projects first');
+  assert.deepEqual(keys({ sort: { by: 'recent', reverse: true } }), ['1', '2', '3', '4'], 'reversed, the pinned still first');
+  assert.deepEqual(keys({ folder: 'a' }), ['2', '1'], 'the folder has its own pins');
+  assert.equal(P.pin(s, 'all', '1').state, s, 'pinned twice: nothing changes');
+  assert.ok(P.pin(s, 'gone', '1').error);
+  // Custom: the order the writer drags into, the ones never placed after it (newest first).
+  s = P.arrange(s, ['3', '4']).state;
+  assert.deepEqual(keys({ sort: { by: 'custom' } }), ['1', '3', '4', '2']);
+  // A view's order rearranged keeps the others where they were.
+  s = P.arrange(s, ['2', '1', '3', '4']).state;
+  s = P.arrange(s, ['4', '3']).state;
+  assert.deepEqual(s.order, ['2', '1', '4', '3']);
+  assert.deepEqual(keys({ sort: { by: 'custom', reverse: true } }), ['1', '3', '4', '2']);
+  // The sort is kept with the rest; renames carry pins and order; taken off the list, forgotten.
+  s = P.setSort(s, 'custom', true).state;
+  assert.deepEqual(s.sort, { by: 'custom', reverse: true });
+  assert.ok(P.setSort(s, 'size').error);
+  s = P.retarget(s, '1', '9', '/9.stet');
+  assert.deepEqual(s.pins.all, ['9']);
+  assert.ok(s.order.includes('9') && !s.order.includes('1'));
+  s = P.hide(s, '9');
+  assert.equal(s.pins.all, undefined);
+  assert.ok(!s.order.includes('9'));
+  s = P.removeFolder(s, 'a').state;
+  assert.equal(s.pins.a, undefined, 'a folder deleted takes its pins');
+  // Read back from disk: anything malformed dropped.
+  const c = P.cleanState({ ...s, pins: { all: ['x', 'x', 3], gone: ['y'] }, order: 'no', sort: { by: 'size', reverse: 'yes' } });
+  assert.deepEqual(c.pins, { all: ['x'] });
+  assert.deepEqual(c.order, []);
+  assert.deepEqual(c.sort, { by: 'recent', reverse: false });
 });
 
 test('a project followed to a new path keeps its folder; one taken off the list comes back when opened', () => {
@@ -295,5 +339,43 @@ test('Google Drive: a project filed in a folder moves to the same folder in Driv
   projects.removeFolder(sub);
   await drive.chain;
   assert.equal(g.files.get(g.files.get(drive.link(b).id).parents[0]).name, 'Scripts');
+  // One only in Drive, worked on there: renamed, filed, copied, pinned, then downloaded (keeping its
+  // folder and pin), and a copy moved to Drive's bin.
+  const solo = { id: 'solo1', name: 'Gamma.stet', mimeType: 'application/octet-stream', parents: [drive.data().folderId], bytes: await encode(docJson('g')), modifiedTime: new Date().toISOString() };
+  g.files.set(solo.id, solo);
+  r = await projects.list();
+  assert.equal(r.projects.find((p) => p.key === 'drive:solo1').folder, null, 'its folder read from Drive (none: in STET itself)');
+  assert.equal((await projects.inDrive('rename', solo.id, 'Solo')).ok, true);
+  assert.equal(solo.name, 'Solo.stet');
+  assert.equal((await projects.inDrive('place', solo.id, top)).ok, true);
+  assert.equal(g.files.get(solo.parents[0]).name, 'Scripts');
+  r = await projects.list({ remote: false });
+  assert.equal(r.projects.find((p) => p.key === 'drive:' + solo.id).folder, top, 'filed, without asking Drive again');
+  assert.equal(r.projects.find((p) => p.key === 'drive:' + solo.id).name, 'Solo');
+  assert.equal((await projects.inDrive('copy', solo.id)).ok, true);
+  const copy = [...g.files.values()].find((f) => f.name === 'Solo copy.stet');
+  assert.ok(copy && copy.parents[0] === solo.parents[0], 'the copy beside it');
+  r = await projects.list();
+  assert.equal(projects.pin('drive:' + solo.id, top, true).ok, true);
+  const got = await projects.download(solo.id);
+  assert.equal(got.ok, true);
+  r = await projects.list({ remote: false });
+  const down = r.projects.find((p) => p.path === got.path);
+  assert.equal(down.folder, top, 'downloaded into its folder');
+  assert.deepEqual(r.pins[top], [down.key], 'still pinned');
+  assert.equal((await projects.inDrive('trash', copy.id)).ok, true);
+  assert.equal(copy.trashed, true, 'in Drive\'s bin');
+  r = await projects.list({ remote: false });
+  assert.ok(!r.projects.some((p) => p.key === 'drive:' + copy.id));
+  assert.equal((await projects.inDrive('rename', 'nope', 'X')).ok, false, 'one not listed is refused');
+  // A folder deleted: the ones only in Drive that were in it go up a level there too.
+  g.files.set('solo2', { ...solo, id: 'solo2', name: 'Delta.stet', parents: [drive.data().folderId], trashed: false });
+  await projects.list();
+  const tmpF = projects.addFolder('Tmp', top).id;
+  assert.equal((await projects.inDrive('place', 'solo2', tmpF)).ok, true);
+  assert.equal(g.files.get(g.files.get('solo2').parents[0]).name, 'Tmp');
+  projects.removeFolder(tmpF);
+  await drive.chain;
+  assert.equal(g.files.get(g.files.get('solo2').parents[0]).name, 'Scripts');
   drive.stop();
 });

@@ -117,10 +117,11 @@ function showMenu(btn, items) {
     if (it === '-') { el.appendChild(h('div', { class: 'msep' })); continue; }
     const c = typeof it === 'string' ? commands.get(it) : it;
     if (!c) continue;
-    const disabled = c.enabled && !c.enabled();
+    // (a command says it with enabled(); an item of a context menu with disabled: true)
+    const disabled = c.disabled === true || (c.enabled && !c.enabled());
     const label = typeof c.label === 'function' ? c.label() : c.label;
-    const row = h('div', { class: 'mi' + (disabled ? ' disabled' : '') + (c.sub ? ' has-sub' : '') + (c.checked && c.checked() ? ' cur' : '') + (c.highlight ? ' hi' : '') }, h('span', {}, label), h('span', { class: 'k' }, keyLabel(c)));
-    row.addEventListener('mouseup', () => { closeMenu(); if (c.run) setTimeout(() => (c.id ? run(c.id) : c.run()), 0); });
+    const row = h('div', { class: 'mi' + (disabled ? ' disabled' : '') + (c.sub ? ' has-sub' : '') + (c.checked && c.checked() ? ' cur' : '') + (c.highlight ? ' hi' : ''), title: c.title || '' }, h('span', {}, label), h('span', { class: 'k' }, keyLabel(c)));
+    row.addEventListener('mouseup', () => { if (disabled) return; closeMenu(); if (c.run) setTimeout(() => (c.id ? run(c.id) : c.run()), 0); });
     if (c.sub && !disabled) quickSub(el, row, c.sub()); else row.addEventListener('mouseenter', () => hideSub(el, SUB_GRACE));
     el.appendChild(row);
   }
