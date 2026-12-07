@@ -1091,7 +1091,13 @@ table.t tr.missing td:first-child { text-decoration: line-through; color: var(--
 .upd-stage { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
 .upd-amt { color: var(--ink-3); }
 .upd-bar { height: 2px; background: var(--rule); position: relative; overflow: hidden; }
-.upd-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ink); }
+.upd-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ink); transition: width .2s linear; }
+/* the update's line (offered unasked): its readout keeps one width, its progress a hairline along the foot */
+.upd-offer .upd-num { min-width: 26ch; font-variant-numeric: tabular-nums; }
+.upd-line { position: absolute; left: -1px; right: -1px; bottom: -1px; height: 2px; background: var(--rule); overflow: hidden; }
+.upd-line i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ink); transition: width .2s linear; }
+#st-update:disabled { opacity: .6; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .upd-bar i, .upd-line i { transition: none; } }
 .upd-bar.indet i { width: 34%; animation: rv-sweep 1.5s var(--ease-in-out) infinite; will-change: transform; }
 @media (prefers-reduced-motion: reduce) { .upd-bar.indet i { width: 100%; animation: rv-pulse 2s linear infinite; } }
 

@@ -41,6 +41,7 @@ import { MAC, macKeys } from '../core/keys.js';
 import { stepZoom, panelScale } from '../core/wheelzoom.js';
 import { castOrder, touchCast } from '../core/cast.js';
 import { parseFdx } from '../core/fdx.js';
+import { parseDocx } from '../core/docx.js';
 import { restoredName } from '../core/when.js';
 import { documentWords } from '../core/text.js';
 
@@ -210,7 +211,8 @@ editor.onChange = () => {
 
 view.onFrame = () => { renderStatus(); timeline.update(); };
 
-function onDocLoaded(s) {
+/** A document is in (opened, new, or `at`: the same one turned into the other form, the caret there). */
+function onDocLoaded(s, { at = null } = {}) {
   drive.opened();
   view.doc = s.doc;
   view.measure(); // (the sheet: session.load() set it for this document)
@@ -221,7 +223,7 @@ function onDocLoaded(s) {
   view.activeComment = null;
   view.invalidate();
   view.stopGlide(); // (a glide still running in the last script would carry this one off)
-  view.scroller.scrollTop = 0;
+  if (!at) view.scroller.scrollTop = 0; // (the same document in its other form stays where the writer is)
   describeDoc();
   lastRev = editor.rev;
   scenes.lastKey = ''; notes.lastKey = '';
@@ -232,16 +234,16 @@ function onDocLoaded(s) {
   if (find.open) find.search(true);
   // Back where it was left (the caret, and the line at the top of the window), or else writing on the
   // first script page, not the title page.
-  const place = s.path ? placeFor(settings.places, s.doc.meta.id, editor.blocks) : null;
+  const place = !at && s.path ? placeFor(settings.places, s.doc.meta.id, editor.blocks) : null;
   placeDoc = s.doc;
-  editor.setSel(place ? pos(place.caret.b, place.caret.o) : pos(0, 0));
+  editor.setSel(at || (place ? pos(place.caret.b, place.caret.o) : pos(0, 0)));
   // The keyboard goes to the script, unless something else took it meanwhile (a note begun at once):
   // its keys must not end up in the script.
   const had = document.activeElement;
   requestAnimationFrame(() => {
     const r = place && place.top && view.caretRect(pos(place.top.b, place.top.o));
     if (r) view.scroller.scrollTop = r.y + place.dy * view.row;
-    else if (place) view.revealCaret(true);
+    else if (place || at) view.revealCaret(true);
     else view.scrollToPage(0);
     view.frame();
     const now = document.activeElement;
@@ -615,18 +617,26 @@ async function switchMode(mode, { copy = null } = {}) {
       keep = box.checked;
     } else keep = copy;
   }
+  const was = session.doc;
   if (keep) {
-    const r = await saveCopy(doc, isProse() ? 'Prose' : 'Screenplay');
+    // Typing waits while the copy is written: a word typed meanwhile would be in neither form.
+    input.hold(true);
+    let r;
+    try { r = await saveCopy({ ...session.doc, blocks: editor.blocks }, isProse() ? 'Prose' : 'Screenplay'); } finally { input.hold(false); }
     if (!r.ok) { await dlg.alertBox('COPY NOT SAVED', 'The copy could not be written, so nothing was changed.', r.error); return false; }
     toast(`A copy was kept as ${r.path.replace(/^.*[\\/]/, '')}`);
   }
+  if (session.doc !== was) return false; // (another document opened meanwhile)
   // In place: the same file and identity, its history starting again (an undo cannot cross the change).
-  const next = convertDocument(doc, mode);
+  // The caret stays on the element it was in (its id carries over), and the window stays there with it.
+  const at = editor.blocks[editor.caret.b], atId = at && at.id, atO = editor.caret.o;
+  const next = convertDocument({ ...session.doc, blocks: editor.blocks }, mode);
   Object.assign(session.doc, next);
   useSheet(sheetOf(session.doc));
   editor.reset(session.doc.blocks);
   session.touch();
-  onDocLoaded(session);
+  const i = atId ? session.doc.blocks.findIndex((b) => b.id === atId) : -1;
+  onDocLoaded(session, { at: i >= 0 ? pos(i, Math.min(atO, session.doc.blocks[i].text.length)) : pos(0, 0) });
   return true;
 }
 
@@ -1058,6 +1068,7 @@ async function reopenLast(blank) {
 async function openPath(file, { quiet = false, onlyOver = null } = {}) {
   const movedOn = () => onlyOver && (session.doc !== onlyOver || session.dirty);
   if (/\.fdx$/i.test(file)) return importFdx(file);
+  if (/\.docx$/i.test(file)) return importDocx(file);
   if (onlyOver ? movedOn() : !(await releaseCurrent())) return false; // (in place of an untouched document there is nothing to release)
   let r = await Session.readFile(file);
   // A file another program holds for a moment (a backup or sync tool, an antivirus scan): tried again.
@@ -1101,24 +1112,33 @@ async function openPath(file, { quiet = false, onlyOver = null } = {}) {
 
 async function newDoc() {
   if (!(await releaseCurrent())) return;
-  const dir = await api.invoke('path:default-dir');
-  const cfg = await dialogs.setupDialog({ title: 'NEW', dir, backup: newDocument().settings.backup, kind: isProse() ? 'prose' : 'script', preset: isProse() ? proseNow().preset : 'novel' });
-  if (!cfg) return;
-  const untitled = /^Untitled( Screenplay| Novel| Manuscript| Essay| Document)?$/.test(cfg.name);
-  const doc = cfg.mode === 'prose'
-    ? newDocument(untitled ? '' : cfg.name, 'prose', { preset: cfg.preset })
-    : newDocument(untitled ? '' : cfg.name.toUpperCase());
-  doc.settings.backup = cfg.backup;
-  if (cfg.untitled) { session.load(doc, null); return; }
-  const file = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
-  if (await api.invoke('doc:exists', file)) {
-    await dlg.alertBox('FILE EXISTS', `${file} already exists. Pick another name, or open it with Ctrl+O.`);
+  let prev = null; // what the writer chose, kept when a name is taken and the window comes back
+  for (;;) {
+    const dir = prev ? prev.dir : await api.invoke('path:default-dir');
+    const cfg = await dialogs.setupDialog({
+      title: 'NEW', dir, backup: prev ? prev.backup : newDocument().settings.backup,
+      kind: prev ? prev.mode : isProse() ? 'prose' : 'script', preset: prev ? prev.preset : isProse() ? proseNow().preset : 'novel',
+      ...(prev ? { name: prev.name, keepName: true } : {}),
+    });
+    if (!cfg) return;
+    const untitled = /^Untitled( Screenplay| Novel| Manuscript| Essay| Document)?$/.test(cfg.name);
+    const doc = cfg.mode === 'prose'
+      ? newDocument(untitled ? '' : cfg.name, 'prose', { preset: cfg.preset })
+      : newDocument(untitled ? '' : cfg.name.toUpperCase());
+    doc.settings.backup = cfg.backup;
+    if (cfg.untitled) { session.load(doc, null); return; }
+    const file = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
+    if (await api.invoke('doc:exists', file)) {
+      // Back to the window with everything as chosen, rather than an untitled document the writer didn't ask for.
+      await dlg.alertBox('FILE EXISTS', `${file} already exists. Choose another name or folder, or open it with Ctrl+O.`);
+      prev = cfg;
+      continue;
+    }
     session.load(doc, null);
+    const r = await session.saveTo(file);
+    if (!r.ok) dlg.alertBox('COULD NOT CREATE FILE', 'The document is open but not saved yet.', r.error);
     return;
   }
-  session.load(doc, null);
-  const r = await session.saveTo(file);
-  if (!r.ok) dlg.alertBox('COULD NOT CREATE FILE', 'The screenplay is open but not saved yet.', r.error);
 }
 
 /** File > Import Final Draft: converts an .fdx into a new screenplay, saved where the writer says, with its backups. */
@@ -1155,6 +1175,54 @@ async function importFdx(file = null) {
     const w = await session.saveTo(target);
     if (!w.ok) { await dlg.alertBox('COULD NOT CREATE FILE', 'The screenplay is imported and open but not saved yet.', w.error); return true; }
     if (fd.warnings.length) dlg.alertBox('IMPORTED WITH CHANGES', 'The screenplay was imported. STET has no place for some parts of it:', fd.warnings.join('\n'));
+    return true;
+  }
+}
+
+/**
+ * File > Import Word Document: a .docx as a new document of its own, saved where the writer says. Prose
+ * by default, in the preset of the prose open now (else a novel), its chapters, title and the rest found
+ * by core/docx.js; turned into a screenplay if the writer chooses Script. The Word file is never changed.
+ */
+async function importDocx(file = null) {
+  const r = await api.invoke('doc:import-docx', file);
+  if (!r) return false;
+  let wd;
+  try {
+    if (!r.ok) throw new Error(r.error);
+    wd = parseDocx(r.parts);
+  } catch (e) {
+    await dlg.alertBox('CANNOT IMPORT', `${r.file}\n\n${e.message}`);
+    return false;
+  }
+  if (!(await releaseCurrent())) return false;
+  let dir = await api.invoke('path:default-dir');
+  let name = r.name, kind = 'prose', preset = isProse() ? proseNow().preset : 'novel';
+  let backup = newDocument().settings.backup;
+  for (;;) {
+    const cfg = await dialogs.setupDialog({ title: 'IMPORT WORD DOCUMENT', name, dir, backup, allowUntitled: false, ok: 'Import', kind, preset, keepName: true });
+    if (!cfg) return false;
+    ({ name, dir, backup } = cfg);
+    kind = cfg.mode; preset = cfg.preset;
+    const target = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
+    if (await api.invoke('doc:exists', target)) {
+      await dlg.alertBox('FILE EXISTS', `${target} already exists. Choose another name or folder.`);
+      continue;
+    }
+    let doc = newDocument('', 'prose', { preset });
+    doc.settings.backup = cfg.backup;
+    doc.blocks = wd.blocks;
+    doc.comments = wd.comments;
+    for (const [k, v] of Object.entries(wd.titlePage)) if (v && k !== 'credit') doc.titlePage[k] = v;
+    if (!doc.titlePage.title) doc.titlePage.title = cfg.name;
+    if (kind === 'script') { doc = convertDocument(doc, 'script'); doc.titlePage.title = doc.titlePage.title.toUpperCase(); }
+    session.load(doc, null);
+    const w = await session.saveTo(target);
+    if (!w.ok) { await dlg.alertBox('COULD NOT CREATE FILE', 'The document is imported and open but not saved yet.', w.error); return true; }
+    const n = wd.chapters, what = kind === 'script' ? 'scene' : 'chapter';
+    const found = n ? `${n} ${what}${n > 1 ? 's' : ''} found` : `no ${what}s found, the text came in as it is`;
+    if (wd.warnings.length) dlg.alertBox('IMPORTED', `“${cfg.name}” is imported: ${found}. Some parts came in differently:`, wd.warnings.join('\n'));
+    else toast(`Imported “${cfg.name}”: ${found}.`, 4000);
     return true;
   }
 }
@@ -1404,6 +1472,7 @@ cmd.register([
     if (f) openPath(f);
   } },
   { id: 'import-fdx', cat: 'File', label: 'Import Final Draft…', run: () => importFdx() },
+  { id: 'import-docx', cat: 'File', label: 'Import Word Document…', run: () => importDocx() },
   { id: 'save', cat: 'File', label: 'Save', keys: 'Ctrl+S', global: true, run: save },
   { id: 'save-as', cat: 'File', label: 'Save As…', keys: 'Ctrl+Shift+S', global: true, run: saveAs },
   { id: 'rename', cat: 'File', label: 'Rename…', enabled: () => !!session.path, run: () => renameInPlace() },
@@ -1552,7 +1621,7 @@ cmd.onShortcuts(renderTips);
 renderTips();
 
 cmd.buildMenubar($('menubar'), [
-  { label: 'File', items: () => ['new', 'open', 'recent', 'import-fdx', '-', 'save', 'save-as', 'rename', 'reveal', '-', 'backups', 'backup-now', 'recover', '-', 'print', 'export-pdf', ...(isProse() ? ['export-book'] : []), '-',
+  { label: 'File', items: () => ['new', 'open', 'recent', 'import-fdx', 'import-docx', '-', 'save', 'save-as', 'rename', 'reveal', '-', 'backups', 'backup-now', 'recover', '-', 'print', 'export-pdf', ...(isProse() ? ['export-book'] : []), '-',
     ...(!drive.account.configured ? [] : drive.connected ? ['drive-folder', 'drive-open', 'drive-sync', 'drive-disconnect', '-'] : ['drive-connect', '-']), 'prefs'] }, // (no Google setup in this copy: no section)
   { label: 'Edit', items: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'select-all', '-', 'find', 'replace', 'find-next', 'find-prev'] },
   { label: 'Element', items: [...typeCmds.map((c) => c.id), '-', 'type-cycle'] },
@@ -1623,11 +1692,11 @@ window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
   e.preventDefault();
   const f = e.dataTransfer.files[0];
-  if (f && /\.(stet|fdx)$/i.test(f.name)) { const file = api.pathForFile(f); stopPerfProbe().then(() => openPath(file)); }
+  if (f && /\.(stet|fdx|docx)$/i.test(f.name)) { const file = api.pathForFile(f); stopPerfProbe().then(() => openPath(file)); }
 });
 
 // Test hook for the end-to-end driver (only with --e2e).
-if (info.e2e) window.__stet = { switchMode, setProse, exportBook, editor, view, session, input, writing, notes, cmd, revision, timeline, spelling, focus, openPath, importFdx, save, exportPdf, checkRecovery, api, renderGoal, drive, settings: () => settings, get dino() { return dino; } };
+if (info.e2e) window.__stet = { switchMode, setProse, exportBook, editor, view, session, input, writing, notes, cmd, revision, timeline, spelling, focus, openPath, importFdx, importDocx, save, exportPdf, checkRecovery, api, renderGoal, drive, settings: () => settings, get dino() { return dino; } };
 
 // ---- startup -----------------------------------------------------------------------------------------
 

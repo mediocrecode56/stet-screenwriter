@@ -85,6 +85,12 @@ lessons go at the end of their section. Update this file whenever new feedback a
   run, ALL every page), always saying the same as the Pages field; the preview zooms like the script,
   − and + or Ctrl+wheel (owner, 0.60.3).
 - A window keeps the keyboard whatever is clicked in it, so Escape always closes it.
+- Updating is as quiet as the dictionary offer: a new version found on its own is one line above the
+  status bar (UPDATE, WHAT'S NEW, LATER), and that same line, changed in place, follows the download
+  and then offers the restart. Nothing opens over the script unasked. Asked for (Help > Check for
+  Updates), it is a window, which carries on from stage to stage in place (owner, 0.60.9).
+- Changing the form, the preset or the page never blanks the page, hides the toolbar or sends the
+  window to the top: the caret and the window stay where the writer was (test/app/flicker.app.js).
 
 - One cloud beside the project title, also shown in Open Recent: filled only when synced. Balance the title between equal status slots. Both the Recent flyout and window align clouds in a fixed column before the names. The title cloud offers sign-in when disconnected.
 - Print zoom keeps the preview centered; the page strip signals scene starts without hiding the selection. Side panels clip their contents throughout motion.
@@ -121,6 +127,10 @@ and live in core/format.js; change them only on the owner's word.
 - The Format menu groups its commands in submenus (Text Style, Alignment, Highlight, Notes, and the prose
   settings) rather than listing everything at once.
 - Book export is its own command, File > Export Book for Print…, with editions a printer takes.
+- File > Import Word Document… sits under Import Final Draft. A .docx comes in as prose in the preset
+  open now (or as a screenplay, if the writer chooses), its structure read the way a reader would
+  (chapters, title, scene breaks, dialogue, quotes, epigraphs), and nothing written is lost: Word's
+  comments and footnotes become notes. Only formatting gives way to the preset (owner, 0.60.9).
 
 ## The dinosaur
 

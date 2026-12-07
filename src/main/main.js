@@ -23,6 +23,8 @@ import { GOOGLE_DESKTOP } from './drive-config.js';
 import { check as checkContainer } from './container.js';
 import { patchRoot, confirmLaunch, cleanupPatches } from './patch.js';
 import { linkFiles } from './assoc.js';
+import { zipEntries, ZipError } from './zip.js';
+import { DOCX_PARTS } from '../core/docx.js';
 import { serifFonts } from './fonts.js';
 import { SpellService, findDictionaries, pickDictionary, dictionaryDirs } from './spell.js';
 import { installDictionary, localeCode } from './dictinstall.js';
@@ -82,7 +84,7 @@ function resolvedTheme() {
 }
 
 function fileArg(args) {
-  return args.find((a) => /\.(stet|fdx)$/i.test(a) && !a.startsWith('--'));
+  return args.find((a) => /\.(stet|fdx|docx)$/i.test(a) && !a.startsWith('--'));
 }
 
 function createWindow() {
@@ -289,7 +291,7 @@ function registerIpc() {
   handle('doc:open-dialog', async () => {
     const r = await dialog.showOpenDialog(win, {
       defaultPath: settings.get().defaultDir || defaultDir(),
-      filters: [{ name: 'STET Screenplay', extensions: ['stet'] }, { name: 'Final Draft', extensions: ['fdx'] }, { name: 'All files', extensions: ['*'] }],
+      filters: [{ name: 'STET Screenplay', extensions: ['stet'] }, { name: 'Final Draft', extensions: ['fdx'] }, { name: 'Word Document', extensions: ['docx'] }, { name: 'All files', extensions: ['*'] }],
       properties: ['openFile'],
     });
     return r.canceled ? null : r.filePaths[0];
@@ -311,6 +313,26 @@ function registerIpc() {
       return { ok: true, file, name: path.basename(file).replace(/\.fdx$/i, ''), xml: await fs.readFile(file, 'utf8') };
     } catch (e) {
       return { ok: false, file, error: e.code === 'ENOENT' ? 'The file no longer exists.' : e.message };
+    }
+  });
+  // File > Import Word Document: pick a .docx (unless one was dropped or opened) and hand the window the
+  // XML parts it reads (core/docx.js). The zip is read here: the window has no zlib.
+  handle('doc:import-docx', async (file) => {
+    if (!file) {
+      const r = await dialog.showOpenDialog(win, {
+        defaultPath: settings.get().defaultDir || defaultDir(),
+        filters: [{ name: 'Word Document', extensions: ['docx'] }, { name: 'All files', extensions: ['*'] }],
+        properties: ['openFile'],
+      });
+      if (r.canceled || !r.filePaths[0]) return null;
+      file = r.filePaths[0];
+    }
+    try {
+      const st = await fs.stat(file);
+      if (st.size > 128 * 1024 * 1024) return { ok: false, file, error: 'The file is too large to import.' };
+      return { ok: true, file, name: path.basename(file).replace(/\.docx$/i, ''), parts: readDocxParts(await fs.readFile(file)) };
+    } catch (e) {
+      return { ok: false, file, error: e.code === 'ENOENT' ? 'The file no longer exists.' : e instanceof ZipError ? 'This is not a Word (.docx) document, or it is damaged.' : e.message };
     }
   });
   handle('doc:save-dialog', async ({ name, dir }) => {
@@ -698,3 +720,15 @@ app.on('window-all-closed', async () => {
   drive?.stop();
   app.quit();
 });
+
+/** The XML parts of a .docx core/docx.js reads, as text (a part the file lacks is left out). */
+function readDocxParts(buf) {
+  const entries = zipEntries(buf);
+  const parts = {};
+  for (const [key, name] of Object.entries(DOCX_PARTS)) {
+    const e = entries.find((x) => x.name.replace(/\\/g, '/').toLowerCase() === name);
+    if (e) parts[key] = e.read().toString('utf8');
+  }
+  if (!parts.document) throw new ZipError('no document');
+  return parts;
+}

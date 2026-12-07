@@ -9,6 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { App, scratch, userData, sleep, ROOT } from './harness.js';
 import { decode } from '../../src/main/container.js';
+import { makeZip } from '../../src/main/zip.js';
 
 const SAMPLE = path.join(ROOT, 'test', 'fixtures', 'sample.fdx');
 let tmp, ud, bin, app, longName, deep;
@@ -110,6 +111,43 @@ test('a Final Draft script becomes a new screenplay, saved where asked, with its
   await fs.writeFile(bad, 'just some notes');
   const refused = app.eval(`__stet.openPath(${JSON.stringify(bad)})`); // opening an .fdx imports it
   await app.dialogMatching(/^CANNOT IMPORT[\s\S]*not a Final Draft/);
+  await app.press('OK');
+  assert.equal(await refused, false);
+});
+
+// ---- Word ----
+
+test('a Word document comes in as prose with its chapters found, or as a screenplay; something else is refused', async () => {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const p = (t, pr = '') => `<w:p><w:pPr>${pr}</w:pPr><w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`;
+  const long = 'The ferry left at midnight with nobody on the deck but the man who sold the tickets.';
+  const xml = `<w:document ${W}><w:body>${p('Chapter One', '<w:jc w:val="center"/>')}${p(long)}${p('“Last one tonight,” Mara said.')}${p('* * *', '<w:jc w:val="center"/>')}${p(long)}${p('Chapter Two', '<w:pageBreakBefore/><w:jc w:val="center"/>')}${p(long)}</w:body></w:document>`;
+  const file = path.join(tmp, 'Night Ferry Draft.docx');
+  await fs.writeFile(file, makeZip([{ name: '[Content_Types].xml', data: Buffer.from('<Types/>') }, { name: 'word/document.xml', data: Buffer.from(xml) }]));
+  const done = app.eval(`__stet.openPath(${JSON.stringify(file)})`); // opening a .docx imports it
+  await app.dialogMatching(/^IMPORT WORD DOCUMENT/);
+  assert.equal(await app.eval(`document.querySelector('#overlay .dlg input').value`), 'Night Ferry Draft', 'named after the file');
+  assert.equal(await app.eval(`document.querySelector('#overlay .kind-seg .cur').dataset.m`), 'prose', 'prose unless the writer chooses otherwise');
+  await set(1, tmp);
+  await app.press('Import');
+  assert.equal(await done, true);
+  assert.deepEqual(await app.blocks(), [['scene', 'Chapter One'], ['prose', long], ['speech', '“Last one tonight,” Mara said.'], ['break', ''], ['prose', long], ['scene', 'Chapter Two'], ['prose', long]]);
+  assert.equal(await app.eval('__stet.session.doc.settings.mode'), 'prose');
+  assert.equal(await app.eval('__stet.session.path'), path.join(tmp, 'Night Ferry Draft.stet'));
+  // The same document as a screenplay.
+  const again = app.eval(`__stet.importDocx(${JSON.stringify(file)})`);
+  await app.dialogMatching(/^IMPORT WORD DOCUMENT/);
+  await app.clickOn('#overlay .kind-seg [data-m="script"]');
+  await set(0, 'Night Ferry Script'); await set(1, tmp);
+  await app.press('Import');
+  assert.equal(await again, true);
+  assert.deepEqual((await app.blocks()).map((b) => b[0]), ['scene', 'action', 'character', 'dialogue', 'transition', 'action', 'scene', 'action']);
+  assert.equal(await app.eval('__stet.session.doc.settings.mode || "script"'), 'script');
+  // Not Word at all: refused with a message.
+  const bad = path.join(tmp, 'notes.docx');
+  await fs.writeFile(bad, 'just some notes');
+  const refused = app.eval(`__stet.importDocx(${JSON.stringify(bad)})`);
+  await app.dialogMatching(/^CANNOT IMPORT[\s\S]*not a Word/);
   await app.press('OK');
   assert.equal(await refused, false);
 });

@@ -32,7 +32,7 @@ It formats as you type, saves as you go, and stays out of your way.</p>
 | **Spelling that stays out of the way** | Obvious slips get a clear red underline; right-click for the fix, or let Auto correct them as you type. It uses the dictionaries already on your computer. |
 | **Nothing but the page** | Focus Mode (F11) fills the screen with your script alone; the toolbar and the side panels are a nudge of the pointer away. |
 | **Day or night** | A light page, a dark one, or both, switching by themselves at the times you choose. |
-| **Comes in, goes out** | Imports Final Draft (.fdx) scripts; prints or saves a PDF with the title page, ready to send. |
+| **Comes in, goes out** | Imports Final Draft (.fdx) scripts and Word (.docx) documents; prints or saves a PDF with the title page, ready to send. |
 
 <p align="center">
   <img src="docs/images/dark.png" width="49%" alt="Dark mode, with the scene list and notes">

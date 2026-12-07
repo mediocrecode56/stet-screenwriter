@@ -2,6 +2,22 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.9 · 7 Dec 2026
+
+### FEATURES
+
+- File > Import Word Document: bring in a .docx as prose in the preset you are using, or as a screenplay. STET finds the chapters (from "Chapter 1" lines, Word's headings, chapter numbers or the way headings are set), the title and author, scene breaks, dialogue, block quotes and epigraphs.
+- Nothing you wrote is lost in the import: italics, bold, underlining and highlights stay, and Word's comments and footnotes become notes on the words they belong to. Only the formatting changes to suit the preset.
+- You can also open a .docx with File > Open or drop it on the window.
+- Updates are quieter: a new version is offered in one line above the status bar instead of a window. The same line shows the download and then offers to restart.
+
+### BUGS, PERFORMANCE
+
+- Turning a screenplay into prose (or back) keeps you where you were writing, instead of jumping elsewhere in the document.
+- Nothing typed while STET keeps a copy during that change can be lost.
+- Choosing a name that is already taken for a new document brings the New window back as you filled it in, instead of opening an untitled document.
+- The update's progress bar moves smoothly, and the update button can't be pressed again while STET restarts.
+
 ## 0.60.8 · 6 Dec 2026
 
 ### FEATURES

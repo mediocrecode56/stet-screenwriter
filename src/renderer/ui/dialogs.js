@@ -36,11 +36,11 @@ function field(label, control, hint) {
  * New document / first save setup. Returns
  * { name, dir, backup: {enabled, intervalMin, retentionDays, dir} , untitled } or null.
  */
-export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled Screenplay', dir, backup, allowUntitled = true, ok = 'Create', kind = null, preset = 'novel' }) {
+export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled Screenplay', dir, backup, allowUntitled = true, ok = 'Create', kind = null, preset = 'novel', keepName = false }) {
   // A new document (kind given): a screenplay or prose, and for prose its preset.
   let mode = kind || 'script', pre = PRESETS[preset] ? preset : 'novel';
   const untitled = () => (mode === 'script' ? 'Untitled Screenplay' : `Untitled ${PRESETS[pre].label.replace('Plain A4', 'Document')}`);
-  if (kind) name = untitled();
+  if (kind && !keepName) name = untitled(); // (an import keeps the name of what it imports)
   const nameIn = h('input', { type: 'text', value: name, spellcheck: false });
   let kindRow = null;
   if (kind) {
@@ -92,7 +92,7 @@ export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled S
   const buttons = [{ label: 'Cancel', value: null }];
   if (allowUntitled) buttons.push({ label: 'Not now', value: 'untitled' });
   buttons.push({ label: ok, value: 'ok', primary: true });
-  const v = await open({ title, sub: kind ? 'script or prose · name · location · backups' : 'name · location · backups', body, buttons, foot: allowUntitled ? 'Not now: write without a file — protected by crash recovery' : '' });
+  const v = await open({ title, sub: kind ? (keepName ? 'script or prose · preset · name · location · backups' : 'script or prose · name · location · backups') : 'name · location · backups', body, buttons, foot: allowUntitled ? 'Not now: write without a file — protected by crash recovery' : '' });
   if (!v) return null;
   const cfg = {
     // Characters no file name may hold are left out (and Windows drops trailing dots and spaces).

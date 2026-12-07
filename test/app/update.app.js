@@ -43,15 +43,21 @@ after(async () => { await app?.close(); server?.closeAllConnections(); server?.c
 
 const env = (o = {}) => ({ STET_UPDATE_URL: base + '/latest', STET_UPDATE_DELAY_MS: '100', ...o });
 /** The check on start has been made and answered (whatever it found). */
+const offerText = () => app.eval(`document.querySelector('.upd-offer')?.textContent || ''`);
+const offered = (re, timeout) => app.until(async () => re.test(await offerText()), { what: 'the update line matching ' + re, timeout });
 const checked = async (n) => { await app.until(() => checks >= n, { what: 'the check on start' }); await sleep(150); };
 
-test('a newer release found on start: the UPDATE button and its window with the notes, shown once per version', async () => {
+test('a newer release found on start: a line, the UPDATE button and its window with the notes, shown once per version', async () => {
   const target = path.join(tmp, 'portable', 'STET.exe');
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.writeFile(target, 'the old STET.exe');
   latest = release('99.0.0', [{ name: 'STET-Windows.zip', browser_download_url: '/zip', size: ZIP.length, digest: 'sha256:' + sha(ZIP) }]);
   app = await App.launch({ userData: await userData(), env: env({ STET_UPDATE_TARGET: target }) });
+  await offered(/STET 99\.0\.0 is available\./);
+  assert.equal(await app.dialog(), '', 'offered in a line, never a window over the script');
+  await app.clickOn('.upd-offer [data-o="notes"]');
   await app.dialogMatching(/99\.0\.0 is available/);
+  await app.until(async () => !(await offerText()), { what: 'the line giving way to the window' });
   const text = await app.dialog();
   assert.match(text, new RegExp(`You have ${CURRENT.replace(/\./g, '\\.')}`));
   assert.match(text, /Something new\.\s+Something fixed\./, 'the release notes, as a list');
@@ -94,6 +100,30 @@ test('a newer release found on start: the UPDATE button and its window with the 
   await app.until(() => fs.readFile(target).then((b) => b.equals(EXE), () => false), { what: 'STET.exe replaced' });
   assert.equal(await fs.readFile(target + '.old', 'utf8'), 'the old STET.exe', 'the previous one kept until the next start');
   assert.equal(await app.eval(`__stet.session.dirty`), false, 'the screenplay saved before restarting');
+  await app.close(); app = null;
+});
+
+test('the line follows the download to the restart, and nothing opens over the script', async () => {
+  const target = path.join(tmp, 'portable2', 'STET.exe');
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.writeFile(target, 'the old STET.exe');
+  latest = release('99.2.0', [{ name: 'STET-Windows.zip', browser_download_url: '/zip', size: ZIP.length, digest: 'sha256:' + sha(ZIP) }]);
+  app = await App.launch({ userData: await userData(), env: env({ STET_UPDATE_TARGET: target }) });
+  await offered(/STET 99\.2\.0 is available\./);
+  await app.clickOn('.upd-offer [data-o="update"]');
+  const seen = [];
+  await app.until(async () => {
+    const t = await offerText();
+    seen.push(t);
+    assert.equal(await app.dialog(), '', 'no window while it downloads');
+    return /99\.2\.0 is ready/.test(t);
+  }, { what: 'the ready line', every: 30 });
+  assert.ok(seen.some((t) => /Downloading STET 99\.2\.0 · \d+%/.test(t)), 'the line shows the download: ' + [...new Set(seen)].join(' | '));
+  assert.equal(await app.eval(`document.querySelectorAll('.upd-offer').length`), 1, 'one line, changed in place');
+  assert.equal(await app.eval(`document.getElementById('st-update').textContent`), 'RESTART TO UPDATE');
+  await app.clickOn('.upd-offer [data-o="restart"]');
+  await app.dialogMatching(/Restarting…/);
+  await app.until(() => fs.readFile(target).then((b) => b.equals(EXE), () => false), { what: 'STET.exe replaced' });
   await app.close(); app = null;
 });
 

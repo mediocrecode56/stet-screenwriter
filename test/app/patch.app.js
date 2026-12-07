@@ -44,12 +44,14 @@ test('a patch: offered with its small size, unpacked, then run on the next start
   const ud = await userData(), patches = path.join(tmp, 'app');
   app = await App.launch({ userData: ud, env: env({ STET_PATCH_DIR: patches }) });
   assert.equal(await version(), `${CURRENT} β`);
-  await app.dialogMatching(/99\.0\.0 is available[\s\S]*A \d\.\d MB download\./);
-  await app.press('Update now');
-  await app.dialogMatching(/99\.0\.0 is ready[\s\S]*STET restarts with the new version/);
+  const offer = () => app.eval(`document.querySelector('.upd-offer')?.textContent || ''`);
+  await app.until(async () => /99\.0\.0 is available/.test(await offer()), { what: 'the update line' });
+  assert.match(await app.eval(`document.querySelector('.upd-offer [data-o="update"]').title`), /\(\d\.\d MB\)/, 'its small size');
+  await app.eval(`document.querySelector('.upd-offer [data-o="update"]').click()`);
+  await app.until(async () => /99\.0\.0 is ready/.test(await offer()), { what: 'the ready line' });
   const unpacked = path.join(patches, '99.0.0');
   assert.equal(JSON.parse(await fs.readFile(path.join(unpacked, 'package.json'), 'utf8')).version, '99.0.0');
-  await app.press('Restart now');
+  await app.eval(`document.querySelector('.upd-offer [data-o="restart"]').click()`);
   await app.dialogMatching(/Restarting…/);
   await app.close();
   await fs.symlink(path.join(ROOT, 'node_modules'), path.join(unpacked, 'node_modules'), 'junction');
