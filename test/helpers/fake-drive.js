@@ -11,7 +11,7 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
   const log = [];
   let failNext = [], seq = 0, deniedAuth = false;
   const md5 = (b) => crypto.createHash('md5').update(b).digest('hex');
-  const meta = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, md5Checksum: f.bytes ? md5(f.bytes) : undefined, modifiedTime: f.modifiedTime, trashed: !!f.trashed });
+  const meta = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, md5Checksum: f.bytes ? md5(f.bytes) : undefined, modifiedTime: f.modifiedTime, trashed: !!f.trashed, parents: f.parents || [] });
   const touch = (f) => { f.modifiedTime = new Date(Date.now() + seq++).toISOString(); };
   const read = (req) => new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
   const send = (res, status, body, type = 'application/json') => {
@@ -62,11 +62,11 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
     if (u.pathname === '/drive/v3/files' && req.method === 'GET') {
       const qy = u.searchParams.get('q') || '';
       let list = [...files.values()].filter((f) => !f.trashed);
-      const name = /name='([^']*)'/.exec(qy), parent = /'([^']*)' in parents/.exec(qy);
+      const name = /name='([^']*)'/.exec(qy), parents = [...qy.matchAll(/'([^']*)' in parents/g)].map((x) => x[1]); // (several: any of them)
       if (name) list = list.filter((f) => f.name === name[1]);
       if (/mimeType='application\/vnd.google-apps.folder'/.test(qy)) list = list.filter((f) => f.mimeType === 'application/vnd.google-apps.folder');
       if (/mimeType!='application\/vnd.google-apps.folder'/.test(qy)) list = list.filter((f) => f.mimeType !== 'application/vnd.google-apps.folder');
-      if (parent) list = list.filter((f) => (f.parents || []).includes(parent[1]));
+      if (parents.length) list = list.filter((f) => (f.parents || []).some((p) => parents.includes(p)));
       list.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
       return send(res, 200, { files: list.map(meta) });
     }
@@ -82,6 +82,17 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
       const f = files.get(m[1]);
       if (!f) return send(res, 404, { error: { message: 'File not found' } });
       if (u.searchParams.get('alt') === 'media') return send(res, 200, f.bytes || Buffer.alloc(0), 'application/octet-stream');
+      return send(res, 200, meta(f));
+    }
+    if (m && req.method === 'PATCH') { // (a new name, and a move from folder to folder)
+      const f = files.get(m[1]);
+      if (!f) return send(res, 404, { error: { message: 'File not found' } });
+      const b = body.length ? JSON.parse(body.toString()) : {};
+      if (b.name) f.name = b.name;
+      const add = u.searchParams.get('addParents'), rm = u.searchParams.get('removeParents');
+      if (rm) f.parents = (f.parents || []).filter((p) => !rm.split(',').includes(p));
+      if (add) f.parents = [...new Set([...(f.parents || []), ...add.split(',')])];
+      touch(f);
       return send(res, 200, meta(f));
     }
     m = /^\/upload\/drive\/v3\/files(?:\/([^/]+))?$/.exec(u.pathname);

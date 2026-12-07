@@ -1,7 +1,7 @@
 // The workflows a release must not break, in one start of the real app, each in well under a
 // second: writing from the keyboard, element and alignment changes, the Tab cycle, scene
 // navigation, the timeline (stepping with Ctrl held, timecodes, a scene's own), a changed
-// shortcut, saving, reopening, the PDF and the performance probe. `npm run quick` runs it after the unit tests.
+// shortcut, saving, reopening, the PDF, the Project Manager and the performance probe. `npm run quick` runs it after the unit tests.
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -701,6 +701,28 @@ test('save, reopen and export a PDF on A4 in the script font', async () => {
   assert.match(bytes, /\/MediaBox \[0 0 595\.32 841\.92\]/);
   assert.match(bytes, /\/BaseFont \/STETCourier-Regular/);
   assert.match(bytes, /\/FontFile2/);
+});
+
+test('File > Project Manager: the open project listed and renamed there; the window writes on under the new name', async () => {
+  await app.load([['scene', 'INT. DOCK - DAY'], ['action', 'Gulls.']]);
+  const file = path.join(tmp, 'Dock.stet'), renamed = path.join(tmp, 'Pier.stet');
+  assert.ok((await app.saveTo(file)).ok, 'saved');
+  void app.eval('__stet.openProjects()');
+  const row = (name) => `[...document.querySelectorAll('#overlay .pm-row')].find((r) => r.querySelector('.pm-label').textContent === ${JSON.stringify(name)})`;
+  await app.until(`!!(${row('Dock')})`, { what: 'the open project listed' });
+  await app.eval(`${row('Dock')}.querySelector('.pm-rename').click()`);
+  await app.until(`document.activeElement?.classList.contains('pm-label')`, { what: 'the name field' });
+  await app.key('Mod+a');
+  await app.type('Pier');
+  await app.key('Enter');
+  await app.until(`__stet.session.path === ${JSON.stringify(renamed)}`, { what: 'the window on the new path' });
+  await app.key('Escape');
+  await app.noDialog();
+  await app.eval('__stet.input.focus()');
+  await app.key('Mod+End');
+  await app.type(' Rope.');
+  await app.until('!__stet.session.dirty', { what: 'saved' });
+  await assert.rejects(fs.access(file), 'nothing written back under the old name');
 });
 
 // Every step of the probe drives the real editor and view: a change that breaks one fails here.

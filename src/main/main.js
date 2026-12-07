@@ -20,6 +20,7 @@ import {
 import { Updater, installKind, cleanupPortable, UpdateError, urlFor } from './update.js';
 import { Drive, URLS as DRIVE_URLS, TIMING as DRIVE_TIMING } from './drive.js';
 import { GOOGLE_DESKTOP } from './drive-config.js';
+import { Projects } from './projects.js';
 import { check as checkContainer } from './container.js';
 import { patchRoot, confirmLaunch, cleanupPatches } from './patch.js';
 import { linkFiles } from './assoc.js';
@@ -68,7 +69,7 @@ let win = null;
 let revealWin = () => {}; // shows the window (createWindow); the renderer asks once it has started
 let allowClose = false;
 let closeAsked = 0;
-let settings, stats, recovery, claude, updater, drive;
+let settings, stats, recovery, claude, updater, drive, projects;
 const queue = new SaveQueue();
 const spell = new SpellService();
 
@@ -167,6 +168,7 @@ let probeDir = null; // the performance probe's scratch folder while it runs
 function addRecent(file, edited = false) {
   const s = settings.get();
   if (edited && s.lastEdited !== file) settings.set({ lastEdited: file }); // the one launch reopens
+  projects.remember(file); // (on the Project Manager's list for good)
   // Autosave calls this every few seconds: only touch settings.json when the list changes.
   if (s.recent && s.recent[0] && s.recent[0].path === file) return;
   const recent = (s.recent || []).filter((r) => r.path !== file);
@@ -366,39 +368,7 @@ function registerIpc() {
   handle('doc:known', (file, mtimeMs) => queue.known(file, mtimeMs));
   handle('doc:forget', (file) => queue.forget(file));
   handle('doc:exists', async (file) => { try { await fs.access(file); return true; } catch { return false; } });
-  handle('doc:rename', async ({ path: file, name, backupDir }) => {
-    const clean = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim().replace(/[. ]+$/, '');
-    if (!clean) return { ok: false, error: 'Invalid name.' };
-    const target = path.join(path.dirname(file), clean + '.stet');
-    if (target === file) return { ok: true, path: file };
-    // Only the capitals changed: on Windows and macOS that is the same file, which is not "taken".
-    const sameFile = process.platform !== 'linux' && target.toLowerCase() === file.toLowerCase();
-    if (!sameFile) { try { await fs.access(target); return { ok: false, error: 'A file with that name already exists.' }; } catch { /* free */ } }
-    try {
-      await fs.rename(file, target);
-      const oldB = backupDirFor(file, backupDir), newB = backupDirFor(target, backupDir);
-      let renamedBackups = false;
-      try { await fs.access(newB); } catch {
-        try { await fs.rename(oldB, newB); renamedBackups = true; } catch { /* no backups yet */ }
-      }
-      if (renamedBackups) {
-        // Backup files carry the document name; rename them so they stay associated.
-        for (const bk of await listBackups(newB)) {
-          const nn = bk.name.replace(docBase(file), () => clean); // (a "$" in the name is just a "$")
-          if (nn !== bk.name) await fs.rename(bk.file, path.join(newB, nn)).catch(() => {});
-        }
-      }
-      queue.forget(file);
-      const st = await fs.stat(target);
-      queue.known(target, st.mtimeMs);
-      drive.renamed(file, target);
-      const s = settings.get();
-      settings.set({ recent: (s.recent || []).map((r) => (r.path === file ? { ...r, path: target, name: clean } : r)), ...(s.lastEdited === file ? { lastEdited: target } : {}) });
-      return { ok: true, path: target };
-    } catch (e) {
-      return { ok: false, error: e.message };
-    }
-  });
+  handle('doc:rename', ({ path: file, name, backupDir }) => (typeof file === 'string' && /.stet$/i.test(file) ? projects.rename(file, String(name || ''), backupDir || null) : { ok: false, error: 'Invalid file.' }));
 
   handle('recovery:write', ({ id, info, json }) => recovery.write(id, info, json).then(() => ({ ok: true }), (e) => ({ ok: false, error: e.message })));
   handle('recovery:clear', (id) => recovery.clear(id));
@@ -444,20 +414,34 @@ function registerIpc() {
   handle('recent:dismiss', (file) => ({ ok: true, recent: dropRecent(file) }));
   handle('recent:trash', async (file) => {
     if (!(settings.get().recent || []).some((r) => r.path === file)) return { ok: false, error: 'That project is not in the recent list.' };
-    try { if (!(await fs.stat(file)).isFile()) throw Object.assign(new Error('not a file'), { code: 'ENOENT' }); } catch (e) {
-      if (e.code === 'ENOENT') return { ok: false, missing: true, error: 'The file no longer exists, so there is nothing to move to the bin. It has been removed from the list.', recent: dropRecent(file) };
-      return { ok: false, error: e.message };
-    }
-    try {
-      const testBin = process.env.STET_TEST_TRASH_DIR; // tests only: stands in for the Recycle Bin
-      if (testBin) await fs.rename(file, path.join(testBin, path.basename(file)));
-      else await shell.trashItem(file);
-    } catch (e) {
-      return { ok: false, error: `Could not move it to the bin: ${e.message}` };
-    }
-    queue.forget(file);
-    return { ok: true, recent: dropRecent(file) };
+    return { ...(await projects.toBin(file)), recent: settings.get().recent };
   });
+
+  // File > Project Manager (projects.js): every project here and in Google Drive, and the work on them.
+  // Only a project the last list showed can be changed (projects.listed).
+  const listed = (fn) => async (file, ...rest) => (projects.listed(file) ? fn(file, ...rest) : { ok: false, error: 'That project is not on the list any more.' });
+  const pickFolder = async (title, defaultPath) => { const r = await dialog.showOpenDialog(win, { title, defaultPath, properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; };
+  handle('projects:list', (opts) => projects.list({ remote: opts?.remote !== false }));
+  handle('projects:rename', listed((file, name) => projects.rename(file, String(name || ''))));
+  handle('projects:move', listed(async (file) => {
+    const dir = await pickFolder('Move to', path.dirname(file));
+    return dir ? projects.move(file, dir) : { ok: false, cancelled: true };
+  }));
+  handle('projects:duplicate', listed((file) => projects.duplicate(file)));
+  handle('projects:locate', listed(async (file) => {
+    const r = await dialog.showOpenDialog(win, { title: `Where is “${docBase(file)}”?`, defaultPath: settings.get().defaultDir || defaultDir(), filters: [{ name: 'STET Screenplay', extensions: ['stet'] }], properties: ['openFile'] });
+    return r.canceled || !r.filePaths[0] ? { ok: false, cancelled: true } : projects.locate(file, r.filePaths[0]);
+  }));
+  handle('projects:forget', listed((file) => projects.forget(file)));
+  handle('projects:trash', listed((file) => projects.toBin(file)));
+  handle('projects:sync', listed((file, on) => projects.setSync(file, !!on)));
+  handle('projects:sync-all', () => projects.syncAll());
+  handle('projects:backups', listed(async (file) => { const dir = await projects.backupsOf(file); await fs.mkdir(dir, { recursive: true }); return shell.openPath(dir); }));
+  handle('projects:place', (files, folder) => projects.place(Array.isArray(files) ? files : [], typeof folder === 'string' ? folder : null));
+  handle('projects:folder-add', (name, parent) => projects.addFolder(String(name || ''), typeof parent === 'string' ? parent : null));
+  handle('projects:folder-rename', (id, name) => projects.renameFolder(String(id), String(name || '')));
+  handle('projects:folder-move', (id, parent) => projects.moveFolder(String(id), typeof parent === 'string' ? parent : null));
+  handle('projects:folder-remove', (id) => projects.removeFolder(String(id)));
 
   handle('claude:key-status', () => claude.keyStatus());
   handle('claude:key-set', (key) => claude.setKey(key));
@@ -656,8 +640,18 @@ app.whenReady().then(async () => {
     emit: (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); },
     write: atomicWrite, verify: checkContainer,
     known: async (file) => { const st = await fs.stat(file); queue.known(file, st.mtimeMs); },
+    dirOf: (file) => projects?.dirOf(file) || [], // (the Project Manager's folders, mirrored in Drive)
     urls: driveUrls(),
     timing: fakeGoogle ? { ...DRIVE_TIMING, quiet: 300, maxWait: 2000, focusGap: 0 } : DRIVE_TIMING, // (tests: sooner)
+  });
+  projects = new Projects({
+    store: new JsonStore(path.join(ud, 'projects.json'), {}), settings, drive, queue, recoveryDir: recovery.dir,
+    defaultDir: () => settings.get().defaultDir || defaultDir(),
+    current: () => drive.current?.file || null,
+    trash: (file) => {
+      const testBin = E2E && process.env.STET_TEST_TRASH_DIR; // tests only: stands in for the Recycle Bin
+      return testBin ? fs.rename(file, path.join(testBin, path.basename(file))) : shell.trashItem(file);
+    },
   });
   claude = new ClaudeService(ud, (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); });
   // E2E tests can stand in a portable STET.exe (STET_UPDATE_TARGET) to run the whole update short of quitting.
@@ -714,9 +708,9 @@ app.whenReady().then(async () => {
   setTimeout(() => cleanTemps(ud), 60000).unref();
 });
 
-app.on('before-quit', () => { settings?.flush(); stats?.flush(); });
+app.on('before-quit', () => { settings?.flush(); stats?.flush(); projects?.store.flush(); });
 app.on('window-all-closed', async () => {
-  await Promise.all([settings?.flush(), stats?.flush(), drive && Promise.race([drive.flushAll(), new Promise((r) => setTimeout(r, 4000))])]);
+  await Promise.all([settings?.flush(), stats?.flush(), projects?.store.flush(), drive && Promise.race([drive.flushAll(), new Promise((r) => setTimeout(r, 4000))])]);
   drive?.stop();
   app.quit();
 });

@@ -14,6 +14,7 @@ import { View } from './view.js';
 import { Input } from './input.js';
 import { Session } from './session.js';
 import { DriveUI } from './drive.js';
+import { projectManager } from './ui/projects.js';
 import { ScenePanel, NotesPanel } from './ui/panels.js';
 import { setPanel, isOpen } from './ui/motion.js';
 import { started } from './ui/startup.js';
@@ -44,6 +45,7 @@ import { parseFdx } from '../core/fdx.js';
 import { parseDocx } from '../core/docx.js';
 import { restoredName } from '../core/when.js';
 import { documentWords } from '../core/text.js';
+import { cleanWpm, READING_SPEEDS, READING_WPM, WPM_MIN, WPM_MAX } from '../core/timeline.js';
 
 const api = window.stet;
 // On a Mac the window buttons sit at the left of the top bar (style.css), and shortcuts read ⌘.
@@ -119,7 +121,35 @@ const scenes = new ScenePanel($('left'), $('scenes'), $('scene-count'), {
   runtime: () => timeline.runtime(), // and the script's whole length
   editTime: (b, box) => timeline.editScene(b, box),
   focusEditor: () => input.focus(),
+  prose: () => isProse(), wpm: () => readingWpm(), chooseWpm: (el) => cmd.popup(el, speedItems), // (prose: reading time)
 });
+
+// Prose is timed by reading (core/timeline.js READING_WPM): the reader's speed, the writer's choice, kept
+// with STET's settings. Tools > Reading Speed… and the chapters panel's WPM both change it.
+const readingWpm = () => cleanWpm(settings.readingWpm);
+async function setReadingWpm(n) {
+  settings = await api.invoke('settings:set', { readingWpm: cleanWpm(n) });
+  timeline.update(true);
+  scenes.lastKey = '';
+  scenes.refresh(true);
+}
+const speedItems = () => [
+  ...READING_SPEEDS.map(([n, name]) => ({ label: `${name} · ${n} WPM`, checked: () => readingWpm() === n, run: () => setReadingWpm(n) })),
+  '-', { label: 'Other Speed…', run: () => cmd.run('reading-speed') },
+];
+async function readingSpeedDialog() {
+  const field = dlg.h('input', { type: 'number', min: WPM_MIN, max: WPM_MAX, step: 1, value: readingWpm(), 'aria-label': 'Words a minute' });
+  const v = await dlg.open({
+    title: 'READING SPEED',
+    body: dlg.h('div', { class: 'body', style: 'max-width:440px' },
+      dlg.h('div', { class: 'field' }, dlg.h('label', {}, 'Words a minute'), dlg.h('div', { class: 'inline' }, field,
+        ...READING_SPEEDS.map(([n, name]) => dlg.h('button', { class: 'btn', title: `${name}: ${n} words a minute`, onclick: () => { field.value = n; field.focus(); } }, String(n))))),
+      dlg.h('div', { class: 'hint' }, `How fast your readers read: chapters show their reading time, and the timeline counts it. ${READING_WPM} is the average adult's, ${WPM_MIN} to ${WPM_MAX} allowed.`)),
+    buttons: [{ label: 'Cancel', value: null }, { label: 'OK', value: () => field.value, primary: true }],
+    init: () => setTimeout(() => field.select(), 0),
+  });
+  if (v != null && v !== '') setReadingWpm(v);
+}
 const notes = new NotesPanel($('right'), $('notes'), $('note-count'), { editor, view, session, jump, onChange: () => session.touch(), onMark: () => { timeline.update(true); view.schedule(); } });
 const find = new FindBar({ editor, view, jump, focusEditor: () => input.focus(), onFound: (m) => timeline.markFound(m) });
 
@@ -174,6 +204,7 @@ const timeline = new Timeline($('timeline'), {
   onToggle: (on) => api.invoke('settings:set', { timeline: on }),
   lockPointer: () => api.invoke('pointer:lock'),
   onTimecodes: () => scenes.refresh(),
+  wpm: () => readingWpm(),
 });
 
 view.onTitleInput = () => session.touch();
@@ -1457,6 +1488,35 @@ async function quickRecent() {
   }));
 }
 
+// File > Project Manager (ui/projects.js). A job that moves the open project (rename, move, find it
+// again) runs with its saving held, as renaming the title does, and the window follows it to its new path.
+const samePath = (a, b) => !!a && !!b && (info.platform === 'linux' ? a === b : a.toLowerCase() === b.toLowerCase());
+const driveHooks = new Set();
+api.on('drive:state', (st) => { for (const fn of driveHooks) fn(st); });
+async function withOpen(file, fn) {
+  if (!samePath(file, session.path)) return fn();
+  const doc = session.doc, from = session.path;
+  await session.flushAll();
+  if (session.doc !== doc || session.path !== from) return fn();
+  const r = await session.holdWrites(async () => {
+    const r = await fn();
+    if (r && r.ok && r.path && session.doc === doc && session.path === from) session.path = r.path;
+    return r;
+  });
+  renderTitle();
+  session.emit();
+  return r;
+}
+async function openProjects() {
+  const f = await projectManager({
+    api, current: () => session.path, withOpen,
+    toggleCurrent: () => drive.toggle(), connect: () => drive.connect(),
+    onDrive: (fn) => { driveHooks.add(fn); return () => driveHooks.delete(fn); },
+  });
+  settings = await api.invoke('settings:get');
+  if (f && !samePath(f, session.path)) openPath(f);
+}
+
 cmd.register([
   { id: 'new', cat: 'File', label: 'New…', keys: 'Ctrl+N', global: true, run: newDoc },
   { id: 'open', cat: 'File', label: 'Open…', keys: 'Ctrl+O', global: true, run: async () => { const f = await api.invoke('doc:open-dialog'); if (f) openPath(f); } },
@@ -1471,6 +1531,7 @@ cmd.register([
     settings = await api.invoke('settings:get');
     if (f) openPath(f);
   } },
+  { id: 'projects', cat: 'File', label: 'Project Manager…', keys: 'Ctrl+Alt+O', global: true, run: openProjects },
   { id: 'import-fdx', cat: 'File', label: 'Import Final Draft…', run: () => importFdx() },
   { id: 'import-docx', cat: 'File', label: 'Import Word Document…', run: () => importDocx() },
   { id: 'save', cat: 'File', label: 'Save', keys: 'Ctrl+S', global: true, run: save },
@@ -1588,6 +1649,7 @@ cmd.register([
       reset: async () => { const r = await writing.reset(); renderGoal(); return r; },
     });
   } },
+  { id: 'reading-speed', cat: 'Tools', label: 'Reading Speed…', enabled: () => isProse(), run: readingSpeedDialog },
   { id: 'revise-panel', cat: 'Tools', label: () => (revision.visible ? 'Hide Revise' : 'Revise'), keys: 'Ctrl+Shift+R', global: true, run: () => revision.show() },
   { id: 'revise-run', cat: 'Tools', label: 'Review the Script with Claude…', run: () => { revision.show(true); revision.start(); } },
   { id: 'revise-next', cat: 'Tools', label: 'Next Suggestion', keys: 'F7', global: true, run: () => revision.step(1) },
@@ -1621,13 +1683,13 @@ cmd.onShortcuts(renderTips);
 renderTips();
 
 cmd.buildMenubar($('menubar'), [
-  { label: 'File', items: () => ['new', 'open', 'recent', 'import-fdx', 'import-docx', '-', 'save', 'save-as', 'rename', 'reveal', '-', 'backups', 'backup-now', 'recover', '-', 'print', 'export-pdf', ...(isProse() ? ['export-book'] : []), '-',
+  { label: 'File', items: () => ['new', 'open', 'recent', 'import-fdx', 'import-docx', '-', 'projects', '-', 'save', 'save-as', 'rename', 'reveal', '-', 'backups', 'backup-now', 'recover', '-', 'print', 'export-pdf', ...(isProse() ? ['export-book'] : []), '-',
     ...(!drive.account.configured ? [] : drive.connected ? ['drive-folder', 'drive-open', 'drive-sync', 'drive-disconnect', '-'] : ['drive-connect', '-']), 'prefs'] }, // (no Google setup in this copy: no section)
   { label: 'Edit', items: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'select-all', '-', 'find', 'replace', 'find-next', 'find-prev'] },
   { label: 'Element', items: [...typeCmds.map((c) => c.id), '-', 'type-cycle'] },
   { label: 'Format', items: () => ['mode-script', 'mode-prose', '-', ...(isProse() ? ['fmt-preset', 'fmt-page', 'fmt-font', 'fmt-size', 'fmt-spacing', 'fmt-body', 'fmt-indent', 'fmt-chapters', '-'] : []), 'fmt-style', 'fmt-align', 'fmt-hl', 'fmt-notes'] },
   { label: 'View', items: () => ['palette', '-', 'theme-toggle', 'theme-auto', 'theme-schedule', 'zoom-in', 'zoom-out', 'zoom-reset', '-', 'focus', 'toolbar', 'panel-scenes', 'panel-notes', 'timeline', 'note-lines', 'title-toggle', 'title-edit', 'companion', 'focus-dino', '-', 'goto-page', 'scene-next', 'scene-prev'] },
-  { label: 'Tools', items: () => ['stats', '-', 'revise-panel', 'revise-run', 'revise-next', 'revise-prev', 'revise-guides', 'claude-key', '-', 'spell-toggle', 'spell-suggest', 'spell-auto', 'spell-dict', '-', 'perf', 'browser-version'] },
+  { label: 'Tools', items: () => ['stats', ...(isProse() ? ['reading-speed'] : []), '-', 'revise-panel', 'revise-run', 'revise-next', 'revise-prev', 'revise-guides', 'claude-key', '-', 'spell-toggle', 'spell-suggest', 'spell-auto', 'spell-dict', '-', 'perf', 'browser-version'] },
   { label: 'Help', items: ['keys', 'changelog', '-', 'check-updates', ...(info.platform === 'win32' || info.platform === 'darwin' ? ['link-files'] : []), 'github', '-', 'about'] },
 ]);
 
@@ -1696,7 +1758,7 @@ window.addEventListener('drop', (e) => {
 });
 
 // Test hook for the end-to-end driver (only with --e2e).
-if (info.e2e) window.__stet = { switchMode, setProse, exportBook, editor, view, session, input, writing, notes, cmd, revision, timeline, spelling, focus, openPath, importFdx, importDocx, save, exportPdf, checkRecovery, api, renderGoal, drive, settings: () => settings, get dino() { return dino; } };
+if (info.e2e) window.__stet = { openProjects, switchMode, setProse, exportBook, editor, view, session, input, writing, notes, cmd, revision, timeline, spelling, focus, openPath, importFdx, importDocx, save, exportPdf, checkRecovery, api, renderGoal, drive, settings: () => settings, get dino() { return dino; } };
 
 // ---- startup -----------------------------------------------------------------------------------------
 

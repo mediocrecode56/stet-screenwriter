@@ -67,8 +67,9 @@ export class Drive {
    * fetch; open(url): the system browser; config: { clientId, clientSecret };
    * emit(channel, payload): to the window; write(file, bytes): an atomic write, checked; known(file): after a pull.
    */
-  constructor({ store, tokenFile, secret, fetch, open, config, emit = () => {}, write, verify = () => {}, known = () => {}, urls = URLS, timing = TIMING, platform = process.platform }) {
-    Object.assign(this, { store, tokenFile, secret, fetch, open, config, emit, write, verify, known, urls, timing, platform });
+  constructor({ store, tokenFile, secret, fetch, open, config, emit = () => {}, write, verify = () => {}, known = () => {}, dirOf = () => [], urls = URLS, timing = TIMING, platform = process.platform }) {
+    // dirOf(file): the Project Manager's folders a screenplay is filed in, from the top: [{ id, name }]
+    Object.assign(this, { store, tokenFile, secret, fetch, open, config, emit, write, verify, known, dirOf, urls, timing, platform });
     this.refresh = null;   // the refresh token, once read
     this.access = null;    // { token, until }
     this.jobs = new Map(); // key -> { file, first, timer }
@@ -268,6 +269,68 @@ export class Drive {
     return id;
   }
 
+  /** The Drive folder for a chain of the Project Manager's folders ([{ id, name }], from the top): each
+   *  one made inside the one before (the STET folder first) the first time, found by its id after, and
+   *  renamed or moved there if the writer changed it here. [] is the STET folder itself. */
+  async dirId(chain) {
+    let parent = await this.folder();
+    for (const { id, name } of chain) {
+      let did = (this.data().dirs || {})[id];
+      if (did) {
+        const m = await this.meta(did, 'id,name,trashed,parents');
+        if (!m || m.trashed) did = null;
+        else if (m.name !== name || !(m.parents || []).includes(parent)) {
+          const qs = new URLSearchParams({ fields: 'id' });
+          if (!(m.parents || []).includes(parent)) { qs.set('addParents', parent); if (m.parents?.length) qs.set('removeParents', m.parents.join(',')); }
+          await this.json('PATCH', `${this.urls.api}/files/${did}?${qs}`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+        }
+      }
+      if (!did) {
+        did = (await this.json('POST', `${this.urls.api}/files?fields=id`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: [parent] }) })).id;
+        this.save({ dirs: { ...(this.data().dirs || {}), [id]: did } });
+      }
+      parent = did;
+    }
+    return parent;
+  }
+
+  /** A synced screenplay filed in another of the Project Manager's folders: its copy in Drive moves to the
+   *  matching folder (one request to look, one to move). Nothing for one Drive doesn't have yet: its first
+   *  upload goes straight there. */
+  place(file) {
+    if (!this.refresh || !this.link(file)) return Promise.resolve();
+    return (this.chain = this.chain.then(async () => {
+      const link = this.link(file);
+      if (!link) return;
+      try {
+        const want = await this.dirId(this.dirOf(file));
+        const m = await this.meta(link.id, 'id,parents,trashed');
+        if (!m || m.trashed || ((m.parents || []).length === 1 && m.parents[0] === want)) return;
+        const qs = new URLSearchParams({ addParents: want, fields: 'id' });
+        const old = (m.parents || []).filter((p) => p !== want);
+        if (old.length) qs.set('removeParents', old.join(','));
+        await this.json('PATCH', `${this.urls.api}/files/${link.id}?${qs}`, { headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      } catch (e) { this.failed(file, e, () => this.place(file)); }
+    }));
+  }
+
+  /** A folder renamed in the Project Manager: its folder in Drive too (if Drive has it). */
+  renameDir(id, name) {
+    const did = (this.data().dirs || {})[id];
+    if (!this.refresh || !did) return Promise.resolve();
+    return (this.chain = this.chain.then(() => this.json('PATCH', `${this.urls.api}/files/${did}?fields=id`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }).catch(() => {})));
+  }
+
+  /** How the Project Manager shows a screenplay: 'off' (not connected), 'out' (left out), 'none' (never
+   *  sent: Sync All sends it), else its state now ('synced', 'waiting', 'syncing', 'offline', 'conflict', 'error'). */
+  syncOf(file, leftOut = false) {
+    if (!this.refresh) return 'off';
+    if (leftOut) return 'out';
+    const st = this.states.get(fileKey(file, this.platform))?.state;
+    if (st && st !== 'off') return st;
+    return this.isLinked(file) ? 'synced' : 'none';
+  }
+
   /** A file's name and contents in one multipart request: a new file (no id) or a new version of one. */
   async put(id, name, bytes, parent) {
     const boundary = 'stet' + crypto.randomBytes(8).toString('hex');
@@ -280,8 +343,8 @@ export class Drive {
     return this.json(id ? 'PATCH' : 'POST', url, { body, headers: { 'Content-Type': `multipart/related; boundary=${boundary}` } });
   }
 
-  async meta(id) {
-    try { return await this.json('GET', `${this.urls.api}/files/${id}?fields=${FIELDS}`); } catch (e) { if (e.missing) return null; throw e; }
+  async meta(id, fields = FIELDS) {
+    try { return await this.json('GET', `${this.urls.api}/files/${id}?fields=${fields}`); } catch (e) { if (e.missing) return null; throw e; }
   }
 
   async bytes(id) { return Buffer.from(await (await this.request('GET', `${this.urls.api}/files/${id}?alt=media`)).arrayBuffer()); }
@@ -319,7 +382,6 @@ export class Drive {
     try {
       const bytes = await fs.readFile(file);
       const sum = md5(bytes), name = path.basename(file), link = this.link(file);
-      const folder = await this.folder();
       if (link && link.id) {
         const remote = await this.meta(link.id);
         if (remote && !remote.trashed) {
@@ -334,7 +396,7 @@ export class Drive {
           return this.done(file);
         }
       }
-      const r = await this.put(null, name, bytes, folder);
+      const r = await this.put(null, name, bytes, await this.dirId(this.dirOf(file))); // (in its Project Manager folder)
       this.setLink(file, { id: r.id, md5: r.md5Checksum || sum });
       this.done(file);
     } catch (e) { this.failed(file, e, () => this.saved(file)); }
@@ -430,12 +492,13 @@ export class Drive {
    *  this computer it is, if any). */
   async list() {
     try {
-      const folder = await this.folder();
+      // (the STET folder and the Project Manager's folders inside it)
+      const dirs = [await this.folder(), ...Object.values(this.data().dirs || {})];
       const r = await this.json('GET', `${this.urls.api}/files?` + new URLSearchParams({
-        q: `'${q(folder)}' in parents and trashed=false and mimeType!='${FOLDER_MIME}'`, fields: 'files(id,name,modifiedTime)', orderBy: 'modifiedTime desc', pageSize: '200', spaces: 'drive',
+        q: `(${dirs.map((d) => `'${q(d)}' in parents`).join(' or ')}) and trashed=false and mimeType!='${FOLDER_MIME}'`, fields: 'files(id,name,modifiedTime)', orderBy: 'modifiedTime desc', pageSize: '200', spaces: 'drive',
       }));
       const byId = new Map(Object.entries(this.data().links || {}).map(([k, v]) => [v.id, k]));
-      return { ok: true, files: (r.files || []).filter((f) => /\.stet$/i.test(f.name)).map((f) => ({ id: f.id, name: f.name.replace(/\.stet$/i, ''), modified: f.modifiedTime, here: byId.has(f.id) })) };
+      return { ok: true, files: (r.files || []).filter((f) => /\.stet$/i.test(f.name)).map((f) => ({ id: f.id, name: f.name.replace(/\.stet$/i, ''), modified: f.modifiedTime, here: byId.has(f.id), path: (this.data().links || {})[byId.get(f.id)]?.path || null })) };
     } catch (e) { return { ok: false, error: e.message }; }
   }
 

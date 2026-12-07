@@ -232,3 +232,12 @@ Replaced the Unicode-regex scan with a table-driven state machine (see
 5. **Off-thread compression and PDF** — the only multi-millisecond tasks.
 
 Nothing else was optimised, because nothing else measured as significant.
+
+## Project Manager and reading time (7 Dec 2026)
+
+`npm run perf` in WinTest's guest (about 32 frames a second, no GPU, so every "next frame" is ~31 ms
+there), before and after the Project Manager, folders and prose reading time, same guest, same run:
+typing 1.6 / 1.1 ms of script (120 / 400 pages, p50) both times, scene jump 1.9 / 2 ms both times,
+full pagination p95 11.2 → 7.3 ms at 400 pages, heap growth over the edits 9.7 → 7.2 MB. Nothing
+slower. Reading time for a 480-page novel costs 0.3 ms and is cached per edit, speed and pagination;
+the time scale finds its segment by binary search (it was a walk over every point).

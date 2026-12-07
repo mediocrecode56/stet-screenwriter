@@ -132,6 +132,27 @@ and live in core/format.js; change them only on the owner's word.
   (chapters, title, scene breaks, dialogue, quotes, epigraphs), and nothing written is lost: Word's
   comments and footnotes become notes. Only formatting gives way to the preset (owner, 0.60.9).
 
+- Prose has no timecodes or key points. Its timeline is slimmer (36 px against the screenplay's 48) and
+  counts reading time: every word at the reader's speed, 238 words a minute by default (the average
+  adult's, Brysbaert 2019). Each chapter shows its reading time in the Chapters panel; the panel's
+  "N WPM" opens the speeds, and Tools > Reading Speed… takes any speed from 80 to 1000 (owner, 7 Dec 2026).
+
+## Project Manager (owner, 7 Dec 2026)
+
+- File > Project Manager… (Ctrl+Alt+O): one centred window with every project on this computer and in
+  the writer's Google Drive, wherever it sits, each saying whether it is synced. SYNC ALL sends every one
+  not in Drive yet.
+- Each project can be opened, renamed in place, moved to another folder on disk, duplicated, shown in
+  Explorer / Finder, its backups opened, taken off the list (the file stays) or moved to the Bin. A
+  missing one offers Locate and Take Off the List. A change made there reaches everything else: the file
+  and its backups, Open Recent, the window when it is the open one, and Google Drive.
+- Folders are STET's own, for organising: a sidebar with All Projects, Not in a Folder and the writer's
+  folders (nested, counted). New Folder names it in place; double-click or F2 renames; drag a project or
+  a folder onto one to file it; deleting a folder keeps its projects one level up. Google Drive gets the
+  same folders inside STET.
+- Raw and square as everywhere else; destructive actions take a second press (no confirmation dialogs),
+  errors are a line in the window, never a modal.
+
 ## The dinosaur
 
 - It should feel alive and continuous: never frozen for long while awake, never several things at

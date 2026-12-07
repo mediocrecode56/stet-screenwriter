@@ -367,7 +367,7 @@ export class View {
   /** The scenes' own timecodes (core/timeline.js), shown beside their headings: by block id. */
   sceneTimes() {
     const tcs = this.doc && this.doc.timecodes;
-    if (!tcs || !tcs.length) return NONE;
+    if (!tcs || !tcs.length || this.doc.settings?.mode === 'prose') return NONE; // (prose is timed by reading: no timecodes)
     const c = this._times;
     if (c && c.tcs === tcs && c.rev === this.editor.rev && c.pages === this.pages) return c.map;
     this._times = { tcs, rev: this.editor.rev, pages: this.pages, map: sceneTimecodes(tcs, this.editor.blocks, this.pages) };

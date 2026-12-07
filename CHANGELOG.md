@@ -2,6 +2,22 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.10 · 7 Dec 2026
+
+### FEATURES
+
+- File > Project Manager (Ctrl+Alt+O): every project on this computer and in your Google Drive in one window, wherever it is, each showing whether it is synced.
+- Open, rename, move, duplicate, show in Explorer or Finder, open the backups, take a project off the list or move it to the Bin, all from there. A missing project can be located again.
+- A rename or move reaches everything: the file and its backups, Open Recent, the open window and Google Drive.
+- SYNC ALL sends every project that isn't in Google Drive yet. The cloud beside each project turns syncing on or off for it.
+- Folders to organise your projects: make them, nest them, rename them and drag projects onto them. Google Drive keeps the same folders. Deleting a folder keeps its projects.
+- Prose shows reading time instead of timecodes: the whole book on a slimmer timeline, and each chapter in the Chapters panel.
+- Reading speed is 238 words a minute (the average adult's) unless you change it: click the WPM in the Chapters panel, or use Tools > Reading Speed.
+
+### BUGS, PERFORMANCE
+
+- The timeline finds its place faster on long scripts.
+
 ## 0.60.9 · 7 Dec 2026
 
 ### FEATURES

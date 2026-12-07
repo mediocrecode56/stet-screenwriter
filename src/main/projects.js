@@ -1,0 +1,358 @@
+// File > Project Manager, on the disk: every project STET knows on this computer and in the writer's
+// Google Drive, and the work done on them (rename, move, duplicate, find again, take off the list, move
+// to the bin, sync). Whatever happens to a project happens everywhere it is known: its file and its
+// backups on the disk, Open Recent, the screenplay reopened at launch, the save queue, and its copy in
+// Google Drive (renamed, moved to the matching folder). The folders are STET's own (core/projects.js).
+//
+// Where projects are found: Open Recent, every project opened or saved since (kept in projects.json),
+// the ones Google Drive knows on this computer, everything in the screenplays folder and the folders
+// inside it, and the other screenplays in the folders those projects are in.
+
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { decode, encode, check } from './container.js';
+import { atomicWrite, backupDirFor, listBackups, docBase } from './files.js';
+import { fileKey } from './drive.js';
+import * as P from '../core/projects.js';
+
+const SCAN_DEPTH = 3;      // how deep into the screenplays folder
+const SCAN_MAX = 2000;     // and at most this many files looked at in all
+const isStet = (f) => typeof f === 'string' && /\.stet$/i.test(f);
+const skipDir = (name) => name.startsWith('.') || / Backups$/i.test(name) || name === 'node_modules';
+
+export class Projects {
+  /**
+   * store: a JsonStore for projects.json; settings: the settings JsonStore (recent, lastEdited);
+   * drive: main/drive.js; queue: the SaveQueue; defaultDir(): the screenplays folder;
+   * trash(file): to the system's bin; current(): the path open in the window (or null).
+   */
+  constructor({ store, settings, drive, queue, defaultDir, trash, current = () => null, platform = process.platform, recoveryDir = null }) {
+    Object.assign(this, { store, settings, drive, queue, defaultDir, trash, current, platform, recoveryDir });
+    this.cache = new Map(); // key -> { mtimeMs, size, info }: what a file says about itself, read once per change
+    this.seen = new Set();  // the keys the last list showed: only these can be changed from the window
+  }
+
+  key(file) { return fileKey(file, this.platform); }
+  get state() { return P.cleanState(this.store.get()); }
+  commit(s) { this.store.replace(s); }
+
+  /** A project opened or saved: on the list from now on (back on it, if it had been taken off). */
+  remember(file) {
+    if (!isStet(file)) return;
+    const s = this.state, t = P.remember(s, this.key(file), file);
+    if (t !== s) this.commit(t);
+  }
+
+  /** The folders a project is filed in, from the top (Google Drive mirrors them). */
+  dirOf(file) { const s = this.state; return P.chainOf(s, s.place[this.key(file)]); }
+
+  // ---- finding them ------------------------------------------------------------------------
+
+  /** Every project file STET can name: [path], one per file, none taken off the list. */
+  async scan() {
+    const s = this.state, found = new Map();
+    const add = (f) => { if (isStet(f) && !s.hidden[this.key(f)] && !found.has(this.key(f))) found.set(this.key(f), f); };
+    for (const r of this.settings.get().recent || []) add(r.path);
+    for (const f of Object.values(s.known)) add(f);
+    for (const l of Object.values(this.drive.data().links || {})) add(l.path);
+    let budget = SCAN_MAX;
+    const walk = async (dir, depth) => {
+      let ents;
+      try { ents = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of ents) {
+        if (budget-- <= 0) return;
+        if (e.isFile() && isStet(e.name)) add(path.join(dir, e.name));
+        else if (e.isDirectory() && depth > 0 && !skipDir(e.name)) await walk(path.join(dir, e.name), depth - 1);
+      }
+    };
+    await walk(this.defaultDir(), SCAN_DEPTH);
+    // The neighbours of the projects known so far (not the folders inside theirs).
+    const dirs = new Set([...found.values()].map((f) => path.dirname(f)));
+    dirs.delete(this.defaultDir());
+    for (const d of dirs) if (!this.recoveryDir || !d.startsWith(this.recoveryDir)) await walk(d, 0);
+    return [...found.values()];
+  }
+
+  /** What a project's file says about itself: { mode, leftOut, title, backupDir } (or { damaged }). */
+  async info(file, st) {
+    const k = this.key(file), c = this.cache.get(k);
+    if (c && c.mtimeMs === st.mtimeMs && c.size === st.size) return c.info;
+    let info;
+    try {
+      const p = JSON.parse(await decode(await fs.readFile(file)));
+      info = { mode: p.settings?.mode === 'prose' ? 'prose' : 'script', leftOut: p.drive === false, title: String(p.titlePage?.title || '').trim().slice(0, 120), backupDir: typeof p.settings?.backup?.dir === 'string' && p.settings.backup.dir ? p.settings.backup.dir : null };
+    } catch { info = { damaged: true, backupDir: null }; }
+    this.cache.set(k, { mtimeMs: st.mtimeMs, size: st.size, info });
+    return info;
+  }
+
+  /** Everything the Project Manager shows. `remote`: Google Drive asked for the ones only there too. */
+  async list({ remote = true } = {}) {
+    const s = this.state, files = await this.scan();
+    const recent = new Map((this.settings.get().recent || []).map((r) => [this.key(r.path), r]));
+    const account = await this.drive.status();
+    const projects = await Promise.all(files.map(async (f) => {
+      const k = this.key(f), st = await fs.stat(f).catch(() => null), exists = !!st && st.isFile();
+      const inf = exists ? await this.info(f, st) : {};
+      const backups = exists ? (await listBackups(backupDirFor(f, inf.backupDir))).length : 0;
+      return {
+        key: k, path: f, name: docBase(f), dir: path.dirname(f), exists, where: 'here',
+        modified: exists ? st.mtimeMs : recent.get(k)?.opened || 0, size: exists ? st.size : 0, opened: recent.get(k)?.opened || 0, recent: recent.has(k),
+        mode: inf.mode || null, title: inf.title || '', damaged: !!inf.damaged, leftOut: !!inf.leftOut, backups,
+        folder: s.place[k] || null, sync: exists ? this.drive.syncOf(f, inf.leftOut) : 'off',
+      };
+    }));
+    this.seen = new Set(projects.map((p) => p.key));
+    let driveError = null;
+    if (remote && account.signedIn) {
+      const r = await this.drive.list();
+      if (!r.ok) driveError = r.error;
+      else {
+        const here = new Set(projects.filter((p) => p.exists).map((p) => p.key));
+        for (const f of r.files) {
+          if (f.path && here.has(this.key(f.path))) continue;
+          projects.push({ key: 'drive:' + f.id, driveId: f.id, name: f.name, where: 'drive', exists: false, modified: Date.parse(f.modified) || 0, folder: null, sync: 'cloud' });
+        }
+      }
+    }
+    return { projects, folders: P.folderList(s), counts: P.counts(s, projects), drive: account, driveError, defaultDir: this.defaultDir(), current: this.current() };
+  }
+
+  /** Where a project's backups are kept (beside it, or in the folder its settings name). */
+  async backupsOf(file) {
+    const st = await fs.stat(file).catch(() => null);
+    return backupDirFor(file, st ? (await this.info(file, st)).backupDir : null);
+  }
+
+  /** A path the window names: one the last list showed (nothing else can be renamed, moved or binned from it). */
+  listed(file) { return isStet(file) && this.seen.has(this.key(file)); }
+
+  // ---- what follows a project to a new path ---------------------------------------------------
+
+  /** Project `from` is now at `to`: Open Recent, the one reopened at launch, the save queue, its folder,
+   *  Google Drive's link (the same file in Drive, renamed at its next upload) all follow. */
+  async moved(from, to) {
+    this.queue.forget(from);
+    const st = await fs.stat(to).catch(() => null);
+    if (st) this.queue.known(to, st.mtimeMs);
+    this.drive.renamed(from, to);
+    const s = this.settings.get();
+    const recent = (s.recent || []).map((r) => (this.key(r.path) === this.key(from) ? { ...r, path: to, name: docBase(to) } : r));
+    this.settings.set({ recent, ...(s.lastEdited && this.key(s.lastEdited) === this.key(from) ? { lastEdited: to } : {}) });
+    this.commit(P.retarget(this.state, this.key(from), this.key(to), to));
+    this.cache.delete(this.key(from));
+    this.seen.add(this.key(to));
+  }
+
+  dropRecent(file) {
+    const s = this.settings.get();
+    this.settings.set({ recent: (s.recent || []).filter((r) => this.key(r.path) !== this.key(file)) });
+  }
+
+  // ---- the work ---------------------------------------------------------------------------------
+
+  /** Rename on the disk: the file, its backups folder and the backups in it (they carry its name). */
+  async rename(file, name, backupDir) {
+    const clean = P.cleanName(name);
+    if (!clean) return { ok: false, error: 'Invalid name.' };
+    const target = path.join(path.dirname(file), clean + '.stet');
+    if (target === file) return { ok: true, path: file };
+    // Only the capitals changed: on Windows and macOS that is the same file, which is not "taken".
+    const sameFile = this.platform !== 'linux' && target.toLowerCase() === file.toLowerCase();
+    if (!sameFile && await exists(target)) return { ok: false, error: 'A file with that name already exists.' };
+    if (backupDir === undefined) backupDir = (await this.info(file, await fs.stat(file)).catch(() => ({}))).backupDir;
+    try {
+      await fs.rename(file, target);
+      const oldB = backupDirFor(file, backupDir), newB = backupDirFor(target, backupDir);
+      if (!(await exists(newB)) && await fs.rename(oldB, newB).then(() => true, () => false)) {
+        // Backup files carry the document name; rename them so they stay associated.
+        for (const bk of await listBackups(newB)) {
+          const nn = bk.name.replace(docBase(file), () => clean); // (a "$" in the name is just a "$")
+          if (nn !== bk.name) await fs.rename(bk.file, path.join(newB, nn)).catch(() => {});
+        }
+      }
+      await this.moved(file, target);
+      return { ok: true, path: target };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
+
+  /** Move to another folder on the disk, its backups with it (when they are kept beside it). */
+  async move(file, dir) {
+    const target = path.join(dir, path.basename(file));
+    if (this.key(target) === this.key(file)) return { ok: true, path: file, same: true };
+    if (await exists(target)) return { ok: false, error: `That folder already has a file named “${path.basename(file)}”.` };
+    const { backupDir } = await this.info(file, await fs.stat(file)).catch(() => ({}));
+    try {
+      await moveItem(file, target, { verify: check });
+      if (!backupDir) { // (backups in a folder of the writer's choosing stay where they are)
+        const oldB = backupDirFor(file), newB = backupDirFor(target);
+        if (await exists(oldB) && !(await exists(newB))) await moveItem(oldB, newB).catch(() => {});
+      }
+      await this.moved(file, target);
+      return { ok: true, path: target };
+    } catch (e) {
+      return { ok: false, error: e.code === 'EACCES' || e.code === 'EPERM' ? 'STET may not write in that folder.' : e.message };
+    }
+  }
+
+  /** A copy beside it ("Name copy"), a project of its own (its own id, so its own statistics and recovery). */
+  async duplicate(file) {
+    try {
+      const p = JSON.parse(await decode(await fs.readFile(file)));
+      const now = new Date().toISOString();
+      p.meta = { ...(p.meta || {}), id: crypto.randomUUID(), created: now, modified: now };
+      const dir = path.dirname(file), names = new Set((await fs.readdir(dir)).map((n) => n.replace(/\.stet$/i, '')));
+      const target = path.join(dir, P.uniqueName(names, `${docBase(file)} copy`) + '.stet');
+      await atomicWrite(target, await encode(JSON.stringify(p)));
+      this.remember(target);
+      const s = this.state, folder = s.place[this.key(file)];
+      if (folder) this.commit(P.placeProject(s, this.key(target), folder).state);
+      this.seen.add(this.key(target));
+      return { ok: true, path: target };
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
+
+  /** A missing project found again at `found` (the writer picked it): everything follows it there. */
+  async locate(file, found) {
+    if (!isStet(found)) return { ok: false, error: 'That is not a STET file.' };
+    try { check(await fs.readFile(found)); } catch { return { ok: false, error: 'That file is not a STET screenplay, or it is damaged.' }; }
+    await this.moved(file, found);
+    return { ok: true, path: found };
+  }
+
+  /** Off the Project Manager and Open Recent; the file is kept. */
+  forget(file) {
+    this.dropRecent(file);
+    this.commit(P.hide(this.state, this.key(file)));
+    this.seen.delete(this.key(file));
+    return { ok: true };
+  }
+
+  /** To the system's bin (never a permanent delete), then off every list. */
+  async toBin(file) {
+    try { if (!(await fs.stat(file)).isFile()) throw Object.assign(new Error('not a file'), { code: 'ENOENT' }); } catch (e) {
+      if (e.code !== 'ENOENT') return { ok: false, error: e.message };
+      this.forget(file);
+      return { ok: false, missing: true, error: 'The file no longer exists, so there is nothing to move to the bin. It has been taken off the list.' };
+    }
+    try { await this.trash(file); } catch (e) { return { ok: false, error: `Could not move it to the bin: ${e.message}` }; }
+    this.queue.forget(file);
+    this.forget(file);
+    return { ok: true };
+  }
+
+  /** A project not open in the window synced or left out: the choice written into its file (where it
+   *  travels with it, as File > Stop Syncing does), and its copy sent now when turned on. */
+  async setSync(file, on) {
+    const r = await this.writeFlag(file, on);
+    if (!r.ok) return r;
+    if (on) { this.drive.saved(file); await this.drive.flush(this.key(file)); } else this.drive.forgetJob(file);
+    return { ok: true };
+  }
+
+  async writeFlag(file, on) {
+    try {
+      const p = JSON.parse(await decode(await fs.readFile(file)));
+      if ((p.drive !== false) === on) return { ok: true };
+      if (on) delete p.drive; else p.drive = false;
+      await atomicWrite(file, await encode(JSON.stringify(p)));
+      this.cache.delete(this.key(file));
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
+
+  /** Every project on this computer that isn't in Google Drive (or whose last try failed) sent now, the
+   *  ones left out included (their choice turned back on). The one open in the window is the window's:
+   *  `current` says whether it needs turning on there. */
+  async syncAll() {
+    if (!(await this.drive.status()).signedIn) return { ok: false, error: 'Google Drive is not connected.' };
+    const { projects } = await this.list({ remote: false });
+    const open = this.current() && this.key(this.current());
+    let sent = 0, current = false;
+    const failed = [];
+    for (const p of projects) {
+      if (!p.exists || p.damaged || !['none', 'out', 'error', 'offline'].includes(p.sync)) continue;
+      if (p.key === open) { current = p.sync === 'out'; if (!current) this.drive.saved(p.path); continue; }
+      if (p.sync === 'out') { const r = await this.writeFlag(p.path, true); if (!r.ok) { failed.push(p.name); continue; } }
+      this.drive.saved(p.path);
+      sent++;
+    }
+    await this.drive.flushAll();
+    return { ok: true, sent, current, failed };
+  }
+
+  // ---- folders ---------------------------------------------------------------------------------
+
+  /** The synced projects filed in folder `id` or inside it, re-placed in Google Drive. */
+  replace(ids) {
+    const s = this.state;
+    for (const [k, fid] of Object.entries(s.place)) if (ids.has(fid) && s.known[k]) this.drive.place(s.known[k]);
+  }
+
+  addFolder(name, parent = null) {
+    const r = P.addFolder(this.state, name, parent);
+    if (r.error) return { ok: false, error: r.error };
+    this.commit(r.state);
+    return { ok: true, id: r.id };
+  }
+
+  renameFolder(id, name) {
+    const r = P.renameFolder(this.state, id, name);
+    if (r.error) return { ok: false, error: r.error };
+    this.commit(r.state);
+    this.drive.renameDir(id, r.state.folders[id].name);
+    return { ok: true };
+  }
+
+  moveFolder(id, parent = null) {
+    const r = P.moveFolder(this.state, id, parent);
+    if (r.error) return { ok: false, error: r.error };
+    this.commit(r.state);
+    this.replace(P.within(r.state, id));
+    return { ok: true };
+  }
+
+  removeFolder(id) {
+    const s = this.state, r = P.removeFolder(s, id);
+    this.commit(r.state);
+    for (const k of r.moved) if (s.known[k]) this.drive.place(s.known[k]);
+    // (the folders it held moved up a level: so do their copies in Drive, as their projects are placed)
+    const up = new Set();
+    for (const [fid, f] of Object.entries(s.folders)) if (f.parent === id) for (const x of P.within(r.state, fid)) up.add(x);
+    this.replace(up);
+    return { ok: true };
+  }
+
+  /** Projects (by path) filed in `folder` (null: none). */
+  place(files, folder = null) {
+    let s = this.state;
+    for (const f of files) {
+      if (!this.listed(f)) continue;
+      const r = P.placeProject(P.remember(s, this.key(f), f), this.key(f), folder);
+      if (r.error) return { ok: false, error: r.error };
+      s = r.state;
+    }
+    this.commit(s);
+    for (const f of files) if (this.listed(f)) this.drive.place(f);
+    return { ok: true };
+  }
+}
+
+async function exists(p) { try { await fs.access(p); return true; } catch { return false; } }
+
+/** Rename `from` to `to`; across drives (EXDEV), a copy (checked, for a file) and then the original removed. */
+export async function moveItem(from, to, { verify = null } = {}) {
+  try { await fs.rename(from, to); return; } catch (e) { if (e.code !== 'EXDEV') throw e; }
+  const st = await fs.stat(from);
+  if (st.isDirectory()) {
+    await fs.cp(from, to, { recursive: true, errorOnExist: true, force: false });
+    await fs.rm(from, { recursive: true, force: true });
+    return;
+  }
+  await fs.copyFile(from, to, fs.constants?.COPYFILE_EXCL ?? 1);
+  try { if (verify) verify(await fs.readFile(to)); } catch (e) { await fs.rm(to, { force: true }); throw e; }
+  await fs.rm(from, { force: true });
+}

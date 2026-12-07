@@ -4,11 +4,13 @@
 // dragging the band moves the window, and holding Ctrl (Cmd) steps second by second (a right-click
 // then pins a timecode at that second). A click on a timecode edits it; a right-click on a scene
 // gives it its own timecode (kept once confirmed with the check), which the script shows beside the heading.
+// Prose has no timecodes: its ruler is reading time, worked out from the words at the reader's speed
+// (Tools > Reading Speed), and the bar is slimmer (style.css #timeline.prose).
 
 import { pos } from '../core/editor.js';
 import { linesOf } from '../core/layout.js';
 import { dialogueWords, wordsPerMinute } from '../core/text.js';
-import { timelineOf, anchorsOf, timeScale, scriptPos, placeAt, flowAt, formatTime, rulerLabel, parseTime, rulerStep, minorStep, snapTo, fineTime, makeTimecode, placeLabels, clearOf, isSceneTimecode, onSeconds, onSecond, maxScale, keyBand, bandTravel } from '../core/timeline.js';
+import { readingTimes, READING_WPM, timelineOf, anchorsOf, timeScale, scriptPos, placeAt, flowAt, formatTime, rulerLabel, parseTime, rulerStep, minorStep, snapTo, fineTime, makeTimecode, placeLabels, clearOf, isSceneTimecode, onSeconds, onSecond, maxScale, keyBand, bandTravel } from '../core/timeline.js';
 import { HIGHLIGHT_COLORS } from '../core/model.js';
 import { h, esc } from './ui/dialog.js';
 import { menuAt } from './ui/commands.js';
@@ -61,8 +63,9 @@ const mod = (e) => (MAC ? e.metaKey : e.ctrlKey);
 const isMod = (key) => key === (MAC ? 'Meta' : 'Control');
 
 export class Timeline {
-  constructor(host, { editor, view, session, jump, openNote, onToggle, lockPointer, onTimecodes }) {
+  constructor(host, { editor, view, session, jump, openNote, onToggle, lockPointer, onTimecodes, wpm = () => READING_WPM }) {
     this.host = host;
+    this.wpm = wpm; // prose: the reader's words a minute
     this.onTimecodes = onTimecodes; // the scene list shows them too
     this.ed = editor; this.view = view; this.session = session;
     this.jump = jump; this.openNote = openNote; this.onToggle = onToggle; this.lockPointer = lockPointer;
@@ -161,6 +164,17 @@ export class Timeline {
   }
 
   get visible() { return !this.host.hidden; }
+  /** A prose document: reading time, and no timecodes. */
+  get prose() { return this.session.doc?.settings?.mode === 'prose'; }
+
+  /** Time along the script: by the timecodes for a screenplay, by the words read for prose (cached per edit). */
+  scaleNow(anchors = null) {
+    if (!this.prose) return timeScale(anchors || this.anchors());
+    const pages = this.view.pages, wpm = this.wpm(), rev = this.ed.rev, c = this.reading;
+    if (c && c.pages === pages && c.wpm === wpm && c.rev === rev) return c.scale;
+    this.reading = { pages, wpm, rev, scale: timeScale(readingTimes(this.ed.blocks, pages, wpm)) };
+    return this.reading.scale;
+  }
 
   show(on = !this.visible) {
     if (!on) { this.stopZoom(); this.endStep(); this.closeEditor(); this.leave(); this.slide(0); this.pinned = null; this.travel = this.bandK = null; }
@@ -648,11 +662,13 @@ export class Timeline {
 
   /** A right-click while stepping: a timecode at that second, at once. */
   pinStep() {
+    if (this.prose) return; // (no timecodes in prose)
     const f = this.stepping;
     if (f) this.pin(f.x, f.t);
   }
 
   anchors() {
+    if (this.prose) return [];
     const blocks = this.ed.blocks, at = new Map(blocks.map((b, i) => [b.id, i]));
     return anchorsOf(this.session.doc.timecodes, blocks, this.view.pages).map((a) => ({ ...a, b: at.get(a.id), scene: isSceneTimecode(a, blocks, at) }));
   }
@@ -664,7 +680,8 @@ export class Timeline {
     if (!this.visible || !this.session.doc) return; // nothing open yet (starting up)
     const pages = this.view.pages;
     const tcs = this.tcs();
-    const key = `${this.ed.rev}|${pages.length}|${this.scale}|${tcs.map((t) => t.id + ':' + t.line + ':' + t.t).join(',')}`;
+    const key = `${this.ed.rev}|${pages.length}|${this.scale}|${this.prose ? 'p' + this.wpm() : tcs.map((t) => t.id + ':' + t.line + ':' + t.t).join(',')}`;
+    this.host.classList.toggle('prose', this.prose);
     // Another script: nothing carries over. One laid out to more or fewer pages: at once.
     if (this.session.doc !== this.docSeen) { this.endStep(); this.closeEditor(); this.pinned = null; this.travel = this.bandK = null; }
     const redraw = force || this.drawn !== this.scale || this.session.doc !== this.docSeen || pages.length !== this.drawnPages;
@@ -810,7 +827,7 @@ export class Timeline {
     this.inner.style.width = w + 'px';
     const again = this.zoomRaf && this.tl && this.docSeen === this.session.doc; // mid-zoom: the same marks, drawn at the new scale
     const anchors = again ? this.anchorsDrawn : (this.anchorsDrawn = this.anchors());
-    if (!again) this.time = timeScale(anchors);
+    if (!again) this.time = this.scaleNow(anchors);
     const colors = this.ed.noteColors();
     let tl = again ? this.tl : (this.tl = onSeconds(timelineOf(this.ed.blocks, this.view.pages, colors), this.time, len)); // each on its second, never between two
     if (!again && this.view.noteFilter) tl = this.tl = { ...tl, notes: tl.notes.filter((n) => this.view.noteShown(n.id)) }; // (the notes panel's colour filter)
@@ -937,6 +954,7 @@ export class Timeline {
   /** A right-click: while stepping, pins a timecode at the second stepped to; on a timecode, edits
    *  it; on a scene, gives it its own timecode; elsewhere, offers to add one there. */
   menu(e) {
+    if (this.prose) return; // (reading time: nothing to pin)
     if (mod(e) && !this.stepping) this.startStep(e.clientX); // Ctrl held without moving yet
     if (this.stepping) return this.pinStep();
     if (this.covered(e.clientX)) return;
@@ -1006,6 +1024,7 @@ export class Timeline {
    *  Offers t0, or the whole second there now; shows `err` at once. Opens under the bar, or under
    *  `under` (a box: the scene list's row) with the same logic. */
   editTimecode(x, existing = null, t0 = null, err = '', under = null) {
+    if (this.prose) return;
     this.closeEditor();
     this.endStep();
     const at = this.lineAt(x, existing);
@@ -1108,14 +1127,14 @@ export class Timeline {
   editScene(b, box) { const blk = this.ed.blocks[b]; if (blk) this.editTimecode(null, { id: blk.id, line: 0 }, null, '', box); }
 
   /** The time at position x of the script, by the timecodes (a minute a page until there are some). */
-  timeAt(x) { return (this.visible && this.time ? this.time : timeScale(this.anchors())).at(x); }
+  timeAt(x) { return (this.visible && this.time ? this.time : this.scaleNow()).at(x); }
 
   /** The script's whole length in seconds, by the timecodes. */
   runtime() { return this.timeAt(this.length); }
 
   /** The time each scene starts at, and whether it is pinned: (b) => { t, pinned }. */
   sceneTimes() {
-    const scale = this.visible && this.time ? this.time : timeScale(this.anchors());
+    const scale = this.visible && this.time ? this.time : this.scaleNow();
     const pinned = new Set(this.tcs().map((tc) => tc.id + ':' + tc.line));
     return (b) => ({ t: Math.round(scale.at(scriptPos(this.view.pages, b))), pinned: pinned.has(this.ed.blocks[b]?.id + ':0') });
   }

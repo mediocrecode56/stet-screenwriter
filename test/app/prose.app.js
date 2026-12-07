@@ -191,3 +191,37 @@ test('the preview shows prose pages; the book exports print-ready with Times emb
   assert.ok(r2.ok, r2.error);
   assert.match((await fs.readFile(prose)).toString('latin1'), /\/MediaBox \[0 0 396 612\]/);
 });
+
+test('reading time: a slim timeline with nothing to pin, each chapter its reading time, the speed changed from the panel or Tools', async () => {
+  const words = (n) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ') + '.';
+  await app.load([['scene', 'One'], ['prose', words(476)], ['scene', 'Two'], ['prose', words(238)]], NOVEL);
+  if (!(await app.eval('__stet.timeline.visible'))) await app.eval('__stet.timeline.show(true)');
+  await app.until(`document.getElementById('timeline').classList.contains('prose')`, { what: 'the prose timeline' });
+  assert.equal(await app.eval(`document.getElementById('timeline').offsetHeight`), 36, 'slimmer than the screenplay’s 48');
+  assert.equal(await app.eval('Math.round(__stet.timeline.runtime())'), Math.round((476 + 238 + 2) * 60 / 238), 'every word at 238 a minute');
+  // No timecodes: a right-click on the bar offers nothing; the script shows none beside its chapters.
+  const r = await app.rect('#timeline .tl-inner');
+  await app.click(r.x, r.y, { button: 'right' });
+  assert.equal(await app.eval(`!!document.querySelector('.menu') || !!document.querySelector('.tc-pop')`), false);
+  // The chapters panel: each chapter's reading time; its WPM offers the speeds.
+  if (!(await app.eval(`document.getElementById('left').dataset.open === '1'`))) await app.eval('__stet.cmd.run("panel-scenes")');
+  await app.until(`document.querySelectorAll('#scenes .row').length === 2`, { what: 'the chapters' });
+  assert.deepEqual(await app.eval(`[...document.querySelectorAll('#scenes .row .n')].map((e) => e.textContent)`), ['2 min', '1 min']);
+  assert.equal(await app.eval(`document.getElementById('scene-wpm').textContent`), '238 WPM');
+  await app.until(`document.getElementById('scene-wpm').getBoundingClientRect().left >= 0 && !document.getElementById('left').getAnimations({ subtree: true }).length`, { what: 'the panel in place' });
+  await app.clickOn('#scene-wpm');
+  await app.until(`[...document.querySelectorAll('.menu .mi')].some((m) => /Skimming · 400 WPM/.test(m.textContent))`, { what: 'the speeds' });
+  await app.eval(`[...document.querySelectorAll('.menu .mi')].find((m) => /Skimming/.test(m.textContent)).dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`);
+  await app.until(`document.getElementById('scene-wpm').textContent === '400 WPM'`, { what: 'the new speed' });
+  assert.equal(await app.eval('Math.round(__stet.timeline.runtime())'), Math.round((476 + 238 + 2) * 60 / 400));
+  assert.equal((await app.eval('__stet.settings()')).readingWpm, 400, 'kept with the settings');
+  // Tools > Reading Speed…: any speed.
+  assert.ok(await app.eval(`__stet.cmd.get('reading-speed').enabled()`));
+  void app.eval('__stet.cmd.run("reading-speed")');
+  await app.dialogMatching(/READING SPEED/);
+  await app.eval(`(() => { const f = document.querySelector('#overlay input[type=number]'); f.value = '250'; })()`);
+  await app.press('OK');
+  await app.noDialog();
+  await app.until(`document.getElementById('scene-wpm').textContent === '250 WPM'`);
+  await app.eval('__stet.cmd.run("panel-scenes")');
+});

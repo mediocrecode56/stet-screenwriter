@@ -9,7 +9,7 @@ import { lineIndexOf } from '../../core/nav.js';
 import { pos } from '../../core/editor.js';
 import { esc, h as el } from './dialog.js';
 import { keyText, popup } from './commands.js';
-import { rulerLabel, formatTime } from '../../core/timeline.js';
+import { rulerLabel, formatTime, readingLabel } from '../../core/timeline.js';
 import { dialogueWords, wordsPerMinute } from '../../core/text.js';
 import { HIGHLIGHT_COLORS } from '../../core/model.js';
 
@@ -26,7 +26,10 @@ function idle(fn) {
 }
 
 export class ScenePanel {
-  constructor(host, list, count, { editor, view, jump, times, runtime, editTime, focusEditor }) {
+  constructor(host, list, count, { editor, view, jump, times, runtime, editTime, focusEditor, prose = () => false, wpm = () => 0, chooseWpm = () => {} }) {
+    // Prose: each chapter's reading time, and the reading speed in the head (a click changes it).
+    this.prose = prose; this.wpm = wpm;
+    host.querySelector('#scene-wpm').addEventListener('mousedown', (e) => { if (e.button === 0 && this.prose()) { e.preventDefault(); e.stopPropagation(); chooseWpm(e.currentTarget); } });
     this.host = host; this.list = list; this.count = count;
     this.ed = editor; this.view = view; this.jump = jump; this.focusEditor = focusEditor;
     this.times = times; // each scene's time on the timeline: () => (b) => { t, pinned }
@@ -52,7 +55,7 @@ export class ScenePanel {
       const r = e.target.closest('.row');
       if (!r) return;
       e.preventDefault();
-      this.editTime(+r.dataset.b, r.getBoundingClientRect());
+      if (!this.prose()) this.editTime(+r.dataset.b, r.getBoundingClientRect()); // (prose: reading time, nothing to pin)
     });
   }
 
@@ -116,16 +119,19 @@ export class ScenePanel {
     const cur = this.ed.caret.b;
     let curIdx = -1;
     for (let i = 0; i < scenes.length; i++) if (scenes[i].b <= cur) curIdx = i;
-    const at = this.times(), tms = scenes.map((s) => at(s.b));
-    this.renderFoot();
-    const key = scenes.map((s, i) => s.b + s.text + '@' + tms[i].t + (tms[i].pinned ? '*' : '')).join('|') + '#' + curIdx + '#' + pages.length;
+    const at = this.times(), tms = scenes.map((s) => at(s.b)), prose = this.prose();
+    const total = this.renderFoot(prose);
+    // (prose: a chapter's own reading time, to the next one or the end)
+    const lens = prose ? tms.map((tm, i) => (i + 1 < tms.length ? tms[i + 1].t : total) - tm.t) : null;
+    const key = scenes.map((s, i) => s.b + s.text + '@' + tms[i].t + (tms[i].pinned ? '*' : '')).join('|') + '#' + curIdx + '#' + pages.length + (prose ? '#p' + total : '');
     if (key === this.lastKey) return;
     this.lastKey = key;
     this.count.textContent = scenes.length ? `· ${scenes.length}` : '';
-    if (!scenes.length) { this.list.innerHTML = `<div class="empty">No scene headings yet. ${keyText('type-scene') || 'Scene Heading in the Element menu'} starts one.</div>`; return; }
+    if (!scenes.length) { this.list.innerHTML = prose ? `<div class="empty">No chapters yet. ${keyText('type-scene') || 'Chapter in the Element menu'} starts one.</div>` : `<div class="empty">No scene headings yet. ${keyText('type-scene') || 'Scene Heading in the Element menu'} starts one.</div>`; return; }
     let h = '';
     scenes.forEach((s, i) => {
       const pg = pageOf(pages, s.b, 0) + 1, tm = tms[i];
+      if (prose) { h += `<div class="row${i === curIdx ? ' cur' : ''}" data-b="${s.b}" title="Chapter ${i + 1}: ${readingLabel(lens[i])} to read (double-click to rename)"><span class="n rd">${readingLabel(lens[i])}</span><span class="t">${esc(s.text || '—')}</span><span class="p">${pg}</span></div>`; return; }
       h += `<div class="row${i === curIdx ? ' cur' : ''}" data-b="${s.b}" title="Scene ${i + 1}${tm.pinned ? ' · timecode pinned' : ''} (double-click to rename, right-click for its timecode)"><span class="n${tm.pinned ? ' pin' : ''}">${rulerLabel(tm.t)}</span><span class="t">${esc(s.text || '—')}</span><span class="p">${pg}</span></div>`;
     });
     this.list.innerHTML = h;
@@ -133,13 +139,26 @@ export class ScenePanel {
     if (c) reveal(this.list, c);
   }
 
-  /** The foot: the runtime by the timecodes, and the dialogue's words a minute over it. */
-  renderFoot() {
-    const sec = Math.round(this.runtime()), words = dialogueWords(this.ed.blocks), wpm = wordsPerMinute(words, sec);
+  /** The foot: the runtime by the timecodes, and the dialogue's words a minute over it (prose: the
+   *  reading time, and the reading speed, which a click changes). Returns the length in seconds. */
+  renderFoot(prose = this.prose()) {
+    const sec = Math.round(this.runtime());
+    this.wpmEl.classList.toggle('rs', prose);
+    if (prose) {
+      const run = readingLabel(sec), w = `${this.wpm()} WPM`;
+      if (this.runEl.textContent !== run) this.runEl.textContent = run;
+      if (this.wpmEl.textContent !== w) this.wpmEl.textContent = w;
+      this.runEl.title = `Reading time, at ${this.wpm()} words a minute`;
+      this.wpmEl.title = `Reading speed: ${this.wpm()} words a minute. Click to change it`;
+      return sec;
+    }
+    this.runEl.title = 'Runtime, by the timecodes (a minute a page until there are some)';
+    const words = dialogueWords(this.ed.blocks), wpm = wordsPerMinute(words, sec);
     const run = formatTime(sec), w = wpm == null ? '' : `${wpm} WPM`;
     if (this.runEl.textContent !== run) this.runEl.textContent = run;
     if (this.wpmEl.textContent !== w) this.wpmEl.textContent = w;
     this.wpmEl.title = `Dialogue words a minute: ${words.toLocaleString()} words of dialogue over ${run}`;
+    return sec;
   }
 }
 

@@ -27,6 +27,12 @@ Cloud project, with one OAuth client each.
 - **Where things are.** File > Open Google Drive Folder opens the folder in the browser; File > Open
   from Google Drive… lists it and downloads a screenplay into the screenplays folder (one already on this
   computer is simply opened). Open Recent and the title show filled clouds for synced screenplays and outlines otherwise. Click the title cloud to connect when signed out.
+- **Project Manager.** File > Project Manager… lists every project here and in Drive with its sync state;
+  its cloud button turns syncing on or off for one (written into its file), and SYNC ALL sends every one
+  not in Drive yet, the left-out ones included. Its folders are mirrored as subfolders of `STET`: a new
+  upload goes into its folder, filing a synced project moves its copy (one PATCH with
+  `addParents`/`removeParents`), and renaming a folder renames it in Drive. The Drive ids of the folders
+  are kept in the Drive store (`dirs`); a folder deleted in Drive is made again on the next upload.
 
 ## Privacy and permissions
 
@@ -68,6 +74,8 @@ For a development run: set `STET_DRIVE_CLIENT` and `STET_DRIVE_SECRET` in the en
 - `src/main/drive.js`: sign-in (loopback redirect with PKCE), the upload queue, checks, conflicts, the
   folder, listing and downloading. `src/main/main.js` wires it to saving, renaming, Recent, the window's
   focus and quitting.
+- `src/main/projects.js` (with `src/core/projects.js`, the pure folder state): the Project Manager's
+  list, file operations and folders; it calls `drive.place`, `drive.renameDir` and `drive.syncOf`.
 - `src/renderer/drive.js`: the File menu's section, the title cloud, the offer, Open from Google
   Drive.
 - `test/unit/drive.test.js` runs the module against `test/helpers/fake-drive.js`, a stand-in for

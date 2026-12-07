@@ -1138,3 +1138,83 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 #focus-rail .fr-exit { margin-bottom: 4px; padding-bottom: 7px; border-bottom: 1px solid var(--rule); }
 /* A panel's head and foot keep their height in a short window (only the list between them gives way), so their text is never cut off. */
 .rv-head, .panel-foot, .panel-head { flex-shrink: 0; }
+
+/* File > Project Manager: a fixed-size window. A bar (find, which projects, sort, SYNC ALL) over two
+   boxes that scroll on their own: STET's folders on the left, the projects on the right; the chosen
+   project's place on the disk under them. Rows are plain: the cloud (filled: in Google Drive), the name,
+   its kind, where it is, when it changed, and its buttons on the row pointed at or chosen. */
+.pm-dlg { width: min(1040px, 94vw); max-width: min(1040px, 94vw); height: min(640px, 82vh); }
+.dlg .body.pm { padding: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.pm-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--rule); }
+.pm-bar .grow { flex: 1; }
+.pm-search { width: 220px; border: 1px solid var(--rule); background: var(--page); padding: 3px 6px; }
+.pm-search:focus { border-color: var(--rule-strong); outline: 0; }
+.pm-seg { display: flex; border: 1px solid var(--rule); }
+.pm-seg .tb { padding: 2px 8px; font-size: 9px; letter-spacing: .12em; border: 0; }
+.pm-seg .tb + .tb { border-left: 1px solid var(--rule); }
+.pm-seg .tb.cur { background: var(--inv-bg); color: var(--inv-fg); }
+.pm-account { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.pm-syncall { padding: 3px 10px; }
+.pm-main { flex: 1; display: flex; min-height: 0; }
+.pm-sidewrap { flex: 0 0 210px; display: flex; flex-direction: column; border-right: 1px solid var(--rule); min-height: 0; }
+.pm-side { flex: 1; overflow-y: auto; padding: 6px 0; }
+.pm-f { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px calc(10px + var(--depth, 0) * 14px); cursor: default; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out); }
+.pm-f:hover { background: var(--hover); transition: none; }
+.pm-f.cur { background: var(--hover-on); box-shadow: inset 2px 0 0 var(--ink); }
+.pm-f.drop { background: var(--inv-bg); color: var(--inv-fg); transition: none; }
+.pm-f.drop .pm-fc { color: inherit; }
+.pm-f.dragging, .pm-row.dragging { opacity: .45; }
+.pm-fi { flex: 0 0 12px; display: inline-grid; place-items: center; color: var(--ink-3); }
+.pm-fn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pm-fn.editing, .pm-label.editing { outline: 1px solid var(--rule-strong); background: var(--page); text-overflow: clip; cursor: text; user-select: text; }
+.pm-fc { color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 10px; }
+.pm-f .pm-fdel { opacity: 0; width: 18px; height: 18px; margin: 0; }
+.pm-f:hover .pm-fdel, .pm-f.cur .pm-fdel, .pm-fdel.armed, .pm-fdel:focus-visible { opacity: 1; }
+.pm-sep { padding: 10px 10px 4px; font-size: 9px; letter-spacing: .16em; color: var(--ink-3); }
+.pm-tip { padding: 10px 12px; white-space: normal; line-height: 1.5; }
+.pm-newf { display: flex; align-items: center; gap: 6px; border: 0; border-top: 1px solid var(--rule); background: none; padding: 7px 10px; font-size: 9px; letter-spacing: .14em; color: var(--ink-2); cursor: default; text-align: left; transition: background-color var(--dur-fast) var(--ease-out); }
+.pm-newf:hover { background: var(--hover-on); color: var(--ink); transition: none; }
+.pm-newf span { display: inline-grid; place-items: center; }
+.pm-listwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pm-list { flex: 1; overflow-y: auto; outline: 0; }
+.pm-list .empty { padding: 24px 16px; color: var(--ink-3); }
+.pm-row { display: grid; grid-template-columns: 22px minmax(120px, 1.2fr) 58px minmax(80px, 1.4fr) 92px 140px; align-items: center; gap: 8px; padding: 4px 12px 4px 8px; border-bottom: 1px solid var(--rule); cursor: default; transition: background-color var(--dur-fast) var(--ease-out); }
+.pm-row:hover { background: var(--hover); transition: none; }
+.pm-row.on { background: var(--hover-on); box-shadow: inset 2px 0 0 var(--ink); }
+.pm-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pm-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.pm-tag { flex: none; font-size: 8px; letter-spacing: .14em; padding: 1px 4px; border: 1px solid var(--rule-strong); }
+.pm-kind { font-size: 9px; letter-spacing: .12em; color: var(--ink-3); }
+.pm-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; }
+.pm-in { color: var(--ink-2); margin-right: 6px; padding-right: 6px; border-right: 1px solid var(--rule); }
+.pm-when { color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.pm-acts { display: flex; justify-content: flex-end; gap: 2px; }
+.pm-acts .ra + .ra { margin-left: 0; }
+.pm-row:hover .ra, .pm-row.on .ra, .pm-row:focus-within .ra { opacity: 1; }
+.pm-row.missing .pm-label { text-decoration: line-through; color: var(--ink-3); }
+.pm-row.missing .ra { opacity: 1; }
+.pm-cloud { border: 0; padding: 0; background: none; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
+.pm-cloud:hover:not(:disabled) { background: var(--hover-on); color: var(--ink); }
+.pm-cloud:disabled { cursor: default; opacity: .45; }
+.pm-cloud.out { opacity: .45; }
+.pm-cloud.out .cloud path { stroke-dasharray: 2 1; }
+.pm-status { flex: none; max-height: 0; overflow: hidden; padding: 0 14px; color: var(--ink-2); border-top: 0 solid var(--rule); transition: max-height var(--dur-panel) var(--ease-out), padding var(--dur-panel) var(--ease-out); }
+.pm-status.on { max-height: 3em; padding: 6px 14px; border-top-width: 1px; }
+.pm-detail { flex: none; display: flex; align-items: center; gap: 14px; padding: 6px 14px; border-top: 1px solid var(--rule); min-height: 30px; white-space: nowrap; }
+.pm-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+.pm-detail .klink { margin-left: 0; }
+
+/* Prose: the timeline is reading time, with nothing to pin: a slimmer bar, its marks drawn closer. */
+#timeline.prose { height: 36px; }
+#timeline.prose .tl-line { top: 9px; }
+#timeline.prose .tl-cur { top: 8px; }
+#timeline.prose .tl-hl { top: 7px; }
+#timeline.prose .tl-scene { top: 3px; height: 14px; }
+#timeline.prose .tl-note { top: 11px; height: 9px; }
+#timeline.prose .tl-note::after { width: 5px; height: 5px; left: 1px; }
+#timeline.prose .tl-grid i { top: 4px; }
+#timeline.prose .tl-reset { top: 7px; width: 20px; height: 20px; }
+/* The chapters panel's reading speed: a click offers the speeds (ui/panels.js). */
+#scene-wpm.rs { cursor: pointer; padding: 0 4px; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+#scene-wpm.rs:hover, #scene-wpm.rs.open { background: var(--hover-on); color: var(--ink); transition: none; }
+.row .n.rd { min-width: 6.5ch; } /* prose: a chapter's reading time */

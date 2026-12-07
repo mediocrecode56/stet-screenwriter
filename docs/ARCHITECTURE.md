@@ -27,9 +27,13 @@ src/
     chart.js       the weekly chart's adaptive scale and number formatting
     spell.js       spelling with Hunspell dictionaries: affix rules, obvious slips, the words worth checking
     perfscore.js   the performance probe's rules: keeping to time, the score, how far to trust it
+    projects.js    the Project Manager's folders and list (pure): filing, nesting, views, counts
+    timeline.js    time on the page: timecodes, the time scale, prose reading time
   main/        Electron main process: all disk I/O
     main.js        window, stet:// protocol, IPC handlers, print, close flow
     drive.js       Google Drive sync: sign-in, uploads after saves, changes made elsewhere (docs/DRIVE.md)
+    projects.js    the Project Manager: every project found (Recent, the screenplays folder, Drive), renames,
+                   moves, copies, the bin, sync choices and folders, every reference kept in step
     container.js   binary container (header, CRC-32, gzip)
     files.js       atomic writes, save queue, backups, retention, recovery
     store.js       settings JSON store;  statsstore.js  the saved statistics (backups, upgrades, reset)
@@ -47,6 +51,7 @@ src/
     spelling.js    spelling: underlines, the right-click fixes, Auto, the toolbar menu
     ui/resize.js   side panels widened by dragging their inner edge (the lock beside REVISE)
     dino.js        the writing companion: behaviour engine and canvas;  dino-acts.js  its repertoire;  dino-art.js  its pixel art
+    ui/projects.js the Project Manager window (File > Project Manager…)
     ui/guidelines.js the Revise guidelines window: the direction, the tabs, the kinds, the list
     ui/icons.js    every toolbar and menu icon, shared so a menu shows the toolbar's own
     ui/            menus + palette (one command registry), dialogs, panels, find bar
@@ -69,6 +74,11 @@ timecodes and Revise treat chapters as they treat scenes. The PDF embeds the com
 when its licence allows (main/fonts.js), else names Times. Book export (core/book.js) lays the text out
 again at the trim, mirrors the margins, grows the gutter with the page count until it settles, adds front
 matter, opens chapters on right-hand pages and sets a TrimBox.
+
+Prose is timed by reading, not by timecodes: `readingTimes` (core/timeline.js) gives a time point at the
+end of each page and at each chapter's start (its words so far at the reader's speed, `settings.readingWpm`,
+238 by default), and `timeScale` runs through them as it does through timecodes. The timeline caches that
+scale per edit, speed and pagination; pinning and editing timecodes are off in prose.
 
 ## Why these choices
 

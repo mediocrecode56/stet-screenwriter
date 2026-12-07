@@ -8,8 +8,51 @@
 import { PAGE } from './format.js';
 import { linesOf, pageOf, KEY_AT } from './layout.js';
 import { HIGHLIGHT_COLORS } from './model.js';
+import { blockWords } from './text.js';
 
 export const SEC_PER_PAGE = 60;
+
+// Prose is timed as it is read, not performed: its words at the reader's speed. The default is the
+// average adult's silent reading of non-fiction in Brysbaert's review of 190 studies (2019): 238 words a
+// minute (260 for fiction). Tools > Reading Speed and the chapters panel change it.
+export const READING_WPM = 238;
+export const WPM_MIN = 80, WPM_MAX = 1000;
+export const READING_SPEEDS = [[180, 'Careful'], [READING_WPM, 'Average'], [260, 'Fiction'], [300, 'Quick'], [400, 'Skimming']];
+
+/** A reading speed as kept: a whole number of words a minute within WPM_MIN..WPM_MAX (the default otherwise). */
+export function cleanWpm(v) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= WPM_MIN && n <= WPM_MAX ? n : READING_WPM;
+}
+
+/** Reading time as the timeline's time points: at the end of each page, the seconds it takes to read
+ *  everything up to there at `wpm` ([{ x, t }], for timeScale: x rises, t never falls).
+ *  A block split across pages gives each page its share of its words, line by line. */
+export function readingTimes(blocks, pages, wpm = READING_WPM, words = blockWords) {
+  const out = [], perSec = cleanWpm(wpm) / 60;
+  let w = 0, lastT = 0, lastX = 0;
+  // (each further on in the book, never earlier in time: a chapter dropped down a fresh page starts when
+  // the page before it ends, so the stretch above it takes no time)
+  const point = (x, t) => { if (x > lastX + 1e-9 && t >= lastT - 1e-9) { out.push({ x, t: Math.max(t, lastT) }); lastT = Math.max(t, lastT); lastX = x; } };
+  for (let pi = 0; pi < pages.length; pi++) {
+    for (const it of pages[pi].items) {
+      const b = blocks[it.bi];
+      if (!b) continue;
+      if (b.type === 'scene' && it.l0 === 0) point(scriptPos(pages, it.bi), w / perSec); // (a chapter starts exactly at the words before it)
+      const n = words(b);
+      if (n) w += n * (it.l1 - it.l0) / Math.max(1, linesOf(b).length);
+    }
+    point(pi + 1, w / perSec);
+  }
+  return out;
+}
+
+/** A reading time, said briefly: "under a minute", "12 min", "1 h 5 min". */
+export function readingLabel(sec) {
+  const m = Math.round(Math.max(0, sec) / 60);
+  if (m < 1) return sec > 0 ? '< 1 min' : '0 min';
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
 
 /** The band [x0, x1] for a window reading from a to b, once a key point chosen on the timeline (drawn at
  *  `mark`) is where it went: as wide as the window, with the mark as far along it (`at`, 0 to 1) as its
@@ -237,10 +280,10 @@ export function timeScale(anchors) {
   const pts = [{ x: 0, t: 0 }, ...anchors.filter((a) => a.x > 0)]; // (one pinned at the start is the start itself)
   const last = pts[pts.length - 1];
   const pace = last.x > 0 ? last.t / last.x : SEC_PER_PAGE; // seconds a page after the last timecode
-  const seg = (v, k) => { // the segment a value of key k falls in
-    let i = 0;
-    while (i + 1 < pts.length && pts[i + 1][k] <= v) i++;
-    return i;
+  const seg = (v, k) => { // the segment a value of key k falls in: the last point at or before v (both keys rise)
+    let lo = 0, hi = pts.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (pts[mid][k] <= v) lo = mid; else hi = mid - 1; }
+    return lo;
   };
   return {
     pace,
