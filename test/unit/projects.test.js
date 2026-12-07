@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import * as P from '../../src/core/projects.js';
-import { Projects, moveItem } from '../../src/main/projects.js';
+import { Projects, moveItem, carryBackups } from '../../src/main/projects.js';
 import { Drive, fileKey } from '../../src/main/drive.js';
 import { atomicWrite, SaveQueue, createBackup, listBackups, backupDirFor } from '../../src/main/files.js';
 import { encode, decode, check } from '../../src/main/container.js';
@@ -182,6 +182,33 @@ test('move: to another folder on the disk with its backups; duplicate is a proje
   assert.equal(b.blocks[0].x, 'story');
   assert.equal(s.state.place[fileKey(d.path)], 'shelf');
   assert.equal(path.basename((await s.duplicate(r.path)).path), 'Story copy 2.stet');
+});
+
+test('move: into a folder that already has a backups folder by its name, the backups join it', async () => {
+  const root = path.join(dir, 'mv2');
+  const f = await project('mv2/Play.stet', 'play');
+  const t0 = new Date(2026, 0, 1, 10, 0, 0), t1 = new Date(2026, 0, 2, 10, 0, 0);
+  await createBackup(backupDirFor(f), 'Play', docJson('old'), t0);
+  await createBackup(backupDirFor(f), 'Play', docJson('newer'), t1);
+  const dest = path.join(dir, 'mv2-dest');
+  await createBackup(backupDirFor(path.join(dest, 'Play.stet')), 'Play', docJson('there'), t0); // (same name: kept, ours left)
+  const s = service(root);
+  await s.list();
+  const r = await s.move(f, dest);
+  assert.equal(r.ok, true);
+  const there = await listBackups(backupDirFor(r.path));
+  assert.equal(there.length, 2, 'the one already there, and ours beside it');
+  assert.equal(JSON.parse(await decode(await fs.readFile(there.find((b) => b.time === t0.getTime()).file))).blocks[0].x, 'there', 'never overwritten');
+  assert.match(r.warning, /1 backup could not be moved/);
+  assert.equal((await listBackups(backupDirFor(f))).length, 1, 'the one left behind is where it was');
+  // Nothing in the way: the whole folder goes, and nothing is left behind.
+  const a = path.join(dir, 'cb', 'A Backups'), b = path.join(dir, 'cb-to', 'A Backups');
+  await createBackup(a, 'A', docJson('a'), t0);
+  await fs.mkdir(path.dirname(b), { recursive: true });
+  assert.equal(await carryBackups(a, b), 0);
+  assert.equal((await listBackups(b)).length, 1);
+  await assert.rejects(fs.access(a));
+  assert.equal(await carryBackups(path.join(dir, 'none Backups'), b), 0, 'no backups: nothing to do');
 });
 
 test('moveItem: across drives (EXDEV) a checked copy, then the original removed', async () => {

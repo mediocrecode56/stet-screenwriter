@@ -87,7 +87,8 @@ export function buildMenubar(host, menus) {
     host.appendChild(b);
   }
   window.addEventListener('mousedown', (e) => { if (openMenu && !openMenu.el.contains(e.target) && !e.target.closest('.mb, .mbtn')) closeMenu(); });
-  window.addEventListener('keydown', (e) => { if (openMenu && e.key === 'Escape') closeMenu(); }, true);
+  // Escape closes the menu only: a window it was opened from stays open.
+  window.addEventListener('keydown', (e) => { if (openMenu && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } }, true);
   window.addEventListener('blur', closeMenu);
 }
 
@@ -99,7 +100,7 @@ export function popup(btn, items) {
 
 /** A context menu at a point in the window. */
 export function menuAt(x, y, items) {
-  const at = { getBoundingClientRect: () => ({ left: x, bottom: y }), classList: { add() {}, remove() {} } };
+  const at = { getBoundingClientRect: () => ({ left: x, top: y, bottom: y }), classList: { add() {}, remove() {} } };
   showMenu(at, items);
   // Kept inside the window.
   const el = openMenu.el;
@@ -126,7 +127,9 @@ function showMenu(btn, items) {
   document.body.appendChild(el);
   const r = btn.getBoundingClientRect();
   el.style.left = Math.max(0, Math.min(r.left, window.innerWidth - el.offsetWidth)) + 'px'; // (a button at the right edge: the menu stays in the window)
-  el.style.top = r.bottom + 'px';
+  // Under the button; above it when there is no room below (a button low in a window), never off the screen.
+  const hgt = el.offsetHeight, below = r.bottom + hgt <= window.innerHeight;
+  el.style.top = Math.max(0, below || r.top - hgt < 0 ? Math.min(r.bottom, window.innerHeight - hgt) : r.top - hgt) + 'px';
   btn.classList.add('open');
   openMenu = { btn, el };
   if (!switching) arrive(el, { dist: 2, dur: DUR_FAST, scale: 0.98 });
@@ -152,9 +155,10 @@ function showSub(menu, row, items) {
   sub.addEventListener('mouseenter', () => clearTimeout(menu._hide));
   row.classList.add('sub-open');
   for (const it of items) {
+    if (it === '-') { sub.appendChild(h('div', { class: 'msep' })); continue; }
     const r = h('div', { class: 'mi' + (it.disabled ? ' disabled' : '') + (it.current ? ' cur' : ''), title: it.title || '' }, h('span', { class: 'mi-t' }, it.label), ...(it.keys ? [h('span', { class: 'k' }, it.keys)] : []));
     if (it.driveState) r.prepend(recentCloud(it.driveState));
-    r.addEventListener('mouseup', (e) => { e.stopPropagation(); closeMenu(); setTimeout(it.run, 0); });
+    r.addEventListener('mouseup', (e) => { e.stopPropagation(); if (it.disabled) return; closeMenu(); setTimeout(it.run, 0); });
     sub.appendChild(r);
   }
   menu.appendChild(sub);

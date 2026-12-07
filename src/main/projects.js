@@ -187,12 +187,10 @@ export class Projects {
     const { backupDir } = await this.info(file, await fs.stat(file)).catch(() => ({}));
     try {
       await moveItem(file, target, { verify: check });
-      if (!backupDir) { // (backups in a folder of the writer's choosing stay where they are)
-        const oldB = backupDirFor(file), newB = backupDirFor(target);
-        if (await exists(oldB) && !(await exists(newB))) await moveItem(oldB, newB).catch(() => {});
-      }
+      // Backups in the default place (beside it) go with it; in a folder of the writer's choosing they stay.
+      const left = backupDir ? 0 : await carryBackups(backupDirFor(file), backupDirFor(target));
       await this.moved(file, target);
-      return { ok: true, path: target };
+      return { ok: true, path: target, ...(left ? { warning: `Moved. ${left} backup${left === 1 ? '' : 's'} could not be moved and ${left === 1 ? 'is' : 'are'} still in ${backupDirFor(file)}.` } : {}) };
     } catch (e) {
       return { ok: false, error: e.code === 'EACCES' || e.code === 'EPERM' ? 'STET may not write in that folder.' : e.message };
     }
@@ -342,6 +340,23 @@ export class Projects {
 }
 
 async function exists(p) { try { await fs.access(p); return true; } catch { return false; } }
+
+/** A project's backups folder `from` moved to `to`: the whole folder when `to` isn't there yet, otherwise
+ *  each backup into it (one already there by that name is kept, the moved one beside it skipped) and the
+ *  old folder removed once empty. Resolves with how many backups were left behind. */
+export async function carryBackups(from, to) {
+  if (!(await exists(from))) return 0;
+  if (!(await exists(to))) { try { await moveItem(from, to); return 0; } catch { /* each file instead */ } }
+  await fs.mkdir(to, { recursive: true }).catch(() => {});
+  let left = 0;
+  for (const bk of await listBackups(from)) {
+    const dest = path.join(to, bk.name);
+    if (await exists(dest)) { left++; continue; }
+    await moveItem(bk.file, dest).catch(() => { left++; });
+  }
+  await fs.rmdir(from).catch(() => {}); // (only when nothing is left in it)
+  return left;
+}
 
 /** Rename `from` to `to`; across drives (EXDEV), a copy (checked, for a file) and then the original removed. */
 export async function moveItem(from, to, { verify = null } = {}) {

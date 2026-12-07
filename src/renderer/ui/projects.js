@@ -8,7 +8,7 @@
 
 import { h, open } from './dialog.js';
 import { arm } from './arm.js';
-import { menuAt } from './commands.js';
+import { menuAt, popup } from './commands.js';
 import { STATE_TEXT, cloudMarkup } from './cloud.js';
 import { ago } from '../../core/when.js';
 import { MAC } from '../../core/keys.js';
@@ -76,12 +76,13 @@ export async function projectManager(app) {
   search.setAttribute('data-own-enter', ''); // (Enter in the search opens the project chosen: handled below)
   search.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); }
-    else if (e.key === 'Enter') { e.preventDefault(); const p = shown()[0]; if (p && !chosen) chosen = p.key; openChosen(); }
+    else if (e.key === 'Enter') { e.preventDefault(); const ps = shown(); if (!ps.some((p) => p.key === chosen)) chosen = ps[0]?.key || null; openChosen(); }
   });
   list.addEventListener('keydown', (e) => {
     if (e.target.isContentEditable) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); }
     else if (e.key === 'F2') { e.preventDefault(); const p = sel(); if (p && p.exists) renameRow(p); }
+    else if (e.key === 'Delete') { e.preventDefault(); const p = sel(); if (p && p.exists) binKey(p); }
   });
 
   // ---- loading --------------------------------------------------------------------------------
@@ -116,6 +117,7 @@ export async function projectManager(app) {
   // ---- painting -------------------------------------------------------------------------------
   function render() {
     if (!data) return;
+    if (chosen && !shown().some((p) => p.key === chosen)) chosen = null; // (one hidden by the folder or the search is not the one Open opens)
     const synced = data.projects.filter((p) => p.sync === 'synced').length, here = data.projects.filter((p) => p.where === 'here').length;
     titleSub.textContent = `${here} on this computer${data.drive.signedIn ? ` · ${synced} synced` : ''}`;
     account.textContent = data.drive.signedIn ? data.drive.email : data.drive.configured ? 'Google Drive not connected' : '';
@@ -146,12 +148,11 @@ export async function projectManager(app) {
         r.addEventListener('contextmenu', (e) => { e.preventDefault(); folderMenu(e, id); });
       }
       r.addEventListener('click', () => { folder = id; render(); });
-      // A drop target: projects filed here, a folder moved inside (All Projects: back to the top).
-      if (id !== 'none') {
-        r.addEventListener('dragover', (e) => { if (canDrop(id)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; clearDrop(); r.classList.add('drop'); } });
-        r.addEventListener('dragleave', () => r.classList.remove('drop'));
-        r.addEventListener('drop', (e) => { e.preventDefault(); clearDrop(); dropOn(id === 'all' ? null : id); });
-      }
+      // A drop target: projects filed here, a folder moved inside (All Projects: back to the top; Not in
+      // a Folder: projects out of their folder).
+      r.addEventListener('dragover', (e) => { if (canDrop(id)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; clearDrop(); r.classList.add('drop'); } });
+      r.addEventListener('dragleave', (e) => { if (!r.contains(e.relatedTarget)) r.classList.remove('drop'); });
+      r.addEventListener('drop', (e) => { if (!canDrop(id)) return; e.preventDefault(); clearDrop(); dropOn(id === 'all' || id === 'none' ? null : id); });
       return r;
     };
     side.replaceChildren(
@@ -164,7 +165,7 @@ export async function projectManager(app) {
   const clearDrop = () => { for (const el of side.querySelectorAll('.drop')) el.classList.remove('drop'); };
   const canDrop = (id) => {
     if (!dragging) return false;
-    if (dragging.folder) return id !== dragging.folder && !(id !== 'all' && chainOf(state(), id).some((c) => c.id === dragging.folder));
+    if (dragging.folder) return id !== 'none' && id !== dragging.folder && !(id !== 'all' && chainOf(state(), id).some((c) => c.id === dragging.folder));
     return true;
   };
 
@@ -195,9 +196,9 @@ export async function projectManager(app) {
       } else {
         act('pm-reveal', SHOW, I.reveal, () => api.invoke('shell:reveal', p.path));
         act('pm-rename', 'Rename (F2)', I.rename, () => renameRow(p));
-        act('pm-move', 'Move to another folder on this computer…', I.move, () => move(p));
+        act('pm-move', 'Move to another location on this computer…', I.move, () => move(p));
         act('pm-dup', 'Duplicate', I.copy, () => duplicate(p));
-        act('pm-more', 'More', I.more, (b) => { const r = b.getBoundingClientRect(); rowMenu(r.left, r.bottom, p); });
+        act('pm-more mbtn', 'More', I.more, (b) => { chosen = p.key; markChosen(); popup(b, () => rowItems(p)); });
       }
       const where = p.where === 'drive' ? 'Google Drive only' : p.dir;
       const kind = p.where === 'drive' ? 'DRIVE' : p.damaged ? 'DAMAGED' : p.mode === 'prose' ? 'PROSE' : p.exists ? 'SCRIPT' : 'MISSING';
@@ -208,9 +209,9 @@ export async function projectManager(app) {
         h('span', { class: 'pm-where hint', title: p.path || '' }, p.folder && folder === 'all' ? h('span', { class: 'pm-in' }, names.get(p.folder)) : null, where),
         h('span', { class: 'pm-when', title: p.modified ? new Date(p.modified).toLocaleString() : '' }, p.exists || p.where === 'drive' ? (p.modified ? ago(p.modified) : '') : 'missing'),
         acts);
-      row.addEventListener('click', () => { chosen = p.key; render(); list.focus({ preventScroll: true }); });
+      row.addEventListener('click', (e) => { if (e.target.closest('[contenteditable="plaintext-only"]')) return; chosen = p.key; markChosen(); list.focus({ preventScroll: true }); });
       row.addEventListener('dblclick', (e) => { if (e.target.closest('.pm-acts, .pm-cloud, [contenteditable="plaintext-only"]')) return; chosen = p.key; openChosen(); });
-      row.addEventListener('contextmenu', (e) => { e.preventDefault(); chosen = p.key; render(); rowMenu(e.clientX, e.clientY, p); });
+      row.addEventListener('contextmenu', (e) => { e.preventDefault(); chosen = p.key; markChosen(); menuAt(e.clientX, e.clientY, rowItems(p)); });
       row.addEventListener('dragstart', (e) => { dragging = { files: [p.path] }; chosen = p.key; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.name); row.classList.add('dragging'); });
       row.addEventListener('dragend', () => { dragging = null; row.classList.remove('dragging'); clearDrop(); });
       return row;
@@ -233,30 +234,41 @@ export async function projectManager(app) {
     else {
       bits.push(h('span', { class: 'pm-path', title: p.path }, p.path));
       if (p.exists) {
-        const bk = h('button', { class: 'klink', onclick: () => api.invoke('projects:backups', p.path) }, p.backups ? `${p.backups} backup${p.backups === 1 ? '' : 's'}` : 'no backups yet');
-        bk.title = 'Show the backups folder';
-        bits.push(bk);
+        if (p.backups) {
+          const bk = h('button', { class: 'klink', onclick: () => api.invoke('projects:backups', p.path) }, `${p.backups} backup${p.backups === 1 ? '' : 's'}`);
+          bk.title = 'Show the backups folder';
+          bits.push(bk);
+        } else bits.push(h('span', { class: 'hint' }, 'no backups yet'));
       } else bits.push(h('span', {}, 'The file is not there any more.'));
     }
     detail.replaceChildren(...bits);
   }
 
+  // The row chosen, marked without painting the list again (a menu or a field on the row stays put).
+  function markChosen() {
+    for (const r of list.querySelectorAll('.pm-row')) { const on = r.dataset.key === chosen; r.classList.toggle('on', on); r.setAttribute('aria-selected', String(on)); }
+    renderDetail();
+    if (openBtn) { const p = sel(); openBtn.disabled = !p || (!p.exists && p.where !== 'drive'); openBtn.textContent = p && p.where === 'drive' ? 'Download' : 'Open'; }
+  }
+
   // ---- menus ------------------------------------------------------------------------------------
-  function rowMenu(x, y, p) {
-    if (p.where === 'drive') return menuAt(x, y, [{ label: 'Download to This Computer', run: () => download(p) }]);
-    if (!p.exists) return menuAt(x, y, [{ label: 'Find It…', run: () => locate(p) }, { label: 'Take Off the List', run: () => forget(p) }]);
-    const into = () => Promise.resolve([
-      { pick: true, label: 'Not in a Folder', current: !p.folder, run: () => fileIn([p.path], null) },
-      ...data.folders.map((f) => ({ pick: true, label: '  '.repeat(f.depth) + f.name, current: p.folder === f.id, run: () => fileIn([p.path], f.id) })),
-      { label: 'New Folder…', run: () => addFolder(null, [p.path]) },
+  function rowItems(p) {
+    if (p.where === 'drive') return [{ label: 'Download to This Computer', run: () => download(p) }];
+    if (!p.exists) return [{ label: 'Find It…', run: () => locate(p) }, { label: 'Take Off the List', run: () => forget(p) }];
+    // Move to: one of STET's folders (or a new one), or another place on the disk (Location…).
+    const to = () => Promise.resolve([
+      { pick: true, label: 'Not in a Folder', current: !p.folder, title: 'Out of every folder', run: () => fileIn([p.path], null) },
+      ...data.folders.map((f) => ({ pick: true, label: '\u2003'.repeat(f.depth) + f.name, current: p.folder === f.id, title: `File it in ${f.name}`, run: () => fileIn([p.path], f.id) })),
+      { label: 'New Folder…', title: 'A new folder, with this project in it', run: () => addFolder(null, [p.path]) },
+      '-',
+      { label: 'Location…', title: 'Move the file to another folder on this computer (its backups go with it)', run: () => move(p) },
     ]);
     const signedIn = data.drive.signedIn;
-    menuAt(x, y, [
-      { label: isOpenDoc(p) ? 'Open (it is open)' : 'Open', disabled: isOpenDoc(p), run: () => { chosen = p.key; openChosen(); } },
+    return [
+      { label: isOpenDoc(p) ? 'Already Open' : 'Open', disabled: isOpenDoc(p), run: () => { chosen = p.key; openChosen(); } },
       '-',
       { label: 'Rename', run: () => renameRow(p) },
-      { label: 'File in Folder', sub: into, run: () => {} },
-      { label: 'Move on This Computer…', run: () => move(p) },
+      { label: 'Move to', sub: to, run: () => {} },
       { label: 'Duplicate', run: () => duplicate(p) },
       '-',
       { label: SHOW, run: () => api.invoke('shell:reveal', p.path) },
@@ -266,7 +278,7 @@ export async function projectManager(app) {
       '-',
       { label: 'Take Off the List', run: () => forget(p) },
       { label: `Move to ${BIN}…`, disabled: isOpenDoc(p), run: () => { const b = list.querySelector(`[data-key="${CSS.escape(p.key)}"] .pm-more`); if (b) armTrash(b, p); } },
-    ]);
+    ];
   }
 
   function folderMenu(e, id) {
@@ -278,6 +290,14 @@ export async function projectManager(app) {
       '-',
       { label: 'Delete Folder', run: () => { const b = side.querySelector(`[data-f="${CSS.escape(id)}"] .pm-fdel`); if (b) arm(b, () => removeFolder(id), { icon: I.trash, title: 'Press again to delete the folder (its projects are kept)' }); } },
     ]);
+  }
+
+  // Delete on the list: the bin armed on the row, as its menu does (Delete again moves it there).
+  function binKey(p) {
+    if (isOpenDoc(p)) return say(`“${p.name}” is open. Open another project first, then move this one to the ${BIN}.`);
+    const b = list.querySelector(`[data-key="${CSS.escape(p.key)}"] .pm-more`);
+    if (!b) return;
+    if (b.classList.contains('armed')) arm(b, () => trash(p)); else armTrash(b, p);
   }
 
   // The bin: the row's last button turns into the bin, armed; a second press moves it there.
@@ -298,7 +318,7 @@ export async function projectManager(app) {
   /** The same for a job that changes the project's path: the open one with its saving held. */
   async function pathJob(p, channel, ...args) {
     const r = await app.withOpen(p.path, () => api.invoke(channel, p.path, ...args));
-    if (r && r.ok === false && !r.cancelled) say(r.error); else say('');
+    if (r && r.ok === false && !r.cancelled) say(r.error); else say(r?.warning || '');
     if (r && r.ok && r.path && chosen === p.key) chosen = null;
     await load(false);
     if (r && r.ok && r.path) { const n = data.projects.find((x) => x.path === r.path); if (n) { chosen = n.key; render(); } }
@@ -313,7 +333,12 @@ export async function projectManager(app) {
     if (d.folder) act('projects:folder-move', d.folder, id);
     else fileIn(d.files, id);
   };
-  const move = (p) => pathJob(p, 'projects:move');
+  const move = async (p) => {
+    const r = await pathJob(p, 'projects:move');
+    const n = r?.ok && !r.same && !r.warning && data.projects.find((x) => x.path === r.path);
+    if (n) say(`“${n.name}” is in ${n.dir} now.`);
+    return r;
+  };
   const locate = (p) => pathJob(p, 'projects:locate');
   const duplicate = async (p) => { const r = await act('projects:duplicate', p.path); if (r.ok) { const n = data.projects.find((x) => x.path === r.path); if (n) { chosen = n.key; render(); say(`“${n.name}” made beside it.`); } } };
   const forget = (p) => act('projects:forget', p.path).then(() => say(`“${p.name}” is off the list. Its file is kept; opening it puts it back.`));

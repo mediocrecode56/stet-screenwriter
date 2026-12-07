@@ -4,6 +4,18 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.11 · 7 Dec 2026
+
+Project Manager menus fixed, Move to, a simpler reading speed, a UI sweep.
+- Layering: `.menu` z-index 50 → 80 (and `.tc-pop`), above `#overlay` (60) and focus mode's bars (70–72). Every menu opened from a window (Project Manager row and folder menus) was drawn under the overlay, so a click on it hit the overlay and closed the window.
+- `ui/commands.js`: Escape with a menu open is taken by the menu (`stopPropagation` in the window capture listener), so a window under it stays. `showMenu` opens above its button when there is no room below; `menuAt` passes `top`. Flyouts take `'-'` separators; a disabled flyout item ignores mouseup.
+- `ui/projects.js`: `rowItems(p)` serves both the right-click (`menuAt`) and the ⋯ button (`popup`, class `mbtn`, so a second press closes it). "File in Folder" + "Move on This Computer…" became one Move to flyout: Not in a Folder, the folders (indented with em spaces: NBSPs before), New Folder… (made at the top with the project in it), Location… (`projects:move`). `markChosen()` marks the chosen row without repainting the list: a click inside a name being renamed no longer ends the edit, and opening a menu keeps the row. Search Enter opens the chosen project only if shown, else the first shown. Not in a Folder is a drop target for projects (not folders); `dragleave` ignores moves into the row's children. A move says where the project is now, or the backups left behind. `.pm-list` no horizontal scroll; `.pm-bar` wraps.
+- `main/projects.js` `carryBackups(from, to)`: the whole folder when `to` doesn't exist, otherwise each backup moved in (one already there by name is kept, never overwritten) and the old folder removed when empty; `move` returns `warning` with how many were left. Custom backup folders stay where they are, as before. `main/drive.js` `renamed()` also moves `current.file`.
+- Reading Speed (`app.js readingSpeedDialog`): − [field] + "words a minute" in one row (`.wpm-dlg`, buttons step 10 rounded to tens, the field clamped to 80–1000), no hint, no presets row (the field grid overflowed its 440 px body and scrolled sideways). Presets stay in the Chapters panel's WPM menu.
+- Polish pass: `.pm-listwrap` is a size container; under 640 px the row drops `.pm-where`, under 500 px `.pm-kind` too (the ⋯ was clipped off by `overflow-x: hidden`). `.pm-sidewrap` `min-width: 0` (a long folder name widened it). `render()` clears `chosen` when the folder or search hides it, so Open and the detail line never act on an unseen project. Delete on the list arms the bin on the row (`binKey`), a second Delete moves it. "no backups yet" is plain text, not a link to a folder that isn't there. Menu label "Already Open".
+- `STET_TEST_PICK_DIR` (e2e only) stands in for the folder picker of `projects:move`.
+- Tests: `projects.test.js` (backups merged into an existing folder, nothing overwritten; `carryBackups`), projects.app.js (⋯ toggles; the menu in front of the window, checked with `elementFromPoint` and real clicks; Escape keeps the window; Move to a folder; Location… moves the open project and its backups, Open Recent and the folder follow, typing saves at the new place), a narrow window keeps the ⋯ inside the list, Delete arms the bin, a hidden project is not chosen; prose.app.js (Reading Speed has no sideways scroll or legend, + steps). WinTest: e2e 459 unit + 20 smoke + 114 app + 1 window.
+
 ## 0.60.10 · 7 Dec 2026
 
 Project Manager with folders, prose reading time, a measured performance pass.

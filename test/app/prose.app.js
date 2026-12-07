@@ -219,6 +219,10 @@ test('reading time: a slim timeline with nothing to pin, each chapter its readin
   assert.ok(await app.eval(`__stet.cmd.get('reading-speed').enabled()`));
   void app.eval('__stet.cmd.run("reading-speed")');
   await app.dialogMatching(/READING SPEED/);
+  // One row, nothing to scroll and nothing to read: − speed + words a minute.
+  assert.deepEqual(await app.eval(`(() => { const d = document.querySelector('#overlay .dlg'), b = d.querySelector('.body'); return { wide: d.scrollWidth <= d.clientWidth && b.scrollWidth <= b.clientWidth, hint: !!d.querySelector('.hint') }; })()`), { wide: true, hint: false });
+  await app.clickOn('#overlay .wpm-step:last-of-type');
+  assert.equal(await app.eval(`document.querySelector('#overlay input[type=number]').value`), '410', '+ is ten more');
   await app.eval(`(() => { const f = document.querySelector('#overlay input[type=number]'); f.value = '250'; })()`);
   await app.press('OK');
   await app.noDialog();

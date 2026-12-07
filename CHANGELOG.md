@@ -2,6 +2,25 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.11 · 7 Dec 2026
+
+### FEATURES
+
+- Right-click a project in the Project Manager and choose Move to: put it in one of your folders, make a new folder for it, or pick Location to move the file somewhere else on your computer. Its backups go with it.
+- Tools > Reading Speed is simpler: one number, with − and + to change it.
+
+### BUGS, PERFORMANCE
+
+- Menus in the Project Manager now open in front of it, and work.
+- Escape closes an open menu without closing the window behind it.
+- Menus near the bottom of the window open upwards instead of running off the screen.
+- Moving a project into a folder that already has backups of the same name no longer leaves its backups behind.
+- Renaming a project in the Project Manager is no longer cut short by a click inside the name.
+- Dragging a project onto Not in a Folder takes it out of its folder.
+- In a narrow window the Project Manager hides the location column instead of cutting off each project's buttons.
+- Press Delete on a project to move it to the bin (press it again to confirm).
+- Open no longer opens a project that the folder or search is hiding.
+
 ## 0.60.10 · 7 Dec 2026
 
 ### FEATURES

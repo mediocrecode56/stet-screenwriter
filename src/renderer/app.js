@@ -45,7 +45,7 @@ import { parseFdx } from '../core/fdx.js';
 import { parseDocx } from '../core/docx.js';
 import { restoredName } from '../core/when.js';
 import { documentWords } from '../core/text.js';
-import { cleanWpm, READING_SPEEDS, READING_WPM, WPM_MIN, WPM_MAX } from '../core/timeline.js';
+import { cleanWpm, READING_SPEEDS, WPM_MIN, WPM_MAX } from '../core/timeline.js';
 
 const api = window.stet;
 // On a Mac the window buttons sit at the left of the top bar (style.css), and shortcuts read ⌘.
@@ -137,18 +137,24 @@ const speedItems = () => [
   ...READING_SPEEDS.map(([n, name]) => ({ label: `${name} · ${n} WPM`, checked: () => readingWpm() === n, run: () => setReadingWpm(n) })),
   '-', { label: 'Other Speed…', run: () => cmd.run('reading-speed') },
 ];
+// One row: − [speed] + words a minute. The buttons step by 10; the field takes any speed (kept within
+// WPM_MIN..WPM_MAX). Nothing to scroll, nothing to read first.
 async function readingSpeedDialog() {
-  const field = dlg.h('input', { type: 'number', min: WPM_MIN, max: WPM_MAX, step: 1, value: readingWpm(), 'aria-label': 'Words a minute' });
+  const clamp = (n) => Math.max(WPM_MIN, Math.min(WPM_MAX, Math.round(n)));
+  const field = dlg.h('input', { type: 'number', min: WPM_MIN, max: WPM_MAX, step: 10, value: readingWpm(), 'aria-label': 'Words a minute' });
+  const by = (d) => { const n = Number(field.value); field.value = clamp((Number.isFinite(n) && n > 0 ? Math.round(n / 10) * 10 : readingWpm()) + d); field.focus(); field.select(); };
   const v = await dlg.open({
-    title: 'READING SPEED',
-    body: dlg.h('div', { class: 'body', style: 'max-width:440px' },
-      dlg.h('div', { class: 'field' }, dlg.h('label', {}, 'Words a minute'), dlg.h('div', { class: 'inline' }, field,
-        ...READING_SPEEDS.map(([n, name]) => dlg.h('button', { class: 'btn', title: `${name}: ${n} words a minute`, onclick: () => { field.value = n; field.focus(); } }, String(n))))),
-      dlg.h('div', { class: 'hint' }, `How fast your readers read: chapters show their reading time, and the timeline counts it. ${READING_WPM} is the average adult's, ${WPM_MIN} to ${WPM_MAX} allowed.`)),
+    title: 'READING SPEED', cls: 'wpm-dlg',
+    body: dlg.h('div', { class: 'body wpm' },
+      dlg.h('button', { class: 'btn wpm-step', title: '10 fewer words a minute', 'aria-label': 'Slower', onclick: () => by(-10) }, '−'),
+      field,
+      dlg.h('button', { class: 'btn wpm-step', title: '10 more words a minute', 'aria-label': 'Faster', onclick: () => by(10) }, '+'),
+      dlg.h('span', { class: 'wpm-unit' }, 'words a minute')),
     buttons: [{ label: 'Cancel', value: null }, { label: 'OK', value: () => field.value, primary: true }],
     init: () => setTimeout(() => field.select(), 0),
   });
-  if (v != null && v !== '') setReadingWpm(v);
+  const n = Number(v);
+  if (v != null && v !== '' && Number.isFinite(n) && n > 0) setReadingWpm(clamp(n));
 }
 const notes = new NotesPanel($('right'), $('notes'), $('note-count'), { editor, view, session, jump, onChange: () => session.touch(), onMark: () => { timeline.update(true); view.schedule(); } });
 const find = new FindBar({ editor, view, jump, focusEditor: () => input.focus(), onFound: (m) => timeline.markFound(m) });

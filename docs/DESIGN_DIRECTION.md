@@ -136,6 +136,8 @@ and live in core/format.js; change them only on the owner's word.
   counts reading time: every word at the reader's speed, 238 words a minute by default (the average
   adult's, Brysbaert 2019). Each chapter shows its reading time in the Chapters panel; the panel's
   "N WPM" opens the speeds, and Tools > Reading Speed… takes any speed from 80 to 1000 (owner, 7 Dec 2026).
+- Tools > Reading Speed… is one row, − [speed] + words a minute: the buttons step by ten, the field takes
+  any speed. No legend, nothing to scroll sideways (owner, 7 Dec 2026).
 
 ## Project Manager (owner, 7 Dec 2026)
 
@@ -152,6 +154,14 @@ and live in core/format.js; change them only on the owner's word.
   same folders inside STET.
 - Raw and square as everywhere else; destructive actions take a second press (no confirmation dialogs),
   errors are a line in the window, never a modal.
+- A project's right-click menu (and its ⋯ button, the same menu) has Move to: the writer's folders,
+  New Folder… (made with the project in it) and Location… (the file moved on the disk; its backups go
+  with it when they are in the default place beside it, and everything that names it follows)
+  (owner, 7 Dec 2026).
+- Project Manager in a narrow window: the location column goes first, then the kind; the row's buttons
+  never leave reach. Delete arms the bin on the chosen row, as everywhere a second press (7 Dec 2026).
+- A menu opened from a window is always in front of it, and Escape closes the menu only, never the
+  window under it (owner, 7 Dec 2026).
 
 ## The dinosaur
 

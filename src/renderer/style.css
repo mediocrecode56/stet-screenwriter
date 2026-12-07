@@ -211,8 +211,9 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea { curso
 .mac #drag { width: 0; }
 
 /* ---- dropdown menus -------------------------------------------------- */
+/* Above every window (#overlay 60) and focus mode's bars (70-72): a menu opened from a window is in front of it. */
 .menu {
-  position: fixed; z-index: 50; min-width: 250px; background: var(--page); border: 1px solid var(--rule-strong);
+  position: fixed; z-index: 80; min-width: 250px; background: var(--page); border: 1px solid var(--rule-strong);
   padding: 3px 0; box-shadow: 4px 4px 0 var(--rule); transform-origin: top left;
 }
 .mi { display: flex; justify-content: space-between; gap: 24px; padding: 3px 12px; white-space: nowrap; cursor: default; transition: background-color var(--dur-fast) var(--ease-out); }
@@ -458,7 +459,7 @@ body.tl-fine .tl-inner { cursor: none !important; } /* stepping with Ctrl: the l
 .tl-inner.editing::after { content: ''; position: absolute; left: var(--edit-x); top: 0; bottom: 0; width: 1px; background: var(--ink); pointer-events: none; }
 .tl-head.dim { opacity: .35; }
 /* The timecode editor: a small panel under the bar, its notch on the timecode. */
-.tc-pop { position: fixed; z-index: 50; background: var(--page); border: 1px solid var(--rule-strong); box-shadow: 4px 4px 0 var(--rule); padding: 5px; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.tc-pop { position: fixed; z-index: 80; background: var(--page); border: 1px solid var(--rule-strong); box-shadow: 4px 4px 0 var(--rule); padding: 5px; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 @starting-style { .tc-pop { opacity: 0; transform: translateY(-3px); } } /* drops in from the bar */
 .tc-pop::before { content: ''; position: absolute; top: -5px; left: calc(var(--notch) - 4px); width: 7px; height: 7px; background: var(--page); border: solid var(--rule-strong); border-width: 1px 0 0 1px; transform: rotate(45deg); }
 .tc-row { display: flex; align-items: center; gap: 5px; }
@@ -1145,7 +1146,7 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
    its kind, where it is, when it changed, and its buttons on the row pointed at or chosen. */
 .pm-dlg { width: min(1040px, 94vw); max-width: min(1040px, 94vw); height: min(640px, 82vh); }
 .dlg .body.pm { padding: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
-.pm-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--rule); }
+.pm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 14px; border-bottom: 1px solid var(--rule); }
 .pm-bar .grow { flex: 1; }
 .pm-search { width: 220px; border: 1px solid var(--rule); background: var(--page); padding: 3px 6px; }
 .pm-search:focus { border-color: var(--rule-strong); outline: 0; }
@@ -1156,8 +1157,8 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 .pm-account { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .pm-syncall { padding: 3px 10px; }
 .pm-main { flex: 1; display: flex; min-height: 0; }
-.pm-sidewrap { flex: 0 0 210px; display: flex; flex-direction: column; border-right: 1px solid var(--rule); min-height: 0; }
-.pm-side { flex: 1; overflow-y: auto; padding: 6px 0; }
+.pm-sidewrap { flex: 0 0 210px; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--rule); min-height: 0; }
+.pm-side { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 6px 0; }
 .pm-f { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px calc(10px + var(--depth, 0) * 14px); cursor: default; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out); }
 .pm-f:hover { background: var(--hover); transition: none; }
 .pm-f.cur { background: var(--hover-on); box-shadow: inset 2px 0 0 var(--ink); }
@@ -1175,8 +1176,8 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 .pm-newf { display: flex; align-items: center; gap: 6px; border: 0; border-top: 1px solid var(--rule); background: none; padding: 7px 10px; font-size: 9px; letter-spacing: .14em; color: var(--ink-2); cursor: default; text-align: left; transition: background-color var(--dur-fast) var(--ease-out); }
 .pm-newf:hover { background: var(--hover-on); color: var(--ink); transition: none; }
 .pm-newf span { display: inline-grid; place-items: center; }
-.pm-listwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.pm-list { flex: 1; overflow-y: auto; outline: 0; }
+.pm-listwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.pm-list { flex: 1; overflow-y: auto; overflow-x: hidden; outline: 0; }
 .pm-list .empty { padding: 24px 16px; color: var(--ink-3); }
 .pm-row { display: grid; grid-template-columns: 22px minmax(120px, 1.2fr) 58px minmax(80px, 1.4fr) 92px 140px; align-items: center; gap: 8px; padding: 4px 12px 4px 8px; border-bottom: 1px solid var(--rule); cursor: default; transition: background-color var(--dur-fast) var(--ease-out); }
 .pm-row:hover { background: var(--hover); transition: none; }
@@ -1193,6 +1194,16 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 .pm-row:hover .ra, .pm-row.on .ra, .pm-row:focus-within .ra { opacity: 1; }
 .pm-row.missing .pm-label { text-decoration: line-through; color: var(--ink-3); }
 .pm-row.missing .ra { opacity: 1; }
+/* A narrow window: where it is goes first, then its kind, so the row's buttons always stay in reach
+   (the path is in the line under the list). */
+@container (max-width: 640px) {
+  .pm-row { grid-template-columns: 22px minmax(100px, 1fr) 58px 80px 140px; }
+  .pm-row .pm-where { display: none; }
+}
+@container (max-width: 500px) {
+  .pm-row { grid-template-columns: 22px minmax(80px, 1fr) 72px 132px; }
+  .pm-row .pm-kind { display: none; }
+}
 .pm-cloud { border: 0; padding: 0; background: none; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
 .pm-cloud:hover:not(:disabled) { background: var(--hover-on); color: var(--ink); }
 .pm-cloud:disabled { cursor: default; opacity: .45; }
@@ -1218,3 +1229,11 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 #scene-wpm.rs { cursor: pointer; padding: 0 4px; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 #scene-wpm.rs:hover, #scene-wpm.rs.open { background: var(--hover-on); color: var(--ink); transition: none; }
 .row .n.rd { min-width: 6.5ch; } /* prose: a chapter's reading time */
+/* Tools > Reading Speed… (app.js readingSpeedDialog): one row, − speed +, nothing to scroll. */
+.dlg.wpm-dlg { min-width: 0; }
+.dlg .body.wpm { display: flex; align-items: center; gap: 6px; padding: 16px 14px; overflow: visible; }
+.body.wpm input[type=number] { width: 7ch; border: 1px solid var(--rule); background: var(--page); padding: 3px 6px; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
+.body.wpm input[type=number]::-webkit-inner-spin-button, .body.wpm input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.body.wpm input[type=number]:focus { border-color: var(--rule-strong); outline: 0; }
+.wpm-step { width: 26px; padding: 3px 0; text-align: center; letter-spacing: 0; }
+.wpm-unit { margin-left: 6px; color: var(--ink-2); white-space: nowrap; }

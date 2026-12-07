@@ -525,6 +525,7 @@ export class Drive {
 
   /** A screenplay renamed on this computer: the same file in Drive, renamed at its next upload. */
   renamed(from, to) {
+    if (this.current && fileKey(this.current.file, this.platform) === fileKey(from, this.platform)) this.current.file = to; // (the open one: the window reports it again too)
     const link = this.link(from);
     if (!link) return;
     this.setLink(from, null);

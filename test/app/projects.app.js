@@ -8,11 +8,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { App, scratch, userData } from './harness.js';
 import { encode } from '../../src/main/container.js';
+import { createBackup, backupDirFor, listBackups } from '../../src/main/files.js';
 import { serialize } from '../../src/core/serialize.js';
 import { newDocument, makeBlock } from '../../src/core/model.js';
 import { fakeDrive } from '../helpers/fake-drive.js';
 
-let g, tmp, away, app, open;
+let g, tmp, away, shelf, app, open;
 const rows = () => app.eval(`[...document.querySelectorAll('#overlay .pm-row .pm-label')].map((e) => e.textContent)`);
 const row = (name) => `[...document.querySelectorAll('#overlay .pm-row')].find((r) => r.querySelector('.pm-label').textContent === ${JSON.stringify(name)})`;
 
@@ -20,11 +21,13 @@ before(async () => {
   g = await fakeDrive();
   tmp = await scratch('stet-pm');
   away = path.join(tmp, 'elsewhere');
+  shelf = path.join(tmp, 'shelf'); // where Location… moves a project (the folder picker's answer)
   await fs.mkdir(away, { recursive: true });
+  await fs.mkdir(shelf, { recursive: true });
   const d = newDocument();
   d.blocks = [makeBlock('action', 'Far away.')];
   await fs.writeFile(path.join(away, 'Far.stet'), await encode(serialize(d)));
-  app = await App.launch({ userData: await userData({ 'settings.json': { defaultDir: tmp, recent: [{ path: path.join(away, 'Far.stet'), name: 'Far', opened: Date.now() - 86400000 }] } }), env: { STET_DRIVE_URL: g.base } });
+  app = await App.launch({ userData: await userData({ 'settings.json': { defaultDir: tmp, recent: [{ path: path.join(away, 'Far.stet'), name: 'Far', opened: Date.now() - 86400000 }] } }), env: { STET_DRIVE_URL: g.base, STET_TEST_PICK_DIR: shelf } });
   await app.until('!!__stet.session.doc');
   await app.eval('__stet.session.autosaveDelay = 40');
   await app.load([['scene', 'INT. HALL - NIGHT'], ['action', 'Footsteps.']]);
@@ -102,7 +105,100 @@ test('Sync All: every project goes to Google Drive, the filed one into the same 
   assert.match(await app.eval(`document.querySelector('#overlay .dlg h2 small').textContent`), /2 synced/);
 });
 
+// A menu item at its middle, clicked for real: what is under the pointer there must be the menu, not
+// the window behind it (menus drawn under the Project Manager closed it instead).
+async function clickItem(sel, label) {
+  const r = await app.eval(`(() => { const m = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.textContent.startsWith(${JSON.stringify(label)})); if (!m) return null; const b = m.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2; const at = document.elementFromPoint(x, y); return { x, y, hit: m.contains(at), at: at ? at.className + " < " + at.parentElement?.className : null }; })()`);
+  assert.ok(r, `the item ${label}`);
+  assert.equal(r.hit, true, `${label} is in front, under the pointer (${JSON.stringify(r)})`);
+  await app.click(r.x, r.y);
+  await app.until(`!document.querySelector('.menu')`, { what: 'the menu gone' }); // (faded out: the next one is the only one)
+}
+
+test('right-click: Move to a folder, or to another Location on the disk; the ⋯ button opens the same menu', async () => {
+  await app.key('Escape'); // (the window the last test left open)
+  await app.noDialog();
+  void app.eval('__stet.openProjects()');
+  await app.until(`!!(${row('Grand Hall')})`, { what: 'the projects' });
+  // The ⋯ button: its menu in front of the window, and a second press closes it.
+  await app.eval(`${row('Grand Hall')}.click()`);
+  await app.clickOn('#overlay .pm-row.on .pm-more');
+  await app.until(`[...document.querySelectorAll('.menu .mi')].some((m) => m.textContent.startsWith('Move to'))`, { what: 'the menu' });
+  assert.equal(await app.eval(`getComputedStyle(document.querySelector('.menu')).zIndex > getComputedStyle(document.getElementById('overlay')).zIndex`), true);
+  await app.clickOn('#overlay .pm-row.on .pm-more');
+  await app.until(`!document.querySelector('.menu')`, { what: 'the menu closed' });
+  // Escape closes the menu only, never the window under it.
+  const r = await app.rect(`#overlay .pm-row.on .pm-label`);
+  await app.click(r.x, r.y, { button: 'right' });
+  await app.until(`!!document.querySelector('.menu')`);
+  await app.key('Escape');
+  await app.until(`!document.querySelector('.menu')`);
+  assert.equal(await app.eval(`document.getElementById('overlay').hidden`), false, 'the window stays');
+  // Move to > the folder.
+  await app.click(r.x, r.y, { button: 'right' });
+  await app.until(`[...document.querySelectorAll('.menu .mi')].some((m) => m.textContent.startsWith('Move to'))`);
+  await app.eval(`[...document.querySelectorAll('.menu > .mi')].find((m) => m.textContent.startsWith('Move to')).dispatchEvent(new MouseEvent('mouseenter'))`);
+  await app.until(`!!document.querySelector('.menu .msub')`, { what: 'the folders' });
+  assert.deepEqual(await app.eval(`[...document.querySelectorAll('.menu .msub .mi')].map((m) => m.textContent.trim())`), ['Not in a Folder', 'Features', 'New Folder…', 'Location…']);
+  await clickItem('.menu .msub .mi', 'Features');
+  await app.until(`[...document.querySelectorAll('#overlay .pm-f.user')].find((e) => e.textContent.includes('Features'))?.querySelector('.pm-fc').textContent === '2'`, { what: 'filed in Features' });
+  // Move to > Location…: the file and its backups to another folder; the window, Open Recent and the
+  // Project Manager follow, and it stays in its STET folder.
+  await createBackup(backupDirFor(open), 'Grand Hall', '{}');
+  await app.eval(`(() => { const r = ${row('Grand Hall')}; r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 300 })); })()`);
+  await app.until(`[...document.querySelectorAll('.menu > .mi')].some((m) => m.textContent.startsWith('Move to'))`);
+  await app.eval(`[...document.querySelectorAll('.menu > .mi')].find((m) => m.textContent.startsWith('Move to')).dispatchEvent(new MouseEvent('mouseenter'))`);
+  await app.until(`!!document.querySelector('.menu .msub')`);
+  await clickItem('.menu .msub .mi', 'Location…');
+  const moved = path.join(shelf, 'Grand Hall.stet');
+  await app.until(`__stet.session.path === ${JSON.stringify(moved)}`, { what: 'the window on the new path' });
+  await fs.access(moved);
+  await assert.rejects(fs.access(open));
+  assert.equal((await listBackups(backupDirFor(moved))).length, 1, 'its backups went with it');
+  await assert.rejects(fs.access(backupDirFor(open)), 'nothing left behind');
+  await app.until(`${row('Grand Hall')}?.querySelector('.pm-where').textContent.endsWith(${JSON.stringify(shelf)})`, { what: 'listed at the new place' });
+  assert.match(await app.eval(`document.querySelector('#overlay .pm-status').textContent`), /is in .* now/);
+  const recent = await app.eval('__stet.api.invoke("recent:list")');
+  assert.ok(recent.some((x) => x.path === moved) && !recent.some((x) => x.path === open), 'Open Recent follows');
+  const listed = await app.eval('__stet.api.invoke("projects:list", { remote: false })');
+  assert.equal(listed.projects.find((x) => x.path === moved).folder, listed.folders.find((f) => f.name === 'Features').id, 'still in its STET folder');
+  open = moved;
+  await app.key('Escape');
+  await app.noDialog();
+  // Typing goes on into the moved file.
+  await app.eval('__stet.input.focus()');
+  await app.key('Mod+End');
+  await app.type(' Moved.');
+  await app.until('!__stet.session.dirty', { what: 'saved' });
+  await assert.rejects(fs.access(path.join(tmp, 'Grand Hall.stet')), 'never written back at the old place');
+});
+
+test('a narrow window keeps the row buttons in reach; Delete arms the bin; a project the folder hides is not chosen', async () => {
+  void app.eval('__stet.openProjects()');
+  await app.until(`!!(${row('Far')})`, { what: 'the projects' });
+  await app.eval(`${row('Far')}.click()`);
+  await app.size({ width: 760, height: 560 });
+  try {
+    await app.until(`(() => { const b = document.querySelector('#overlay .pm-row.on .pm-more').getBoundingClientRect(), l = document.querySelector('#overlay .pm-list').getBoundingClientRect(); return b.width > 0 && b.right <= l.right + 0.5; })()`, { what: 'the ⋯ button inside the list' });
+  } finally { await app.size(); }
+  // Delete: the bin armed on the row (a press anywhere else takes it back; nothing moved).
+  await app.eval(`document.querySelector('#overlay .pm-list').focus()`);
+  await app.key('Delete');
+  await app.until(`document.querySelector('#overlay .pm-row.on .pm-more').classList.contains('armed')`, { what: 'the bin armed' });
+  await app.clickOn('#overlay .pm-search');
+  await app.until(`!document.querySelector('#overlay .armed')`, { what: 'the bin taken back' });
+  await fs.access(path.join(away, 'Far.stet'));
+  // Far is in Features: Not in a Folder hides it, and it is no longer the one Open opens.
+  await app.eval(`document.querySelector('#overlay .pm-f[data-f="none"]').click()`);
+  await app.until(`!(${row('Far')})`, { what: 'Far hidden' });
+  assert.equal(await app.eval(`[...document.querySelectorAll('#overlay .dlg button')].find((b) => /^open$/i.test(b.textContent)).disabled`), true);
+  await app.key('Escape');
+  await app.noDialog();
+});
+
 test('taken off the list: the file is kept, and Open Recent forgets it', async () => {
+  void app.eval('__stet.openProjects()');
+  await app.until(`!!(${row('Far')})`, { what: 'the projects' });
   await app.eval(`(() => { const r = ${row('Far')}; r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 300 })); })()`);
   await app.until(`[...document.querySelectorAll('.menu .mi')].some((m) => m.textContent.startsWith('Take Off the List'))`, { what: 'the menu' });
   await app.eval(`[...document.querySelectorAll('.menu .mi')].find((m) => m.textContent.startsWith('Take Off the List')).dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`);

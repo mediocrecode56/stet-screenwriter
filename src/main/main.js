@@ -420,7 +420,8 @@ function registerIpc() {
   // File > Project Manager (projects.js): every project here and in Google Drive, and the work on them.
   // Only a project the last list showed can be changed (projects.listed).
   const listed = (fn) => async (file, ...rest) => (projects.listed(file) ? fn(file, ...rest) : { ok: false, error: 'That project is not on the list any more.' });
-  const pickFolder = async (title, defaultPath) => { const r = await dialog.showOpenDialog(win, { title, defaultPath, properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; };
+  const testPick = E2E && process.env.STET_TEST_PICK_DIR; // tests only: stands in for the folder picker
+  const pickFolder = async (title, defaultPath) => { if (testPick) return testPick; const r = await dialog.showOpenDialog(win, { title, defaultPath, properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; };
   handle('projects:list', (opts) => projects.list({ remote: opts?.remote !== false }));
   handle('projects:rename', listed((file, name) => projects.rename(file, String(name || ''))));
   handle('projects:move', listed(async (file) => {
