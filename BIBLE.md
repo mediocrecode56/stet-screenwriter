@@ -1,7 +1,5 @@
 # STET: bible
 
-Last verified: 2026-11-27.
-
 ## What it is
 Free screenplay editor for Windows and macOS (Electron). It formats as you type and saves as you go.
 
