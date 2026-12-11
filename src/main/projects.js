@@ -12,7 +12,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { decode, encode, check } from './container.js';
-import { atomicWrite, backupDirFor, listBackups, docBase } from './files.js';
+import { atomicWrite, backupDirFor, listBackups, docBase, exists } from './files.js';
 import { fileKey } from './drive.js';
 import * as P from '../core/projects.js';
 
@@ -20,6 +20,9 @@ const SCAN_DEPTH = 3;      // how deep into the screenplays folder
 const SCAN_MAX = 2000;     // and at most this many files looked at in all
 const isStet = (f) => typeof f === 'string' && /\.stet$/i.test(f);
 const skipDir = (name) => name.startsWith('.') || / Backups$/i.test(name) || name === 'node_modules';
+
+/** A project only in Google Drive, as the list shows it (`f`: what Drive last said of it). */
+const driveRow = (id, f, s) => ({ key: 'drive:' + id, driveId: id, name: f.name, where: 'drive', exists: false, created: f.created || 0, modified: f.modified || 0, folder: f.folder && s.folders[f.folder] ? f.folder : null, sync: 'cloud' });
 
 export class Projects {
   /**
@@ -31,7 +34,7 @@ export class Projects {
     Object.assign(this, { store, settings, drive, queue, defaultDir, trash, current, platform, recoveryDir });
     this.cache = new Map(); // key -> { mtimeMs, size, info }: what a file says about itself, read once per change
     this.seen = new Set();  // the keys the last list showed: only these can be changed from the window
-    this.remote = new Map(); // Drive id -> { name, folder, modified }: the projects only in Drive, as Drive last listed them
+    this.remote = new Map(); // Drive id -> { name, folder, created, modified }: the projects only in Drive, as Drive last listed them
   }
 
   key(file) { return fileKey(file, this.platform); }
@@ -82,7 +85,8 @@ export class Projects {
     let info;
     try {
       const p = JSON.parse(await decode(await fs.readFile(file)));
-      info = { mode: p.settings?.mode === 'prose' ? 'prose' : 'script', leftOut: p.drive === false, title: String(p.titlePage?.title || '').trim().slice(0, 120), backupDir: typeof p.settings?.backup?.dir === 'string' && p.settings.backup.dir ? p.settings.backup.dir : null };
+      const made = Date.parse(p.meta?.created);
+      info = { created: Number.isFinite(made) ? made : 0, mode: p.settings?.mode === 'prose' ? 'prose' : 'script', leftOut: p.drive === false, title: String(p.titlePage?.title || '').trim().slice(0, 120), backupDir: typeof p.settings?.backup?.dir === 'string' && p.settings.backup.dir ? p.settings.backup.dir : null };
     } catch { info = { damaged: true, backupDir: null }; }
     this.cache.set(k, { mtimeMs: st.mtimeMs, size: st.size, info });
     return info;
@@ -99,7 +103,8 @@ export class Projects {
       const backups = exists ? (await listBackups(backupDirFor(f, inf.backupDir))).length : 0;
       return {
         key: k, path: f, name: docBase(f), dir: path.dirname(f), exists, where: 'here',
-        modified: exists ? st.mtimeMs : recent.get(k)?.opened || 0, size: exists ? st.size : 0, opened: recent.get(k)?.opened || 0, recent: recent.has(k),
+        // (made: as the file itself says, which a copy keeps; else when the system made the file)
+        created: exists ? inf.created || st.birthtimeMs || 0 : 0, modified: exists ? st.mtimeMs : recent.get(k)?.opened || 0, size: exists ? st.size : 0, opened: recent.get(k)?.opened || 0, recent: recent.has(k),
         mode: inf.mode || null, title: inf.title || '', damaged: !!inf.damaged, leftOut: !!inf.leftOut, backups,
         folder: s.place[k] || null, sync: exists ? this.drive.syncOf(f, inf.leftOut) : 'off',
       };
@@ -115,18 +120,19 @@ export class Projects {
         for (const f of r.files) {
           // (one taken off the list here is off it in Drive too)
           if ((f.path && (here.has(this.key(f.path)) || s.hidden[this.key(f.path)])) || s.hidden['drive:' + f.id]) continue;
-          projects.push({ key: 'drive:' + f.id, driveId: f.id, name: f.name, where: 'drive', exists: false, modified: Date.parse(f.modified) || 0, folder: f.dir && s.folders[f.dir] ? f.dir : null, sync: 'cloud' });
-          this.remote.set(f.id, { name: f.name, folder: f.dir, modified: Date.parse(f.modified) || 0 });
+          const only = { name: f.name, folder: f.dir, created: Date.parse(f.created) || 0, modified: Date.parse(f.modified) || 0 };
+          this.remote.set(f.id, only);
+          projects.push(driveRow(f.id, only, s));
         }
       }
     }
     if (!account.signedIn) this.remote.clear();
     if (!remote) for (const [id, f] of this.remote) { // (the ones only in Drive, as Drive last said)
       if (s.hidden['drive:' + id] || projects.some((p) => p.key === 'drive:' + id)) continue;
-      projects.push({ key: 'drive:' + id, driveId: id, name: f.name, where: 'drive', exists: false, modified: f.modified || 0, folder: f.folder && s.folders[f.folder] ? f.folder : null, sync: 'cloud' });
+      projects.push(driveRow(id, f, s));
     }
     for (const p of projects) this.seen.add(p.key);
-    return { projects, folders: P.folderList(s), counts: P.counts(s, projects), pins: s.pins, order: s.order, sort: s.sort, drive: account, driveError, defaultDir: this.defaultDir(), current: this.current() };
+    return { projects, folders: P.folderList(s), counts: P.counts(s, projects), pins: s.pins, sort: s.sort, widths: P.widthsOf(s), drive: account, driveError, defaultDir: this.defaultDir(), current: this.current() };
   }
 
   /** Where a project's backups are kept (beside it, or in the folder its settings name). */
@@ -355,7 +361,7 @@ export class Projects {
     return { ok: true };
   }
 
-  // ---- order: pins, the sort, the writer's own order --------------------------------------------
+  // ---- order: pins, the sort, the columns' widths --------------------------------------------
 
   /** Project `key` pinned to the top of `view` ('all' or a folder id), or unpinned. */
   pin(key, view, on) {
@@ -373,16 +379,18 @@ export class Projects {
     return { ok: true };
   }
 
-  /** The writer's own order (Custom) for the keys of one view, top to bottom. */
-  arrange(keys) {
-    this.commit(P.arrange(this.state, keys.filter((k) => this.seen.has(k))).state);
+  /** A column as wide as the writer dragged it (null: its own width again). */
+  width(col, px) {
+    const r = P.setWidth(this.state, col, px);
+    if (r.error) return { ok: false, error: r.error };
+    this.commit(r.state);
     return { ok: true };
   }
 
   // ---- a project only in Google Drive ------------------------------------------------------------
 
   /** The work on one only in Drive (`id`): rename, trash (Drive's bin), place (in a folder), copy, forget
-   *  (off the list), download (to this computer, where it keeps its folder, pins and place in the order). */
+   *  (off the list), download (to this computer, where it keeps its folder and pins). */
   async inDrive(action, id, arg) {
     const f = this.remote.get(id), key = 'drive:' + id;
     if (action === 'download') return this.download(id);
@@ -421,7 +429,7 @@ export class Projects {
   }
 
   /** A screenplay from Drive to this computer (Open from Google Drive, or the Project Manager): it keeps
-   *  the folder it was in there, its pins and its place in the writer's order. */
+   *  the folder it was in there and its pins. */
   async download(id) {
     const f = this.remote.get(id), key = 'drive:' + id;
     const r = await this.drive.download(id, this.defaultDir());
@@ -436,7 +444,6 @@ export class Projects {
   }
 }
 
-async function exists(p) { try { await fs.access(p); return true; } catch { return false; } }
 
 /** A project's backups folder `from` moved to `to`: the whole folder when `to` isn't there yet, otherwise
  *  each backup into it (one already there by that name is kept, the moved one beside it skipped) and the

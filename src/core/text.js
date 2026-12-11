@@ -113,6 +113,9 @@ export function wordAt(text, o) {
   return [s, e];
 }
 
+/** Text made safe to put in HTML, in an element or an attribute. */
+export const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 export function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

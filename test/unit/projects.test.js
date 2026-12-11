@@ -83,26 +83,29 @@ test('folders: depth is limited, and a damaged record is cleaned on reading', ()
   assert.deepEqual(c.hidden, { h: true });
 });
 
-test('the view: a folder shows what is inside it at any depth; search and sort', () => {
+test('the view: a folder shows what is inside it at any depth; search and sort by any column', () => {
   let s = P.emptyState();
   s = P.addFolder(s, 'A', null, 'a').state;
   s = P.addFolder(s, 'B', 'a', 'b').state;
   const ps = [
-    { key: '1', name: 'Zeta', path: '/x/Zeta.stet', folder: 'b', sync: 'synced', modified: 3 },
-    { key: '2', name: 'alpha', path: '/x/alpha.stet', folder: null, sync: 'none', modified: 5 },
-    { key: '3', name: 'Beta', path: '/y/Beta.stet', folder: 'a', sync: 'out', modified: 1 },
-    { key: 'drive:9', name: 'Gamma', where: 'drive', folder: null, sync: 'cloud', modified: 4 },
+    { key: '1', name: 'Zeta', path: '/x/Zeta.stet', dir: '/x', exists: true, mode: 'prose', folder: 'b', sync: 'synced', created: 2, modified: 3 },
+    { key: '2', name: 'alpha', path: '/x/alpha.stet', dir: '/x', exists: true, mode: 'script', folder: null, sync: 'none', created: 4, modified: 5 },
+    { key: '3', name: 'Beta', path: '/y/Beta.stet', dir: '/y', exists: true, mode: 'script', folder: 'a', sync: 'out', created: 1, modified: 1 },
+    { key: 'drive:9', name: 'Gamma', where: 'drive', folder: null, sync: 'cloud', created: 3, modified: 4 },
   ];
   assert.deepEqual(P.viewOf(s, ps, { folder: 'a' }).map((p) => p.key), ['1', '3']);
-  assert.deepEqual(P.viewOf(s, ps).map((p) => p.key), ['2', 'drive:9', '1', '3'], 'Recent by default: the last changed first');
-  assert.deepEqual(P.viewOf(s, ps, { sort: { by: 'recent', reverse: true } }).map((p) => p.key), ['3', '1', 'drive:9', '2']);
+  assert.deepEqual(P.viewOf(s, ps).map((p) => p.key), ['2', 'drive:9', '1', '3'], 'last modified by default: the newest first');
+  assert.deepEqual(P.viewOf(s, ps, { sort: { by: 'modified', reverse: true } }).map((p) => p.key), ['3', '1', 'drive:9', '2']);
   assert.deepEqual(P.viewOf(s, ps, { query: '/y/' }).map((p) => p.key), ['3']);
   assert.deepEqual(P.viewOf(s, ps, { sort: { by: 'name' } }).map((p) => p.name), ['alpha', 'Beta', 'Gamma', 'Zeta']);
   assert.deepEqual(P.viewOf(s, ps, { sort: { by: 'name', reverse: true } }).map((p) => p.name), ['Zeta', 'Gamma', 'Beta', 'alpha']);
+  assert.deepEqual(P.viewOf(s, ps, { sort: { by: 'created' } }).map((p) => p.key), ['2', 'drive:9', '1', '3'], 'created: the newest first');
+  assert.deepEqual(P.viewOf(s, ps, { sort: { by: 'kind' } }).map((p) => p.key), ['drive:9', '1', '2', '3'], 'kind: DRIVE, PROSE, SCRIPT (ties by name)');
+  assert.deepEqual(P.viewOf(s, ps, { sort: { by: 'where' } }).map((p) => p.key), ['2', '1', '3', 'drive:9'], 'where: as the list words it (ties by name)');
   assert.deepEqual(P.counts(s, ps), { all: 4, a: 2, b: 1 });
 });
 
-test('pins: each view its own, always on top whatever the sort; Custom keeps the writer\'s order', () => {
+test('pins: each view its own, always on top whatever the sort; the sort and the widths are kept', () => {
   let s = P.emptyState();
   s = P.addFolder(s, 'A', null, 'a').state;
   const ps = [
@@ -115,35 +118,37 @@ test('pins: each view its own, always on top whatever the sort; Custom keeps the
   s = P.pin(s, 'all', '1').state;
   s = P.pin(s, 'a', '2').state;
   assert.deepEqual(keys(), ['1', '4', '3', '2'], 'pinned in All Projects first');
-  assert.deepEqual(keys({ sort: { by: 'recent', reverse: true } }), ['1', '2', '3', '4'], 'reversed, the pinned still first');
+  assert.deepEqual(keys({ sort: { by: 'modified', reverse: true } }), ['1', '2', '3', '4'], 'reversed, the pinned still first');
+  assert.deepEqual(keys({ sort: { by: 'name' } }), ['1', '4', '3', '2'], 'by name, the pinned still first');
   assert.deepEqual(keys({ folder: 'a' }), ['2', '1'], 'the folder has its own pins');
   assert.equal(P.pin(s, 'all', '1').state, s, 'pinned twice: nothing changes');
   assert.ok(P.pin(s, 'gone', '1').error);
-  // Custom: the order the writer drags into, the ones never placed after it (newest first).
-  s = P.arrange(s, ['3', '4']).state;
-  assert.deepEqual(keys({ sort: { by: 'custom' } }), ['1', '3', '4', '2']);
-  // A view's order rearranged keeps the others where they were.
-  s = P.arrange(s, ['2', '1', '3', '4']).state;
-  s = P.arrange(s, ['4', '3']).state;
-  assert.deepEqual(s.order, ['2', '1', '4', '3']);
-  assert.deepEqual(keys({ sort: { by: 'custom', reverse: true } }), ['1', '3', '4', '2']);
-  // The sort is kept with the rest; renames carry pins and order; taken off the list, forgotten.
-  s = P.setSort(s, 'custom', true).state;
-  assert.deepEqual(s.sort, { by: 'custom', reverse: true });
-  assert.ok(P.setSort(s, 'size').error);
+  // The sort and the columns' widths are kept with the rest; renames carry pins; taken off the list, forgotten.
+  s = P.setSort(s, 'name', true).state;
+  assert.deepEqual(s.sort, { by: 'name', reverse: true });
+  assert.ok(P.setSort(s, 'custom').error, 'no custom order any more');
+  s = P.setWidth(s, 'name', 9999).state;
+  assert.equal(P.widthsOf(s).name, P.COL_MAX, 'a width stays within reason');
+  assert.equal(P.widthsOf(s).kind, P.COL_WIDTH.kind);
+  s = P.setWidth(s, 'name', null).state;
+  assert.equal(P.widthsOf(s).name, P.COL_WIDTH.name, 'double-clicked: its own width again');
+  assert.ok(P.setWidth(s, 'size', 10).error);
   s = P.retarget(s, '1', '9', '/9.stet');
   assert.deepEqual(s.pins.all, ['9']);
-  assert.ok(s.order.includes('9') && !s.order.includes('1'));
   s = P.hide(s, '9');
   assert.equal(s.pins.all, undefined);
-  assert.ok(!s.order.includes('9'));
   s = P.removeFolder(s, 'a').state;
   assert.equal(s.pins.a, undefined, 'a folder deleted takes its pins');
   // Read back from disk: anything malformed dropped.
-  const c = P.cleanState({ ...s, pins: { all: ['x', 'x', 3], gone: ['y'] }, order: 'no', sort: { by: 'size', reverse: 'yes' } });
+  const c = P.cleanState({ ...s, pins: { all: ['x', 'x', 3], gone: ['y'] }, order: ['x'], sort: { by: 'size', reverse: 'yes' }, cols: { name: 30, bogus: 100, kind: 'wide' } });
   assert.deepEqual(c.pins, { all: ['x'] });
-  assert.deepEqual(c.order, []);
-  assert.deepEqual(c.sort, { by: 'recent', reverse: false });
+  assert.equal(c.order, undefined, 'the old custom order is let go');
+  assert.deepEqual(c.sort, { by: 'modified', reverse: false });
+  assert.deepEqual(c.cols, { name: P.COL_MIN });
+  // Sorts from before the columns: Recent is Last Modified (reversed too), Custom and A–Z as they were.
+  assert.deepEqual(P.cleanState({ sort: { by: 'recent', reverse: true } }).sort, { by: 'modified', reverse: true });
+  assert.deepEqual(P.cleanState({ sort: { by: 'custom', reverse: true } }).sort, { by: 'modified', reverse: false });
+  assert.deepEqual(P.cleanState({ sort: { by: 'name', reverse: true } }).sort, { by: 'name', reverse: true });
 });
 
 test('a project followed to a new path keeps its folder; one taken off the list comes back when opened', () => {

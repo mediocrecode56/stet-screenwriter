@@ -3,11 +3,12 @@
 //   the direction    one sentence, written by Claude (or Codex), about where the guidelines are
 //                    taking the review; written again whenever one is added or removed
 //   two tabs         EVERY SCREENPLAY (the guidelines) and THIS SCREENPLAY (the passages ignored in
-//                    it), each with its count, and one RESET (pressed twice) for the tab shown
+//                    it), each with its count, and one RESET (pressed twice) for the tab shown; in
+//                    prose ALL YOUR PROSE and THIS MANUSCRIPT, with prose's own guidelines
 //   the kinds        how many guidelines are firm, still being learned, habits noticed, notes: a
 //                    press on one shows only those; a field beside them finds a passage by its words
 //   the list         plain rows: a small tag, the passage, one quiet line of detail, an × to remove
-//   a field          to write a guideline by hand (every screenplay only)
+//   a field          to write a guideline by hand (the guidelines' tab only)
 //
 // The list is the only part that scrolls, in a box of its own under the fixed parts, so nothing
 // ever slides over or under a header.
@@ -51,6 +52,7 @@ export function guidelineRows(flags) {
 
 export async function guidelinesDialog(rev) {
   const ignored = () => rev.lists().ignored;
+  const w = () => rev.words; // (the open document's form: its guidelines are its own)
   const found = (r) => !state.q || [r.main, ...r.meta].join(' ').toLowerCase().includes(state.q.toLowerCase());
   const row = (r, i, act) => `<li class="gl-row${r.kind ? '' : ' notag'}">${r.kind ? `<span class="gl-lv" title="${esc(TIP[r.kind])}">${TAG[r.kind]}</span>` : ''}<div class="gl-txt"><div class="gl-main" dir="auto">${esc(r.main)}</div>${r.meta.length ? `<div class="gl-meta" dir="auto">${r.meta.map(esc).join(' · ')}</div>` : ''}</div>${act ? `<button class="gl-x" data-x="${act}" data-i="${i}" title="Remove" aria-label="Remove">${X}</button>` : '<span class="gl-x-none"></span>'}</li>`;
 
@@ -58,7 +60,7 @@ export async function guidelinesDialog(rev) {
   const list = dlg.h('div', { class: 'gl-scroll' }), foot = dlg.h('div', { class: 'gl-add' });
   const body = dlg.h('div', { class: 'body gl-body', 'data-own-enter': true }, head, bar, tools, list, foot);
   const field = dlg.h('input', { type: 'text', class: 'gl-q', placeholder: 'Find', spellcheck: false, 'aria-label': 'Find in the list', value: state.q });
-  const note = dlg.h('input', { type: 'text', placeholder: 'Write one for Claude, e.g. Rosa mixes Spanish into her lines', spellcheck: false, 'aria-label': 'A new guideline' });
+  const note = dlg.h('input', { type: 'text', placeholder: rev.mode === 'prose' ? 'Write one for Claude, e.g. The narrator speaks in Scots' : 'Write one for Claude, e.g. Rosa mixes Spanish into her lines', spellcheck: false, 'aria-label': 'A new guideline' });
   foot.append(note, dlg.h('button', { class: 'tb', 'data-x': 'add' }, 'ADD'));
 
   const renderDirection = () => {
@@ -84,12 +86,12 @@ export async function guidelinesDialog(rev) {
   const render = () => {
     const guides = state.tab === 'guides', flags = rev.flags, nGuides = guidelinesOf(flags).length, nIgn = ignored().length;
     const tab = (k, label, n) => `<button class="tb gl-tab${state.tab === k ? ' cur' : ''}" data-x="tab" data-k="${k}" role="tab" aria-selected="${state.tab === k}">${label}<span class="gl-n">${n}</span></button>`;
-    bar.innerHTML = `<div class="gl-tabs" role="tablist">${tab('guides', 'EVERY SCREENPLAY', nGuides)}${tab('ignored', 'THIS SCREENPLAY', nIgn)}</div>`
-      + `<button class="tb gl-reset" data-x="reset" title="${guides ? 'Forget every guideline' : 'Flag every passage ignored in this screenplay again'} (press twice)"${(guides ? flags.length : nIgn) ? '' : ' disabled'}>RESET</button>`;
+    bar.innerHTML = `<div class="gl-tabs" role="tablist">${tab('guides', w().every.toUpperCase(), nGuides)}${tab('ignored', `THIS ${w().doc.toUpperCase()}`, nIgn)}</div>`
+      + `<button class="tb gl-reset" data-x="reset" title="${guides ? 'Forget every guideline' : `Flag every passage ignored in this ${w().doc} again`} (press twice)"${(guides ? flags.length : nIgn) ? '' : ' disabled'}>RESET</button>`;
     const rows = renderList();
     const count = (k) => rows.filter((r) => r.kind === k).length;
     const kinds = guides ? KINDS.map(([k, tag, tip]) => `<button class="tb gl-kind${state.kind === k ? ' cur' : ''}" data-x="kind" data-k="${k}" title="${esc(tip)}"${count(k) ? '' : ' disabled'}>${tag}<span class="gl-n">${count(k)}</span></button>`).join('')
-      : '<span class="gl-lead">Passages Revise won’t flag again in this screenplay.</span>';
+      : `<span class="gl-lead">Passages Revise won’t flag again in this ${w().doc}.</span>`;
     tools.innerHTML = `<div class="gl-kinds">${kinds}</div>`;
     tools.append(field);
     foot.hidden = !guides;

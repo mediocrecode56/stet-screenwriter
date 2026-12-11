@@ -445,7 +445,7 @@ function registerIpc() {
   handle('projects:folder-remove', (id) => projects.removeFolder(String(id)));
   handle('projects:pin', (key, view, on) => projects.pin(String(key), String(view || 'all'), !!on));
   handle('projects:sort', (by, reverse) => projects.sort(String(by), !!reverse));
-  handle('projects:arrange', (keys) => projects.arrange(Array.isArray(keys) ? keys.map(String) : []));
+  handle('projects:width', (col, px) => projects.width(String(col), px == null ? null : Number(px)));
   handle('projects:drive', async (action, id, arg) => {
     const r = await projects.inDrive(String(action), String(id), arg == null ? null : String(arg));
     if (r.url) { if (r.url.startsWith(driveUrls().folder)) await shell.openExternal(r.url); return { ok: true }; }

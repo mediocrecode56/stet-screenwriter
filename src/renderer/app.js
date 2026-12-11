@@ -16,7 +16,7 @@ import { Session } from './session.js';
 import { DriveUI } from './drive.js';
 import { projectManager } from './ui/projects.js';
 import { ScenePanel, NotesPanel } from './ui/panels.js';
-import { setPanel, isOpen } from './ui/motion.js';
+import { setPanel, isOpen, reducedMotion } from './ui/motion.js';
 import { started } from './ui/startup.js';
 import { FocusMode } from './ui/focus.js';
 import { Dino } from './dino.js';
@@ -37,7 +37,7 @@ import { Timeline } from './timeline.js';
 import { selectionMenu } from './ui/selmenu.js';
 import { alignIcon, styleIcon, swatch, lockIcon, DROP } from './ui/icons.js';
 import { launchOrder, rememberPlace, placeFor } from '../core/recent.js';
-import { effectiveTheme, label as timeLabel, DEFAULT_SCHEDULE } from '../core/schedule.js';
+import { effectiveTheme, label as timeLabel, DEFAULT_SCHEDULE, THEME_FADE } from '../core/schedule.js';
 import { MAC, macKeys } from '../core/keys.js';
 import { stepZoom, panelScale } from '../core/wheelzoom.js';
 import { castOrder, touchCast } from '../core/cast.js';
@@ -434,7 +434,7 @@ let goalPoll = 0, themePoll = 0;
 function polls(resting = false) {
   clearInterval(goalPoll); clearInterval(themePoll);
   goalPoll = resting ? 0 : setInterval(() => { if (!document.hidden) renderGoal(); }, 60000);
-  themePoll = setInterval(refreshTheme, resting ? 60000 : 15000);
+  themePoll = setInterval(() => refreshTheme(THEME_FADE.auto), resting ? 60000 : 15000);
   clockRest = resting;
   tickClock();
 }
@@ -495,15 +495,36 @@ function persistZoom() { clearTimeout(zoomTimer); zoomTimer = setTimeout(() => a
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function schedule() { return { ...DEFAULT_SCHEDULE, ...(settings.schedule || {}) }; }
 
-/** Show whatever theme the settings call for right now (cheap; safe to poll). */
-function refreshTheme() {
+/** The theme shown, or fading in: set at once, while the page may still be fading towards it. */
+let shownTheme = null, themeFade = 0; // (null until the first paint, which never fades)
+
+/** Show whatever theme the settings call for right now (cheap; safe to poll). A change fades over
+ *  `fade` ms (THEME_FADE: quicker when the writer switches, slow when the schedule does). */
+function refreshTheme(fade = THEME_FADE.manual) {
   const t = effectiveTheme({ ...settings, schedule: schedule() }, new Date(), systemDark.matches);
-  if (document.documentElement.dataset.theme !== t) {
-    document.documentElement.dataset.theme = t;
+  if (shownTheme !== t) {
+    const first = !shownTheme;
+    shownTheme = t;
+    fadeTheme(t, first ? 0 : fade);
     api.invoke('theme:apply', t);
     if (schedule().enabled && dino) dino.themeChanged(t); // the schedule turned it: a sunset or a sunrise
   }
   renderThemeSeg(t);
+}
+
+/** The window takes theme `t` at once, its colours fading there over `ms` (style.css .theme-fading):
+ *  everything stays live and takes every click and key meanwhile. No fade on the first paint, with
+ *  motion reduced, or out of sight. */
+function fadeTheme(t, ms) {
+  const root = document.documentElement, fade = !!ms && !reducedMotion() && !document.hidden;
+  clearTimeout(themeFade);
+  themeFade = 0;
+  if (fade) {
+    root.style.setProperty('--theme-fade', ms + 'ms');
+    root.classList.add('theme-fading'); // (with the new theme in the same style change: its colours transition)
+    themeFade = setTimeout(() => { themeFade = 0; root.classList.remove('theme-fading'); }, ms + 60);
+  } else root.classList.remove('theme-fading');
+  root.dataset.theme = t;
 }
 
 function setManualTheme(theme) {
@@ -542,9 +563,9 @@ async function editSchedule() {
 // Re-check on a short poll (polls()) and whenever the window regains attention, so
 // sleep/wake, clock changes and time-zone changes take effect promptly.
 polls();
-window.addEventListener('focus', refreshTheme);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshTheme(); });
-systemDark.addEventListener('change', refreshTheme);
+window.addEventListener('focus', () => refreshTheme(THEME_FADE.auto));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshTheme(THEME_FADE.auto); });
+systemDark.addEventListener('change', () => refreshTheme(THEME_FADE.auto));
 
 // element, highlight and text style bars
 const STYLE_CMDS = [
@@ -1025,15 +1046,21 @@ async function releaseCurrent() {
   return !!v;
 }
 
+/** The new file a setup window chose (`cfg`: its folder and name), or null when a file is there already:
+ *  then the writer is told (`hint`: what to do instead) and chooses again. A new file never replaces one. */
+async function newTarget(cfg, hint = 'Choose another name or folder.') {
+  const file = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
+  if (!(await api.invoke('doc:exists', file))) return file;
+  await dlg.alertBox('FILE EXISTS', `${file} already exists. ${hint}`);
+  return null;
+}
+
 async function saveUntitled() {
   const dir = await api.invoke('path:default-dir');
   const cfg = await dialogs.setupDialog({ title: isProse() ? 'SAVE DOCUMENT' : 'SAVE SCREENPLAY', name: (session.doc.titlePage.title || (isProse() ? 'Untitled' : 'Untitled Screenplay')).trim(), dir, backup: session.doc.settings.backup, allowUntitled: false });
   if (!cfg) return false;
-  const file = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
-  if (await api.invoke('doc:exists', file)) {
-    await dlg.alertBox('FILE EXISTS', `${file} already exists. Choose another name or folder — STET never overwrites an existing screenplay from this dialog.`);
-    return false;
-  }
+  const file = await newTarget(cfg, 'Choose another name or folder — STET never overwrites an existing screenplay from this dialog.');
+  if (!file) return false;
   session.doc.settings.backup = cfg.backup;
   const r = await session.saveTo(file);
   if (!r.ok) { await dlg.alertBox('SAVE FAILED', 'The screenplay could not be saved.', r.error); return false; }
@@ -1164,13 +1191,9 @@ async function newDoc() {
       : newDocument(untitled ? '' : cfg.name.toUpperCase());
     doc.settings.backup = cfg.backup;
     if (cfg.untitled) { session.load(doc, null); return; }
-    const file = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
-    if (await api.invoke('doc:exists', file)) {
-      // Back to the window with everything as chosen, rather than an untitled document the writer didn't ask for.
-      await dlg.alertBox('FILE EXISTS', `${file} already exists. Choose another name or folder, or open it with Ctrl+O.`);
-      prev = cfg;
-      continue;
-    }
+    const file = await newTarget(cfg, 'Choose another name or folder, or open it with Ctrl+O.');
+    // (back to the window with everything as chosen, rather than an untitled document the writer didn't ask for)
+    if (!file) { prev = cfg; continue; }
     session.load(doc, null);
     const r = await session.saveTo(file);
     if (!r.ok) dlg.alertBox('COULD NOT CREATE FILE', 'The document is open but not saved yet.', r.error);
@@ -1199,11 +1222,8 @@ async function importFdx(file = null) {
     if (!cfg) return false;
     ({ name, dir } = cfg);
     doc.settings.backup = cfg.backup;
-    const target = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
-    if (await api.invoke('doc:exists', target)) {
-      await dlg.alertBox('FILE EXISTS', `${target} already exists. Choose another name or folder.`);
-      continue;
-    }
+    const target = await newTarget(cfg);
+    if (!target) continue;
     doc.blocks = fd.blocks;
     doc.titlePage = fd.titlePage;
     if (!doc.titlePage.title) doc.titlePage.title = cfg.name.toUpperCase();
@@ -1241,11 +1261,8 @@ async function importDocx(file = null) {
     if (!cfg) return false;
     ({ name, dir, backup } = cfg);
     kind = cfg.mode; preset = cfg.preset;
-    const target = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
-    if (await api.invoke('doc:exists', target)) {
-      await dlg.alertBox('FILE EXISTS', `${target} already exists. Choose another name or folder.`);
-      continue;
-    }
+    const target = await newTarget(cfg);
+    if (!target) continue;
     let doc = newDocument('', 'prose', { preset });
     doc.settings.backup = cfg.backup;
     doc.blocks = wd.blocks;
@@ -1288,11 +1305,8 @@ async function restoreFromBackups(ref, asNew = false) {
     const cfg = await dialogs.setupDialog({ title: 'RESTORE AS NEW SCREENPLAY', name: as, dir, backup: doc.settings.backup, allowUntitled: false, ok: 'Restore' });
     if (!cfg) return;
     ({ name: as, dir } = cfg);
-    const target = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
-    if (await api.invoke('doc:exists', target)) {
-      await dlg.alertBox('FILE EXISTS', `${target} already exists. Choose another name or folder: a restored backup never replaces a screenplay.`);
-      continue;
-    }
+    const target = await newTarget(cfg, 'Choose another name or folder: a restored backup never replaces a screenplay.');
+    if (!target) continue;
     doc.meta.id = uuid(); // (a screenplay of its own: its own recovery, statistics and backups)
     doc.settings.backup = cfg.backup;
     session.load(doc, null);
@@ -1615,7 +1629,7 @@ cmd.register([
   { id: 'fmt-chapters', cat: 'Format', label: 'Chapters Start a New Page', enabled: () => isProse() && !PRESETS[proseNow().preset].plain, checked: () => isProse() && proseNow().chapterPage, run: () => setProse({ chapterPage: !proseNow().chapterPage }) },
 
   { id: 'palette', cat: 'View', label: 'Command Palette…', keys: ['Ctrl+K', 'Ctrl+Shift+P'], global: true, run: () => cmd.palette() },
-  { id: 'theme-toggle', cat: 'View', label: () => (document.documentElement.dataset.theme === 'dark' ? 'Light Mode' : 'Dark Mode'), keys: 'Ctrl+Shift+L', global: true, run: () => setManualTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') },
+  { id: 'theme-toggle', cat: 'View', label: () => (shownTheme === 'dark' ? 'Light Mode' : 'Dark Mode'), keys: 'Ctrl+Shift+L', global: true, run: () => setManualTheme(shownTheme === 'dark' ? 'light' : 'dark') },
   { id: 'theme-light', cat: 'View', label: 'Light Mode (manual)', run: () => setManualTheme('light') },
   { id: 'theme-dark', cat: 'View', label: 'Dark Mode (manual)', run: () => setManualTheme('dark') },
   { id: 'theme-auto', cat: 'View', label: () => (schedule().enabled ? 'Turn Off Automatic Theme' : 'Turn On Automatic Theme'), run: () => setAutoTheme(!schedule().enabled) },
@@ -1657,7 +1671,8 @@ cmd.register([
   } },
   { id: 'reading-speed', cat: 'Tools', label: 'Reading Speed…', enabled: () => isProse(), run: readingSpeedDialog },
   { id: 'revise-panel', cat: 'Tools', label: () => (revision.visible ? 'Hide Revise' : 'Revise'), keys: 'Ctrl+Shift+R', global: true, run: () => revision.show() },
-  { id: 'revise-run', cat: 'Tools', label: 'Review the Script with Claude…', run: () => { revision.show(true); revision.start(); } },
+  { id: 'revise-run', cat: 'Tools', label: 'Review with Claude…', run: () => { revision.show(true); revision.start(); } },
+  { id: 'revise-strict', cat: 'Tools', label: 'Strict Review with Claude…', run: () => { revision.show(true); revision.start({ strict: true }); } },
   { id: 'revise-next', cat: 'Tools', label: 'Next Suggestion', keys: 'F7', global: true, run: () => revision.step(1) },
   { id: 'revise-prev', cat: 'Tools', label: 'Previous Suggestion', keys: 'Shift+F7', global: true, run: () => revision.step(-1) },
   { id: 'spell-toggle', cat: 'Tools', label: 'Spelling', checked: () => spelling.opts.on, run: () => spelling.set({ on: !spelling.opts.on }) },
@@ -1695,7 +1710,7 @@ cmd.buildMenubar($('menubar'), [
   { label: 'Element', items: [...typeCmds.map((c) => c.id), '-', 'type-cycle'] },
   { label: 'Format', items: () => ['mode-script', 'mode-prose', '-', ...(isProse() ? ['fmt-preset', 'fmt-page', 'fmt-font', 'fmt-size', 'fmt-spacing', 'fmt-body', 'fmt-indent', 'fmt-chapters', '-'] : []), 'fmt-style', 'fmt-align', 'fmt-hl', 'fmt-notes'] },
   { label: 'View', items: () => ['palette', '-', 'theme-toggle', 'theme-auto', 'theme-schedule', 'zoom-in', 'zoom-out', 'zoom-reset', '-', 'focus', 'toolbar', 'panel-scenes', 'panel-notes', 'timeline', 'note-lines', 'title-toggle', 'title-edit', 'companion', 'focus-dino', '-', 'goto-page', 'scene-next', 'scene-prev'] },
-  { label: 'Tools', items: () => ['stats', ...(isProse() ? ['reading-speed'] : []), '-', 'revise-panel', 'revise-run', 'revise-next', 'revise-prev', 'revise-guides', 'claude-key', '-', 'spell-toggle', 'spell-suggest', 'spell-auto', 'spell-dict', '-', 'perf', 'browser-version'] },
+  { label: 'Tools', items: () => ['stats', ...(isProse() ? ['reading-speed'] : []), '-', 'revise-panel', 'revise-run', 'revise-strict', 'revise-next', 'revise-prev', 'revise-guides', 'claude-key', '-', 'spell-toggle', 'spell-suggest', 'spell-auto', 'spell-dict', '-', 'perf', 'browser-version'] },
   { label: 'Help', items: ['keys', 'changelog', '-', 'check-updates', ...(info.platform === 'win32' || info.platform === 'darwin' ? ['link-files'] : []), 'github', '-', 'about'] },
 ]);
 
@@ -1764,7 +1779,7 @@ window.addEventListener('drop', (e) => {
 });
 
 // Test hook for the end-to-end driver (only with --e2e).
-if (info.e2e) window.__stet = { openProjects, switchMode, setProse, exportBook, editor, view, session, input, writing, notes, cmd, revision, timeline, spelling, focus, openPath, importFdx, importDocx, save, exportPdf, checkRecovery, api, renderGoal, drive, settings: () => settings, get dino() { return dino; } };
+if (info.e2e) window.__stet = { openProjects, switchMode, setProse, exportBook, editor, view, session, input, writing, notes, cmd, revision, timeline, spelling, focus, openPath, importFdx, importDocx, save, exportPdf, checkRecovery, api, renderGoal, drive, settings: () => settings, theme: () => shownTheme, themeFading: () => !!themeFade, get dino() { return dino; } };
 
 // ---- startup -----------------------------------------------------------------------------------------
 
@@ -1789,7 +1804,7 @@ dino = new Dino({ anchor: $('st-goal'), area: $('scroller'), getProgress: () => 
 dino.onDormant = (on) => {
   document.documentElement.classList.toggle('dormant', on);
   polls(on);
-  if (!on) { renderGoal(); refreshTheme(); }
+  if (!on) { renderGoal(); refreshTheme(THEME_FADE.auto); }
 };
 dino.setEnabled(settings.companion !== false);
 if (settings.panels?.notes) showPanel('notes', true);

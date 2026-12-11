@@ -20,6 +20,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { exists } from './files.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const FOLDER_NAME = 'STET';
@@ -488,19 +489,19 @@ export class Drive {
     }
   }
 
-  /** The screenplays in the STET folder, newest first: [{ id, name, modified, path, dir }] (path: the file
+  /** The screenplays in the STET folder, newest first: [{ id, name, created, modified, path, dir }] (path: the file
    *  on this computer it is, if any; dir: the Project Manager's folder it is in there, if any). */
   async list() {
     try {
       // (the STET folder and the Project Manager's folders inside it)
       const dirs = [await this.folder(), ...Object.values(this.data().dirs || {})];
       const r = await this.json('GET', `${this.urls.api}/files?` + new URLSearchParams({
-        q: `(${dirs.map((d) => `'${q(d)}' in parents`).join(' or ')}) and trashed=false and mimeType!='${FOLDER_MIME}'`, fields: 'files(id,name,modifiedTime,parents)', orderBy: 'modifiedTime desc', pageSize: '200', spaces: 'drive',
+        q: `(${dirs.map((d) => `'${q(d)}' in parents`).join(' or ')}) and trashed=false and mimeType!='${FOLDER_MIME}'`, fields: 'files(id,name,createdTime,modifiedTime,parents)', orderBy: 'modifiedTime desc', pageSize: '200', spaces: 'drive',
       }));
       const byId = new Map(Object.entries(this.data().links || {}).map(([k, v]) => [v.id, k]));
       const dirOf = new Map(Object.entries(this.data().dirs || {}).map(([fid, did]) => [did, fid]));
       return { ok: true, files: (r.files || []).filter((f) => /\.stet$/i.test(f.name)).map((f) => ({
-        id: f.id, name: f.name.replace(/\.stet$/i, ''), modified: f.modifiedTime, here: byId.has(f.id),
+        id: f.id, name: f.name.replace(/\.stet$/i, ''), created: f.createdTime, modified: f.modifiedTime, here: byId.has(f.id),
         path: (this.data().links || {})[byId.get(f.id)]?.path || null, dir: (f.parents || []).map((p) => dirOf.get(p)).find(Boolean) || null,
       })) };
     } catch (e) { return { ok: false, error: e.message }; }
@@ -579,4 +580,3 @@ export class Drive {
   stop() { clearInterval(this.poller); for (const j of this.jobs.values()) clearTimeout(j.timer); this.cancelSignIn(); }
 }
 
-async function exists(p) { try { await fs.access(p); return true; } catch { return false; } }

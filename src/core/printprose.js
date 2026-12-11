@@ -12,7 +12,7 @@ import { linesOf, paginateProse } from './layout.js';
 import { styleRuns } from './model.js';
 import { countWords } from './text.js';
 import {
-  current, withSheet, lineSet, xIn, flushAt, breakText, pageMarks, textWidth,
+  current, withSheet, lineSet, xIn, flushAt, breakText, pageMarks, textWidth, faceOf,
 } from './sheet.js';
 import { UPM, ASCENT, DESCENT } from './metrics.js';
 
@@ -21,7 +21,6 @@ export function baselineIn(h, size) {
   return (h - (ASCENT + DESCENT) / UPM * size) / 2 + ASCENT / UPM * size;
 }
 
-const faceOf = (base, st) => (base && !st.includes(base) ? st + base : st);
 
 /** The lines, highlights and note marks of one laid-out page, `dx` points to the right (a mirrored left-hand page). */
 export function bodyOf(blocks, page, S = current, { highlights = false, comments = false, dx = 0, noteIndex = null, onNote = null } = {}) {

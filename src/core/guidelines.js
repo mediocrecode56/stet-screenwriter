@@ -1,6 +1,8 @@
 // The Revise guidelines: what the writer has told Claude's revision not to flag, learned from the
 // suggestions they set aside. Nothing here touches spelling, which keeps its own dictionary
-// (settings.dictionary); the guidelines live in settings.guidelines, for every screenplay.
+// (settings.dictionary); the guidelines live in settings.guidelines, for every screenplay, and prose
+// keeps its own in settings.guidelinesProse (core/revision.js settingKey()): a habit set aside in a
+// character's lines says nothing about a novel's narration.
 //
 // What is stored is evidence, never rules: each suggestion set aside with +GUIDELINE is kept as a
 // flag (its passage, its kind, the edit Claude wanted, who speaks it, an optional note in the
@@ -334,11 +336,11 @@ export function localDirection(flags = []) {
 }
 
 /** What to ask Claude for the direction: { system, prompt }, or null with no guidelines. */
-export function directionRequest(flags = []) {
+export function directionRequest(flags = [], mode = 'script') {
   const list = promptEntries(flags);
   if (!list.length) return null;
   return {
-    system: 'You describe, for the writer of a screenplay, where their guidelines are taking the language review of their scripts. The review flags grammar errors, non-native constructions and awkward phrasing; each guideline is something the writer set aside ("firm": more than once, so the review now holds it back; "hint": once, so it is still shown, marked; "pattern": a habit the review has noticed; "note": the writer\'s own words). Answer with one sentence of at most 28 words, in plain English, addressed to the writer as "you", that says what kind of thing the review now leaves alone and what it is still learning. Name the kinds of thing (a character\'s dialect, dropped articles, a word you keep), not a list of passages. No preamble, no quotation marks around the sentence, no second sentence.',
+    system: `You describe, for the writer of ${mode === 'prose' ? 'prose (novels, stories, essays)' : 'a screenplay'}, where their guidelines are taking the language review of their ${mode === 'prose' ? 'writing' : 'scripts'}. The review flags grammar errors, non-native constructions and awkward phrasing; each guideline is something the writer set aside ("firm": more than once, so the review now holds it back; "hint": once, so it is still shown, marked; "pattern": a habit the review has noticed; "note": the writer's own words). Answer with one sentence of at most 28 words, in plain English, addressed to the writer as "you", that says what kind of thing the review now leaves alone and what it is still learning. Name the kinds of thing (a character's dialect, dropped articles, a word you keep), not a list of passages. No preamble, no quotation marks around the sentence, no second sentence.`,
     prompt: `The guidelines:\n${list.map((e) => `[${e.level}] ${e.text}`).join('\n')}`,
   };
 }

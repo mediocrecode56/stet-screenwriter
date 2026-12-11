@@ -11,7 +11,7 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
   const log = [];
   let failNext = [], seq = 0, deniedAuth = false;
   const md5 = (b) => crypto.createHash('md5').update(b).digest('hex');
-  const meta = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, md5Checksum: f.bytes ? md5(f.bytes) : undefined, modifiedTime: f.modifiedTime, trashed: !!f.trashed, parents: f.parents || [] });
+  const meta = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, md5Checksum: f.bytes ? md5(f.bytes) : undefined, createdTime: f.createdTime || f.modifiedTime, modifiedTime: f.modifiedTime, trashed: !!f.trashed, parents: f.parents || [] });
   const touch = (f) => { f.modifiedTime = new Date(Date.now() + seq++).toISOString(); };
   const read = (req) => new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
   const send = (res, status, body, type = 'application/json') => {

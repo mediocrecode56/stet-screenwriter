@@ -77,6 +77,13 @@
 }
 @media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur-panel: 0ms; --dur-tl: 0ms; --dur-out: 0ms; --dur-fade: 0ms; } }
 
+/* Light and dark fade into each other (app.js fadeTheme): for --theme-fade every colour eases to the
+   new theme's, and only colours (any other transition waits until it is over). */
+.theme-fading, .theme-fading *, .theme-fading *::before, .theme-fading *::after {
+  transition-property: background-color, color, border-color, outline-color, text-decoration-color, fill, stroke, box-shadow !important;
+  transition-duration: var(--theme-fade, 1s) !important; transition-timing-function: var(--ease-in-out) !important; transition-delay: 0s !important;
+}
+
 :root[data-theme="dark"] {
   --desk: #0f0f0f;
   --page: #1e1e1e;
@@ -1140,23 +1147,18 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 /* A panel's head and foot keep their height in a short window (only the list between them gives way), so their text is never cut off. */
 .rv-head, .panel-foot, .panel-head { flex-shrink: 0; }
 
-/* File > Project Manager: a fixed-size window. A bar (find, which projects, sort, SYNC ALL) over two
-   boxes that scroll on their own: STET's folders on the left, the projects on the right; the chosen
-   project's place on the disk under them. Rows are plain: the cloud (filled: in Google Drive), the name,
-   its kind, where it is, when it changed, and its buttons on the row pointed at or chosen. */
-.pm-dlg { width: min(1080px, 94vw); max-width: min(1080px, 94vw); height: min(680px, 84vh); }
+/* File > Project Manager: a fixed-size window. A bar (find, SYNC ALL) over two boxes that scroll on
+   their own: STET's folders on the left, the projects on the right under their column headings; the
+   chosen project's place on the disk under them. Rows are plain, as a file manager's: the pin (faint
+   until pinned), the cloud (filled: in Google Drive), the name, its kind, where it is, when it was made
+   and changed, and its buttons on the row pointed at or chosen. */
+.pm-dlg { width: min(1180px, 94vw); max-width: min(1180px, 94vw); height: min(680px, 84vh); }
 .dlg .body.pm { padding: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 /* One height for the bar's controls (26 px); Sync All a step quieter, at the end. */
 .pm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
 .pm-bar .grow { flex: 1; }
 .pm-search { box-sizing: border-box; width: 260px; height: 26px; border: 1px solid var(--rule); background: var(--page); padding: 0 8px; font-size: 12px; }
 .pm-search:focus { border-color: var(--rule-strong); outline: 0; }
-.pm-seg { display: flex; height: 26px; box-sizing: border-box; border: 1px solid var(--rule); }
-.pm-seg .tb { padding: 0 12px; font-size: 10px; letter-spacing: .12em; border: 0; }
-.pm-seg .tb + .tb { border-left: 1px solid var(--rule); }
-.pm-seg .tb.cur { background: var(--inv-bg); color: var(--inv-fg); }
-.pm-seg .pm-flip { display: inline-grid; place-items: center; padding: 0 8px; }
-.pm-seg .tb:not(.cur):hover { background: var(--hover-on); color: var(--ink); transition: none; }
 .pm-account { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .pm-syncall { padding: 2px 8px; font-size: 9px; letter-spacing: .14em; }
 .pm-main { flex: 1; display: flex; min-height: 0; }
@@ -1179,40 +1181,59 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 .pm-newf { display: flex; align-items: center; gap: 8px; border: 0; border-top: 1px solid var(--rule); background: none; padding: 9px 12px; font-size: 10px; letter-spacing: .14em; color: var(--ink-2); cursor: default; text-align: left; transition: background-color var(--dur-fast) var(--ease-out); }
 .pm-newf:hover { background: var(--hover-on); color: var(--ink); transition: none; }
 .pm-newf span { display: inline-grid; place-items: center; }
-.pm-listwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
-.pm-list { flex: 1; overflow-y: auto; overflow-x: hidden; outline: 0; }
+.pm-listwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; --c-name: 220px; --c-kind: 64px; --c-where: 200px; --c-created: 100px; --c-modified: 100px; }
+.pm-list { flex: 1; overflow: auto; outline: 0; }
 .pm-list .empty { padding: 24px 16px; color: var(--ink-3); font-size: 12px; }
-.pm-row { display: grid; grid-template-columns: 22px minmax(120px, 1.2fr) 58px minmax(80px, 1.4fr) 92px 70px; align-items: center; gap: 10px; padding: 6px 12px 6px 10px; border-bottom: 1px solid var(--rule); cursor: default; transition: background-color var(--dur-fast) var(--ease-out); }
+/* The headings and the rows share one grid: the pin, the cloud, the five columns as wide as the writer
+   dragged them (--c-*), and the row's buttons. Wider than the list, both scroll sideways together. */
+.pm-grid { display: grid; grid-template-columns: 18px 22px var(--c-name) var(--c-kind) var(--c-where) var(--c-created) var(--c-modified) minmax(52px, 1fr); align-items: center; gap: 8px; padding: 0 12px 0 6px; width: max-content; min-width: 100%; box-sizing: border-box; }
+.pm-headwrap { flex: none; overflow: hidden; border-bottom: 1px solid var(--rule-strong); }
+.pm-h { position: relative; display: flex; align-items: stretch; height: 26px; min-width: 0; }
+.pm-sort { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; font-size: 9px; letter-spacing: .14em; color: var(--ink-3); cursor: pointer; text-align: left; white-space: nowrap; transition: color var(--dur-fast) var(--ease-out); }
+.pm-sort:hover, .pm-h.cur .pm-sort { color: var(--ink); transition: none; }
+.pm-hl { overflow: hidden; text-overflow: ellipsis; }
+.pm-arrow { flex: none; display: inline-grid; place-items: center; }
+.pm-c-created .pm-sort, .pm-c-modified .pm-sort { justify-content: flex-end; }
+/* A column's right edge: a thin rule that darkens under the pointer and drags the column wider. */
+.pm-grip { position: absolute; top: 4px; bottom: 4px; right: -5px; width: 9px; cursor: col-resize; z-index: 1; }
+.pm-grip::after { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 1px; background: var(--rule); transition: background-color var(--dur-fast) var(--ease-out); }
+.pm-grip:hover::after, .pm-head.resizing .pm-grip::after { background: var(--rule-strong); transition: none; }
+.pm-head.resizing, .pm-head.resizing * { cursor: col-resize; }
+.pm-row { position: relative; padding-top: 6px; padding-bottom: 6px; background: var(--page); border-bottom: 1px solid var(--rule); cursor: default; transition: background-color var(--dur-fast) var(--ease-out); }
 .pm-row:hover { background: var(--hover); transition: none; }
 .pm-row.on { background: var(--hover-on); box-shadow: inset 2px 0 0 var(--ink); }
 .pm-row.last-pin { border-bottom-color: var(--rule-strong); }
-/* Custom: where a dragged project lands, a line above or below the row. */
-.pm-list.custom .pm-row { cursor: grab; }
-.pm-row.drop-above { box-shadow: inset 0 2px 0 var(--ink); transition: none; }
-.pm-row.drop-below { box-shadow: inset 0 -2px 0 var(--ink); transition: none; }
+.pm-row.moving { will-change: transform; }
 .pm-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pm-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 12px; }
-.pm-pin { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--ink-2); cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.pm-pin:hover { background: var(--hover-on); color: var(--ink); transition: none; }
+/* The pin: faint on every row, a little clearer on the row pointed at, full once pinned. */
+.pm-pin { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--ink-2); cursor: pointer; opacity: .2; transition: opacity var(--dur-panel) var(--ease-out), color var(--dur-panel) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+.pm-row:hover .pm-pin { opacity: .5; }
+.pm-pin:hover, .pm-pin:focus-visible { opacity: 1; color: var(--ink); background: var(--hover-on); transition: none; }
+.pm-pin.on { opacity: 1; color: var(--ink); }
 .pm-tag { flex: none; font-size: 8px; letter-spacing: .14em; padding: 1px 4px; border: 1px solid var(--rule-strong); }
-.pm-kind { font-size: 9px; letter-spacing: .12em; color: var(--ink-3); }
+.pm-kind { font-size: 9px; letter-spacing: .12em; color: var(--ink-3); overflow: hidden; }
 .pm-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; }
 .pm-in { color: var(--ink-2); margin-right: 6px; padding-right: 6px; border-right: 1px solid var(--rule); }
-.pm-when { color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.pm-made, .pm-when { color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; overflow: hidden; text-overflow: ellipsis; }
 .pm-acts { display: flex; justify-content: flex-end; gap: 2px; }
 .pm-acts .ra + .ra { margin-left: 0; }
 .pm-row:hover .ra, .pm-row.on .ra, .pm-row:focus-within .ra { opacity: 1; }
 .pm-row.missing .pm-label { text-decoration: line-through; color: var(--ink-3); }
 .pm-row.missing .ra { opacity: 1; }
-/* A narrow window: where it is goes first, then its kind, so the row's buttons always stay in reach
-   (the path is in the line under the list). */
-@container (max-width: 640px) {
-  .pm-row { grid-template-columns: 22px minmax(100px, 1fr) 58px 80px 70px; }
-  .pm-row .pm-where { display: none; }
+/* A narrow window: when it was made goes first, then where it is, then its kind, so the row's buttons
+   always stay in reach (the path is in the line under the list). */
+@container (max-width: 860px) {
+  .pm-grid { grid-template-columns: 18px 22px var(--c-name) var(--c-kind) var(--c-where) var(--c-modified) minmax(52px, 1fr); }
+  .pm-c-created { display: none; }
 }
-@container (max-width: 500px) {
-  .pm-row { grid-template-columns: 22px minmax(80px, 1fr) 72px 70px; }
-  .pm-row .pm-kind { display: none; }
+@container (max-width: 750px) {
+  .pm-grid { grid-template-columns: 18px 22px var(--c-name) var(--c-kind) var(--c-modified) minmax(52px, 1fr); }
+  .pm-c-where { display: none; }
+}
+@container (max-width: 560px) {
+  .pm-grid { grid-template-columns: 18px 22px var(--c-name) var(--c-modified) minmax(52px, 1fr); }
+  .pm-c-kind { display: none; }
 }
 .pm-cloud { border: 0; padding: 0; background: none; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
 .pm-cloud:hover:not(:disabled) { background: var(--hover-on); color: var(--ink); }

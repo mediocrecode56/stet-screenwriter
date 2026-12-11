@@ -20,7 +20,7 @@ import path from 'node:path';
 import { atomicWrite } from './files.js';
 import { findClaudeCode, signedIn, reviewChunkCli, askCli, checkFactCli, NO_CLI } from './claude-code.js';
 import { findCodex, codexSignedIn, prepareCodex, reviewChunkCodex, askCodex } from './codex.js';
-import { MODEL, EFFORT, SUMMARY_MODEL, FACT_MODEL, FACT_SYSTEM, SYSTEM_PROMPT, FINDINGS_SCHEMA, factPrompt, parseVerdict, factFinding, claimsOf } from '../core/revision.js';
+import { MODEL, EFFORT, SUMMARY_MODEL, FACT_MODEL, FACT_SYSTEM, systemPrompt, FINDINGS_SCHEMA, factPrompt, parseVerdict, factFinding, claimsOf } from '../core/revision.js';
 
 const CONCURRENCY = 3;
 // Claims checked at once in a section, each by its own small checker (FACT_MODEL with web search).
@@ -114,10 +114,10 @@ export class ClaudeService {
   }
 
   /** Review chunks concurrently; streams one 'review:chunk' event per chunk, then 'review:done'. */
-  async start({ reviewId, chunks, extra }) {
+  async start({ reviewId, chunks, extra, mode }) {
     const ac = new AbortController();
     this.runs.set(reviewId, ac);
-    const systemText = extra ? `${SYSTEM_PROMPT}\n\n${extra}` : SYSTEM_PROMPT;
+    const systemText = [systemPrompt(mode), extra].filter(Boolean).join('\n\n');
     // check: a claim's checker for this way of reaching Claude (none through Codex: it has no search here).
     let review, check = null, cleanup = async () => {};
     // Codex as the backup, set up the first time it is needed.

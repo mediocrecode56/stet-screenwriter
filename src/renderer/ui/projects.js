@@ -1,8 +1,9 @@
 // File > Project Manager: every project on this computer and in the writer's Google Drive, in one
 // window. On the left, STET's own folders (core/projects.js), where projects are filed by dragging
-// them; on the right, the projects in the folder chosen, each with its cloud (filled: in Google Drive),
-// its kind, where it is and when it last changed: the pinned ones first, then by Recent, A–Z or the
-// writer's own order (Custom: dragged into place), any of them reversed. The row's own buttons and its
+// them; on the right, the projects in the folder chosen, as a file manager lists files: columns for the
+// name, the kind, where it is, when it was made and when it last changed, each heading pressed to sort by
+// it (again: the other way) and dragged at its edge to widen it. Each row has its pin (faint until
+// pressed: pinned ones stay first, gliding there) and its cloud (filled: in Google Drive). The row's own buttons and its
 // right-click menu do the rest: rename, move, duplicate, show it or its backups, pin, sync or leave
 // out, take off the list, move to the bin (a second press, as everywhere). One only in Google Drive
 // gets the same, done in Drive. The disk work is the main process's (main/projects.js); the one open in
@@ -14,7 +15,8 @@ import { menuAt, popup } from './commands.js';
 import { STATE_TEXT, cloudMarkup } from './cloud.js';
 import { ago } from '../../core/when.js';
 import { MAC } from '../../core/keys.js';
-import { viewOf, chainOf, pinsOf, MAX_NAME } from '../../core/projects.js';
+import { viewOf, chainOf, pinsOf, kindOf, whereOf, COLUMNS, COL_WIDTH, COL_MIN, COL_MAX, MAX_NAME } from '../../core/projects.js';
+import { reducedMotion, DUR_PAGE, EASE_OUT } from './motion.js';
 
 const BIN = MAC ? 'Trash' : 'Recycle Bin';
 const SHOW = MAC ? 'Show in Finder' : 'Show in Folder';
@@ -38,8 +40,13 @@ const I = {
   locate: icon('M5 1.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM7.5 7.5l3 3'),
   down: icon('M6 1.5v7M3 5.5l3 3 3-3M1.5 10.5h9'),
   pin: icon('M4 1.5h4M4.5 1.5v4l-2 2h7l-2-2v-4M6 7.5v3.5'),
-  flip: icon('M3.5 1.5v9M1.5 8.5l2 2 2-2M8.5 10.5v-9M6.5 3.5l2-2 2 2'),
+  up: '<svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 5.5l3-3 3 3" fill="none" stroke="currentColor" stroke-width="1"/></svg>',
+  dn: '<svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1"/></svg>',
 };
+// The columns: their headings, and which way each sorts first (names from A, dates from the newest).
+const HEAD = { name: 'NAME', kind: 'TYPE', where: 'LOCATION', created: 'CREATED', modified: 'LAST MODIFIED' };
+const FIRST_UP = new Set(['name', 'kind', 'where']);
+const date = (t) => (t ? new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const DRIVE_BIN = 'Google Drive’s Bin';
 
 /**
@@ -49,29 +56,52 @@ const DRIVE_BIN = 'Google Drive’s Bin';
 export async function projectManager(app) {
   const { api } = app;
   let data = null, chosen = null, folder = 'all', sort = null, query = '', msg = '', busy = false;
-  let openBtn = null, closeDlg = null, dragging = null;
+  let openBtn = null, closeDlg = null, dragging = null, widths = { ...COL_WIDTH };
   const say = (text) => { msg = text || ''; status.textContent = msg; status.classList.toggle('on', !!msg); };
 
   // ---- the parts -----------------------------------------------------------------------------
   const search = h('input', { class: 'pm-search', type: 'search', placeholder: 'Find a project', spellcheck: false, 'aria-label': 'Find a project' });
-  // The sort: Recent, A–Z or Custom (the writer's own order, dragged), and the button that reverses it.
-  const sortSeg = h('div', { class: 'pm-seg', role: 'group', 'aria-label': 'Sort' });
-  for (const [v, label, title] of [['recent', 'RECENT', 'The last changed first'], ['name', 'A–Z', 'By name'], ['custom', 'CUSTOM', 'Your own order: drag projects into place']]) {
-    sortSeg.appendChild(h('button', { class: 'tb', 'data-v': v, title, onclick: () => setSort(v, v === sort.by ? sort.reverse : false) }, label));
+  // The headings: a press sorts by the column (again: the other way round); its edge dragged widens it.
+  const head = h('div', { class: 'pm-head pm-grid', role: 'row' }, h('span', { class: 'pm-h-pin' }), h('span', { class: 'pm-h-cloud' }),
+    ...COLUMNS.map((c) => h('div', { class: `pm-h pm-c-${c}`, role: 'columnheader', 'data-c': c },
+      h('button', { class: 'pm-sort', title: `Sort by ${HEAD[c].toLowerCase()} (press again for the other way)`, onclick: () => setSort(c, c === sort.by ? !sort.reverse : false) },
+        h('span', { class: 'pm-hl' }, HEAD[c]), h('span', { class: 'pm-arrow' })),
+      h('span', { class: 'pm-grip', title: 'Drag to widen (double-click: its own width)', 'aria-hidden': 'true' }))),
+    h('span', { class: 'pm-h-acts' }));
+  const headWrap = h('div', { class: 'pm-headwrap' }, head);
+  const setSort = (by, reverse) => { sort = { by, reverse }; glide(() => render()); api.invoke('projects:sort', by, reverse); };
+  for (const grip of head.querySelectorAll('.pm-grip')) {
+    const c = grip.parentElement.dataset.c;
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, w0 = widths[c];
+      head.classList.add('resizing');
+      const move = (m) => { widths[c] = Math.round(Math.max(COL_MIN, Math.min(COL_MAX, w0 + m.clientX - x0))); paintWidths(); };
+      const up = () => {
+        grip.removeEventListener('pointermove', move);
+        head.classList.remove('resizing');
+        if (widths[c] !== w0) api.invoke('projects:width', c, widths[c]);
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('lostpointercapture', up, { once: true });
+    });
+    grip.addEventListener('dblclick', () => { widths[c] = COL_WIDTH[c]; paintWidths(); api.invoke('projects:width', c, null); });
   }
-  const flip = h('button', { class: 'tb pm-flip', title: 'Reverse the order', 'aria-label': 'Reverse the order', 'aria-pressed': 'false', html: I.flip, onclick: () => setSort(sort.by, !sort.reverse) });
-  sortSeg.appendChild(flip);
-  const setSort = (by, reverse) => { sort = { by, reverse }; render(); api.invoke('projects:sort', by, reverse); };
+  const paintWidths = () => { for (const c of COLUMNS) listWrap.style.setProperty(`--c-${c}`, widths[c] + 'px'); };
   const syncAll = h('button', { class: 'btn pm-syncall', onclick: () => doSyncAll() }, 'SYNC ALL');
   const account = h('span', { class: 'pm-account hint' });
   const side = h('nav', { class: 'pm-side', 'aria-label': 'Folders' });
   const newFolder = h('button', { class: 'pm-newf', title: 'A new folder (inside the one chosen)', onclick: () => addFolder() }, h('span', { html: I.add }), 'NEW FOLDER');
   const list = h('div', { class: 'pm-list', role: 'listbox', tabindex: '0', 'aria-label': 'Projects' });
+  list.addEventListener('scroll', () => { headWrap.scrollLeft = list.scrollLeft; }, { passive: true }); // (wide columns: the headings follow)
   const status = h('div', { class: 'pm-status', role: 'status' });
   const detail = h('div', { class: 'pm-detail' });
+  const listWrap = h('div', { class: 'pm-listwrap' }, headWrap, list, status);
   const body = h('div', { class: 'body pm' },
-    h('div', { class: 'pm-bar' }, search, sortSeg, h('span', { class: 'grow' }), account, syncAll),
-    h('div', { class: 'pm-main' }, h('div', { class: 'pm-sidewrap' }, side, newFolder), h('div', { class: 'pm-listwrap' }, list, status)),
+    h('div', { class: 'pm-bar' }, search, h('span', { class: 'grow' }), account, syncAll),
+    h('div', { class: 'pm-main' }, h('div', { class: 'pm-sidewrap' }, side, newFolder), listWrap),
     detail);
 
   search.addEventListener('input', () => { query = search.value; render(); });
@@ -91,7 +121,9 @@ export async function projectManager(app) {
   // ---- loading --------------------------------------------------------------------------------
   const load = async (remote = true) => {
     data = await api.invoke('projects:list', { remote });
-    sort ||= data.sort || { by: 'recent', reverse: false };
+    sort ||= data.sort || { by: 'modified', reverse: false };
+    widths = { ...COL_WIDTH, ...data.widths };
+    paintWidths();
     if (chosen && !data.projects.some((p) => p.key === chosen)) chosen = null;
     if (folder !== 'all' && !data.folders.some((f) => f.id === folder)) folder = 'all';
     render();
@@ -105,7 +137,7 @@ export async function projectManager(app) {
     if (row) paintCloud(row, p);
   });
 
-  const state = () => ({ folders: Object.fromEntries(data.folders.map((f) => [f.id, { name: f.name, parent: f.parent }])), pins: data.pins || {}, order: data.order || [] });
+  const state = () => ({ folders: Object.fromEntries(data.folders.map((f) => [f.id, { name: f.name, parent: f.parent }])), pins: data.pins || {} });
   const shown = () => viewOf(state(), data.projects, { folder, query, sort });
   const pinned = () => pinsOf(state(), folder);
   const viewName = () => (folder === 'all' ? 'All Projects' : data.folders.find((f) => f.id === folder)?.name || '');
@@ -132,10 +164,12 @@ export async function projectManager(app) {
     syncAll.textContent = data.drive.signedIn ? 'SYNC ALL' : 'CONNECT GOOGLE DRIVE';
     syncAll.title = data.drive.signedIn ? 'Send every project on this computer to Google Drive' : 'Sign in to keep your projects in Google Drive';
     syncAll.disabled = busy;
-    for (const b of sortSeg.querySelectorAll('[data-v]')) b.classList.toggle('cur', b.dataset.v === sort.by);
-    flip.classList.toggle('cur', sort.reverse);
-    flip.setAttribute('aria-pressed', String(sort.reverse));
-    flip.title = sort.reverse ? 'Back to the usual order' : { recent: 'Reverse: the oldest first', name: 'Reverse: Z to A', custom: 'Reverse your order' }[sort.by];
+    for (const el of head.querySelectorAll('.pm-h')) {
+      const on = el.dataset.c === sort.by, up = FIRST_UP.has(el.dataset.c) !== sort.reverse;
+      el.classList.toggle('cur', on);
+      el.setAttribute('aria-sort', on ? (up ? 'ascending' : 'descending') : 'none');
+      el.querySelector('.pm-arrow').innerHTML = on ? (up ? I.up : I.dn) : '';
+    }
     renderSide();
     renderList();
     renderDetail();
@@ -177,7 +211,7 @@ export async function projectManager(app) {
       ...data.folders.map((f) => row(f.id, f.name, c[f.id], f.depth, f)),
       ...(data.folders.length ? [] : [h('div', { class: 'pm-tip hint' }, 'Folders sort your projects here and in Google Drive. Your files stay where they are.')]));
   }
-  const clearDrop = () => { for (const el of body.querySelectorAll('.drop, .drop-above, .drop-below')) el.classList.remove('drop', 'drop-above', 'drop-below'); };
+  const clearDrop = () => { for (const el of body.querySelectorAll('.drop')) el.classList.remove('drop'); };
   const canDrop = (id) => {
     if (!dragging) return false;
     if (dragging.folder) return id !== dragging.folder && !(id !== 'all' && chainOf(state(), id).some((c) => c.id === dragging.folder));
@@ -192,7 +226,6 @@ export async function projectManager(app) {
       return;
     }
     const names = new Map(data.folders.map((f) => [f.id, f.name])), pins = pinned();
-    list.classList.toggle('custom', sort.by === 'custom');
     list.replaceChildren(...ps.map((p, i) => {
       const cur = isOpenDoc(p), pin = pins.has(p.key);
       const cloud = h('button', { class: 'pm-cloud rc-cloud', 'aria-label': 'Google Drive' });
@@ -205,46 +238,30 @@ export async function projectManager(app) {
         acts.appendChild(b);
         return b;
       };
-      if (p.where === 'drive') {
-        act('pm-down', 'Download to this computer', I.down, () => download(p));
-        act('pm-more mbtn', 'More', I.more, (b) => { chosen = p.key; markChosen(); popup(b, () => rowItems(p)); });
-      } else if (!p.exists) {
+      if (p.where === 'drive') act('pm-down', 'Download to this computer', I.down, () => download(p));
+      else if (!p.exists) {
         act('pm-locate', 'Find it: show STET where the file is now', I.locate, () => locate(p));
         act('pm-forget', 'Take off the list', I.forget, () => forget(p));
-        act('pm-more mbtn', 'More', I.more, (b) => { chosen = p.key; markChosen(); popup(b, () => rowItems(p)); });
-      } else {
-        act('pm-reveal', SHOW, I.reveal, () => api.invoke('shell:reveal', p.path));
-        act('pm-more mbtn', 'More', I.more, (b) => { chosen = p.key; markChosen(); popup(b, () => rowItems(p)); });
-      }
-      const where = p.where === 'drive' ? 'Google Drive only' : p.dir;
-      const kind = p.where === 'drive' ? 'DRIVE' : p.damaged ? 'DAMAGED' : p.mode === 'prose' ? 'PROSE' : p.exists ? 'SCRIPT' : 'MISSING';
-      const pinBtn = pin ? h('button', { class: 'pm-pin', title: `Pinned to the top of ${viewName()}: click to unpin`, 'aria-label': `Unpin ${p.name}`, html: I.pin }) : null;
-      pinBtn?.addEventListener('click', (e) => { e.stopPropagation(); setPin(p, false); });
-      const lastPin = pin && !pins.has(ps[i + 1]?.key);
-      const row = h('div', { class: 'pm-row' + (p.key === chosen ? ' on' : '') + (p.exists || p.where === 'drive' ? '' : ' missing') + (cur ? ' open' : '') + (pin ? ' pinned' : '') + (lastPin ? ' last-pin' : ''), role: 'option', 'aria-selected': String(p.key === chosen), 'data-key': p.key, draggable: 'true' },
+      } else act('pm-reveal', SHOW, I.reveal, () => api.invoke('shell:reveal', p.path));
+      act('pm-more mbtn', 'More', I.more, (b) => { chosen = p.key; markChosen(); popup(b, () => rowItems(p)); }); // (the same menu as a right-click)
+      // The pin: faint on every row, a press pins it to the top of this view (and the rows glide).
+      const pinBtn = h('button', { class: 'pm-pin' + (pin ? ' on' : ''), title: pin ? `Pinned to the top of ${viewName()}: click to unpin` : `Pin to the top of ${viewName()}`, 'aria-label': `${pin ? 'Unpin' : 'Pin'} ${p.name}`, 'aria-pressed': String(pin), html: I.pin });
+      pinBtn.addEventListener('click', (e) => { e.stopPropagation(); setPin(p, !pin); });
+      const lastPin = pin && !pins.has(ps[i + 1]?.key), here = p.exists || p.where === 'drive';
+      const row = h('div', { class: 'pm-row pm-grid' + (p.key === chosen ? ' on' : '') + (here ? '' : ' missing') + (cur ? ' open' : '') + (pin ? ' pinned' : '') + (lastPin ? ' last-pin' : ''), role: 'option', 'aria-selected': String(p.key === chosen), 'data-key': p.key, draggable: 'true' },
+        pinBtn,
         cloud,
-        h('span', { class: 'pm-name' }, h('span', { class: 'pm-label', title: p.title && p.title !== p.name ? `${p.name} (title: ${p.title})` : p.name }, p.name), cur ? h('span', { class: 'pm-tag cur' }, 'OPEN') : null, pinBtn),
-        h('span', { class: 'pm-kind' }, kind),
-        h('span', { class: 'pm-where hint', title: p.path || '' }, p.folder && folder === 'all' ? h('span', { class: 'pm-in' }, names.get(p.folder)) : null, where),
-        h('span', { class: 'pm-when', title: p.modified ? new Date(p.modified).toLocaleString() : '' }, p.exists || p.where === 'drive' ? (p.modified ? ago(p.modified) : '') : 'missing'),
+        h('span', { class: 'pm-name pm-c-name' }, h('span', { class: 'pm-label', title: p.title && p.title !== p.name ? `${p.name} (title: ${p.title})` : p.name }, p.name), cur ? h('span', { class: 'pm-tag cur' }, 'OPEN') : null),
+        h('span', { class: 'pm-kind pm-c-kind' }, kindOf(p)),
+        h('span', { class: 'pm-where pm-c-where hint', title: p.path || '' }, p.folder && folder === 'all' ? h('span', { class: 'pm-in' }, names.get(p.folder)) : null, whereOf(p)),
+        h('span', { class: 'pm-made pm-c-created', title: p.created ? new Date(p.created).toLocaleString() : '' }, here ? date(p.created) : ''),
+        h('span', { class: 'pm-when pm-c-modified', title: p.modified ? new Date(p.modified).toLocaleString() : '' }, here ? (p.modified ? ago(p.modified) : '') : 'missing'),
         acts);
       row.addEventListener('click', (e) => { if (e.target.closest('[contenteditable="plaintext-only"]')) return; chosen = p.key; markChosen(); list.focus({ preventScroll: true }); });
       row.addEventListener('dblclick', (e) => { if (e.target.closest('.pm-acts, .pm-cloud, [contenteditable="plaintext-only"]')) return; chosen = p.key; openChosen(); });
       row.addEventListener('contextmenu', (e) => { e.preventDefault(); chosen = p.key; markChosen(); menuAt(e.clientX, e.clientY, rowItems(p)); });
       row.addEventListener('dragstart', (e) => { dragging = { project: p, pinned: pin }; chosen = p.key; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.name); row.classList.add('dragging'); });
       row.addEventListener('dragend', () => { dragging = null; row.classList.remove('dragging'); clearDrop(); });
-      // Custom: a project dragged onto another goes above or below it (among the pinned, or the rest).
-      const below = (e) => e.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
-      const canPlace = () => sort.by === 'custom' && dragging?.project && dragging.project.key !== p.key && dragging.pinned === pin;
-      row.addEventListener('dragover', (e) => {
-        if (!canPlace()) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        const b = below(e);
-        if (!row.classList.contains(b ? 'drop-below' : 'drop-above')) { clearDrop(); row.classList.add(b ? 'drop-below' : 'drop-above'); }
-      });
-      row.addEventListener('dragleave', (e) => { if (!row.contains(e.relatedTarget)) row.classList.remove('drop-above', 'drop-below'); });
-      row.addEventListener('drop', (e) => { if (!canPlace()) return; e.preventDefault(); const b = below(e); clearDrop(); place(dragging.project, p, b); dragging = null; });
       return row;
     }));
   }
@@ -390,21 +407,25 @@ export async function projectManager(app) {
     if (d.folder) act('projects:folder-move', d.folder, id);
     else fileIn([d.project], id);
   };
-  /** Custom: `p` dragged above (or below) `target`; the order kept is the view's, top to bottom unreversed. */
-  function place(p, target, after) {
-    const pins = pinned(), mine = pins.has(p.key);
-    const keys = shown().filter((x) => pins.has(x.key) === mine && x.key !== p.key).map((x) => x.key);
-    keys.splice(keys.indexOf(target.key) + (after ? 1 : 0), 0, p.key);
-    const seq = sort.reverse ? keys.reverse() : keys;
-    data.order = [...seq, ...(data.order || []).filter((k) => !seq.includes(k))]; // (at once; the main process keeps the rest in place)
-    renderList();
-    act('projects:arrange', seq);
-  }
   function setPin(p, on) {
     const view = folder;
     data.pins = { ...(data.pins || {}), [view]: on ? [...(data.pins?.[view] || []), p.key] : (data.pins?.[view] || []).filter((k) => k !== p.key) };
-    renderList();
-    act('projects:pin', p.key, view, on);
+    glide(() => renderList());
+    api.invoke('projects:pin', p.key, view, on).then((r) => { if (r && r.ok === false) { say(r.error); load(false); } });
+  }
+  /** A change of order (a pin, a sort), with every row gliding from where it was to where it is now. */
+  function glide(change) {
+    const was = new Map([...list.querySelectorAll('.pm-row')].map((r) => [r.dataset.key, r.getBoundingClientRect().top]));
+    change();
+    if (reducedMotion()) return;
+    for (const r of list.querySelectorAll('.pm-row')) {
+      const dy = (was.get(r.dataset.key) ?? NaN) - r.getBoundingClientRect().top;
+      if (!(Math.abs(dy) >= 1)) continue;
+      r.classList.add('moving'); // (the one going furthest passes over the others)
+      r.style.zIndex = String(Math.round(Math.abs(dy)));
+      r.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: DUR_PAGE * 1.5, easing: EASE_OUT })
+        .finished.then(() => { r.classList.remove('moving'); r.style.zIndex = ''; }, () => {});
+    }
   }
   const move = async (p) => {
     const r = await pathJob(p, 'projects:move');

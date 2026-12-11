@@ -58,7 +58,8 @@ lessons go at the end of their section. Update this file whenever new feedback a
   ends the offers for good. What is still missing afterwards is a small "!" on the button it
   belongs to, with a tooltip that says what is missing and how to get it.
 - Two ways to do the same job (Review, Strict Review) sit side by side, set alike; the usual one
-  is the filled one.
+  is the filled one. They say just REVIEW and STRICT REVIEW, never "Review Script" or "Review Again"
+  (owner, 11 Dec 2026).
 - Show context in plain words (a scene's name, "page 3"), never cryptic codes like "P.3".
 - A View menu item that turns something on or off says what it will do now (Show ... / Hide ...,
   Enter / Leave, Turn On / Turn Off), never a tick beside a fixed name.
@@ -136,6 +137,10 @@ and live in core/format.js; change them only on the owner's word.
   counts reading time: every word at the reader's speed, 238 words a minute by default (the average
   adult's, Brysbaert 2019). Each chapter shows its reading time in the Chapters panel; the panel's
   "N WPM" opens the speeds, and Tools > Reading Speed… takes any speed from 80 to 1000 (owner, 7 Dec 2026).
+- Revise works on prose as it does on screenplays, fitted to it: its own elements in SCOPE (Prose and
+  Dialogue by default; chapter and section titles, quotes and epigraphs on request), CHAPTERS instead of
+  scenes, Claude told it is reading prose (narration, not action lines), and guidelines of its own:
+  what was set aside in screenplays never holds back prose, nor the other way (owner, 11 Dec 2026).
 - Tools > Reading Speed… is one row, − [speed] + words a minute: the buttons step by ten, the field takes
   any speed. No legend, nothing to scroll sideways (owner, 7 Dec 2026).
 
@@ -163,9 +168,13 @@ and live in core/format.js; change them only on the owner's word.
   never leave reach. Delete arms the bin on the chosen row, as everywhere a second press (7 Dec 2026).
 - A menu opened from a window is always in front of it, and Escape closes the menu only, never the
   window under it (owner, 7 Dec 2026).
-- No Synced / Not Synced filters: the cloud on each row says it. The order is RECENT, A–Z or CUSTOM, with
-  a button beside them that reverses any of them; in Custom the writer drags projects into place (a line
-  shows where it lands) and the order is kept (owner, 7 Dec 2026).
+- No Synced / Not Synced filters: the cloud on each row says it. The list is a file manager's: a heading
+  over each column (NAME, TYPE, LOCATION, CREATED, LAST MODIFIED) sorts by it on a press, the other way
+  on a second press (a small arrow says which); each column is dragged wider or narrower at its edge
+  (double-click: its own width again). Sort and widths are kept. No RECENT / A–Z / CUSTOM buttons and no
+  custom order (owner, 11 Dec 2026).
+- Every row has a faint pin before its cloud; a press pins it to the top (it stays full), another unpins
+  it, and the rows glide to their new places rather than jump (owner, 11 Dec 2026).
 - Pin to Top, in All Projects and in each folder separately (each view its own pins): pinned projects stay
   first whatever the order, marked with a pin that unpins on a click (owner, 7 Dec 2026).
 - A project only in Google Drive has the same menu as the others, done in Drive: Open (downloaded, then
@@ -206,6 +215,8 @@ and live in core/format.js; change them only on the owner's word.
 
 ## Process
 
+- Light and dark fade into each other, never cut: one second when the writer switches, a slow three
+  seconds when the schedule turns it by itself (owner, 11 Dec 2026).
 - Startup must feel calm: the window shows once ready and its contents fade up, with no jump. Keep
   that animation exactly when making STET start faster (owner, 0.60.2): the window comes up in the bar
   colour as soon as everything is in place, and the same 280 ms fade plays once the first frame is

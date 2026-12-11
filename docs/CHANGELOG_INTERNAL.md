@@ -4,6 +4,17 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.13 · 11 Dec 2026
+
+Revise for prose, the Project Manager as a file manager, a theme fade, a cleanup pass.
+- `core/revision.js`: forms ('script' | 'prose') with their own element order (`elementOrder`), defaults (`reviewableOf`: prose + speech; chapter/section titles, quotes, epigraphs context unless chosen; no scene break), labels (CHAPTER, PROSE, QUOTE…), words (`wordsOf`) and setting keys (`settingKey`: guidelines / guidelineDirection / reviewTypes, `…Prose` for prose). `systemPrompt(mode)` (`SYSTEM_PROMPT` = script's): a prose intro, narration instead of action lines, dialogue in quotation marks, titles and quoted words only for typos. `buildChunks({ mode })`, chunks carry `mode`, `chunkPrompt` says Manuscript/Screenplay. `FACT_SYSTEM` worded for any writing. Stored findings keep any element type. `ELEMENT_ORDER` removed.
+- `core/guidelines.js` `directionRequest(flags, mode)`. `main/claude.js` `start({ mode })` builds the system prompt per form. `renderer/revision.js`: `mode`, `words`, `setting()`; scope, consent, cards, stages and tooltips follow the form; buttons REVIEW / STRICT REVIEW (no REVIEW SCRIPT / REVIEW AGAIN). `ui/guidelines.js` tabs per form. Tools: Review with Claude…, Strict Review with Claude….
+- `core/projects.js`: `COLUMNS` (name, kind, where, created, modified) replace RECENT/A–Z/CUSTOM; `sort: { by: column, reverse }` (names from A, dates newest first; old 'recent' → modified, 'custom' → modified), `cols` widths (`setWidth`, `widthsOf`, 48–800 px), `kindOf`/`whereOf`. Custom order (`order`, `arrange`) removed. `main/projects.js`: `created` from the file's `meta.created`, else birthtime; Drive `createdTime`; `driveRow()`; IPC `projects:width` replaces `projects:arrange` (preload too).
+- `ui/projects.js`: a heading row sharing one grid with the rows (`.pm-grid`, `--c-*` widths), sort buttons with an arrow and `aria-sort`, `.pm-grip` resizing (pointer capture; double-click resets), the list scrolling sideways with the headings following. A faint `.pm-pin` on every row; `glide()` FLIP-animates rows on pin and sort. Narrow windows drop Created, then Location, then Type. Window 1180 px.
+- Theme: `core/schedule.js` `THEME_FADE` { manual 1000, auto 3000 }; `app.js` `fadeTheme` sets `data-theme` at once and puts `.theme-fading` on the root for the fade (colour transitions only, `!important`); a view transition was tried first but swallowed clicks for its length and applied the theme a frame late. Poll, focus, wake and system changes fade slowly; clicks fast; first paint never.
+- Cleanup: `escapeHtml` (core/text.js) replaces three copies; `exists` exported once from main/files.js; `faceOf` shared from core/sheet.js; `notStarted` (main/cli.js) for Claude Code and Codex; `newTarget()` in app.js for the five "file exists" checks; one ⋯ button per row. Preferences hides screenplay-only fields for prose.
+- Tests: revise-scope (prose), projects (columns, widths, old sorts), schedule (fade times), projects.app (headings, pin, resize), look.app (fade lengths), review/dino adjusted. WinTest: 462 unit + 20 smoke + 116 app + 1 window; web 35.
+
 ## 0.60.12 · 7 Dec 2026
 
 Project Manager: sort, pins, Drive-only projects worked on in Drive, proportions; context menus honour `disabled`.

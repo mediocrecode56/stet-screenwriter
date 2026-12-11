@@ -3,6 +3,9 @@
 // so system clock and time-zone changes are picked up on the next check.
 
 export const DEFAULT_SCHEDULE = { enabled: false, darkAt: '19:00', lightAt: '07:00' };
+/** How long the light and dark themes take to fade into each other, in ms: a second when the writer
+ *  switches, a slow three when the schedule turns it by itself (a sunset, not a light switch). */
+export const THEME_FADE = { manual: 1000, auto: 3000 };
 
 export function parseTime(s) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(s || '');

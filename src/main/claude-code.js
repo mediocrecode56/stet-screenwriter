@@ -11,7 +11,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { MODEL, EFFORT, SUMMARY_MODEL, FACT_MODEL, FINDINGS_SCHEMA } from '../core/revision.js';
-import { exists, runCli, stopped } from './cli.js';
+import { exists, runCli, stopped, notStarted } from './cli.js';
 
 export const NO_CLI = 'Claude Code was not found on this computer. Install the Claude desktop app (or Claude Code) and sign in, then try again.';
 const SIGNED_OUT = 'Claude Code is not signed in. Open Claude (or run `claude` in a terminal), sign in, then try again.';
@@ -105,7 +105,7 @@ export async function reviewChunkCli(cli, cwd, systemFile, chunk, signal, alt = 
   const args = ['-p', '--output-format', 'json', '--model', MODEL, '--effort', EFFORT, '--system-prompt-file', systemFile, '--json-schema', JSON.stringify(FINDINGS_SCHEMA), ...BARE];
   let r;
   try { r = await run(cli, args, { cwd, input: chunk.prompt, signal }); } catch (e) {
-    return { ok: false, error: { code: 'cli', message: `Could not start Claude Code: ${e.message}` } };
+    return notStarted('Claude Code', e);
   }
   const halt = stopped(r, 'Claude Code');
   if (halt) return halt;
@@ -132,7 +132,7 @@ export async function checkFactCli(cli, system, prompt, signal) {
     if (error) return { ok: false, error };
     return typeof res.result === 'string' && res.result.trim() ? { ok: true, text: res.result } : { ok: false, error: { code: 'bad_output', message: 'Claude Code gave no answer.' } };
   } catch (e) {
-    return { ok: false, error: { code: 'cli', message: `Could not start Claude Code: ${e.message}` } };
+    return notStarted('Claude Code', e);
   } finally {
     fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -151,7 +151,7 @@ export async function askCli(cli, { system, prompt }, signal) {
     if (error) return { ok: false, error };
     return typeof res.result === 'string' && res.result.trim() ? { ok: true, text: res.result } : { ok: false, error: { code: 'bad_output', message: 'Claude Code gave no answer.' } };
   } catch (e) {
-    return { ok: false, error: { code: 'cli', message: `Could not start Claude Code: ${e.message}` } };
+    return notStarted('Claude Code', e);
   } finally {
     fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }

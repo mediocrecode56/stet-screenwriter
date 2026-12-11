@@ -84,7 +84,7 @@ test('a review sends a structured request with a progress indicator; one list in
     return { title: /ENGLISH/.test(h.textContent), first: l.bottom <= b.top && l.top - r.top < 16, one: l.height < 16, off: Math.abs((b.left + s.right) / 2 - (r.left + r.right) / 2), gap: b.left - r.left, text: h.querySelector('.rv-line').textContent,
       labels: [...h.querySelectorAll('.rv-run')].map((x) => x.textContent), alike: [Math.abs(b.width - s.width) < 1, b.top === s.top, b.height === s.height, b.right < s.left] }; })()`);
   assert.deepEqual([top.title, top.first, top.one], [false, true, true], 'no title; the status first, on one line');
-  assert.deepEqual(top.labels, ['REVIEW AGAIN', 'STRICT REVIEW']);
+  assert.deepEqual(top.labels, ['REVIEW', 'STRICT REVIEW']);
   assert.deepEqual(top.alike, [true, true, true, true], 'one width, one line, one height, side by side');
   assert.ok(top.off < 1.5 && top.gap >= 16, `centred (${top.off}px off), ${top.gap}px from the edge`);
   assert.match(top.text, /^Reviewed .+ · 4 of 4 open/);

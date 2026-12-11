@@ -145,11 +145,11 @@ test('when AUTO turns the theme, it sees the sun set and rise; a manual switch l
   await app.until(`__stet.dino.c.activity === 'look'`);
   await app.eval(`__stet.settings().schedule = ${JSON.stringify({ enabled: true, darkAt: wall(-1), lightAt: wall(60) })}`);
   await app.eval('window.dispatchEvent(new Event("focus"))'); // the schedule is checked on focus (and every minute)
-  assert.equal(await app.eval('document.documentElement.dataset.theme'), 'dark');
+  assert.equal(await app.eval('__stet.theme()'), 'dark');
   await app.until(`__stet.dino.c.activity === 'nightfall' && !!__stet.dino.c.find('sun')`, { what: 'the sun to go down', timeout: 5000 });
   await app.eval(`__stet.settings().schedule = ${JSON.stringify({ enabled: true, darkAt: wall(60), lightAt: wall(-1) })}`);
   await app.eval('window.dispatchEvent(new Event("focus"))');
-  assert.equal(await app.eval('document.documentElement.dataset.theme'), 'light');
+  assert.equal(await app.eval('__stet.theme()'), 'light');
   await app.until(`__stet.dino.c.activity === 'daybreak'`, { what: 'and come up again', timeout: 5000 });
   await app.eval(`__stet.settings().schedule = { ...__stet.settings().schedule, enabled: false }`);
 });

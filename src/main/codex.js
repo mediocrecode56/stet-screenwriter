@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { FINDINGS_SCHEMA } from '../core/revision.js';
-import { exists, runCli as run, stopped } from './cli.js';
+import { exists, runCli as run, stopped, notStarted } from './cli.js';
 
 // Its own newest model (none is named, so it follows Codex as models come and go) with the least
 // reasoning: measured, that found every planted mistake. The effort is pinned, because the user's
@@ -64,7 +64,7 @@ export async function reviewChunkCodex(cli, dir, schemaFile, systemText, chunk, 
   const input = `${systemText}\n\nAnswer only with the JSON object the output schema describes. Do not run any commands.\n\n${chunk.prompt}`;
   let r;
   try { r = await run(cli, [...QUIET, '-C', dir, '--output-schema', schemaFile, '-o', outFile, '-'], { cwd: dir, input, signal }); } catch (e) {
-    return { ok: false, error: { code: 'cli', message: `Could not start Codex: ${e.message}` } };
+    return notStarted('Codex', e);
   }
   const halt = stopped(r, 'Codex');
   if (halt) return halt;
@@ -94,7 +94,7 @@ export async function askCodex(cli, { system, prompt }, signal) {
     const t = lastLines(r);
     return { ok: false, error: { code: LIMIT.test(t) ? 'rate_limit' : 'cli', message: 'Codex: ' + t } };
   } catch (e) {
-    return { ok: false, error: { code: 'cli', message: `Could not start Codex: ${e.message}` } };
+    return notStarted('Codex', e);
   } finally {
     fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }

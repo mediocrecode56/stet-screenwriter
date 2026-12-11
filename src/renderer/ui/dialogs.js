@@ -8,7 +8,7 @@ import { MAC, macKeys, comboOf, showKeys, unusable, MAX_STEPS, SEQ_MS } from '..
 import { sceneStartsByPage, buildPrintPages, pagesOf, rangeOf, hasTitlePage } from '../../core/printmodel.js';
 import { WheelZoom } from '../../core/wheelzoom.js';
 import { recentCloud } from './cloud.js';
-import { HIGHLIGHT_REACH } from '../../core/model.js';
+import { HIGHLIGHT_REACH, isProse } from '../../core/model.js';
 import { paginate } from '../../core/layout.js';
 import { PAGE } from '../../core/format.js';
 import { current as sheetNow, TRIMS, PRESETS, PRESET_ORDER } from '../../core/sheet.js';
@@ -184,9 +184,10 @@ export async function preferencesDialog(settings, doc, focusOn = false) {
     field('Daily goal', h('div', { class: 'inline' }, daily, h('span', {}, 'words'))),
     field('Weekly goal', h('div', { class: 'inline' }, weekly, h('span', {}, 'words'))),
     field('Updates', h('label', { class: 'chk' }, upd, 'check for a new version when STET starts')),
-    h('div', { class: 'pref-sec' }, 'THIS SCREENPLAY'),
-    field('Character names', h('label', { class: 'chk' }, cap, 'capitalize on first appearance in action')),
-    field('Scene headings', h('label', { class: 'chk' }, dbl, 'two blank lines before')),
+    // (this document's own: prose has no cues or scene headings to set)
+    h('div', { class: 'pref-sec' }, isProse() ? 'THIS MANUSCRIPT' : 'THIS SCREENPLAY'),
+    isProse() ? null : field('Character names', h('label', { class: 'chk' }, cap, 'capitalize on first appearance in action')),
+    isProse() ? null : field('Scene headings', h('label', { class: 'chk' }, dbl, 'two blank lines before')),
     field('Auto backups', h('div', { class: 'inline' }, h('label', { class: 'chk' }, bkOn, 'on'), h('span', {}, 'every'), every, h('span', {}, 'min · keep'), keep, h('span', {}, 'days'))),
   );
   const v = await open({ title: 'PREFERENCES', body, buttons: [{ label: 'Cancel', value: null }, { label: 'Apply', value: true, primary: true }], init: (_, close) => { apply = close; } });

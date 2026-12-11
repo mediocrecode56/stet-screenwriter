@@ -3,7 +3,7 @@
 
 import { HIGHLIGHT_PAPER, HIGHLIGHT_REACH } from './model.js';
 
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+import { escapeHtml as esc } from './text.js';
 // The script font's faces, from `fonts` (a URL ending in /): file, weight, style.
 const FACES = [['Regular', 400, 'normal'], ['Bold', 700, 'normal'], ['Italic', 400, 'italic'], ['BoldItalic', 700, 'italic']];
 

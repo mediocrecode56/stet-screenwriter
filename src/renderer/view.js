@@ -32,7 +32,7 @@ function ver(block) {
   return v;
 }
 
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+import { escapeHtml as esc } from '../core/text.js';
 
 /** A line's text as it is set (gaps: a justified line's widened spaces), its bold/italic/underline/strikethrough runs as spans. */
 function styledLine(b, ls, txt, gaps) {

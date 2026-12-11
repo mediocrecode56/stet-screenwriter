@@ -16,7 +16,9 @@ before(async () => {
 after(() => app?.close());
 
 const anims = (sel) => app.eval(`document.querySelector(${JSON.stringify(sel)}).getAnimations().length`);
-const theme = () => app.eval('document.documentElement.dataset.theme');
+const theme = () => app.eval('__stet.theme()'); // (the theme chosen, at once; the page fades to it: shown())
+const shown = (t) => app.until(`document.documentElement.dataset.theme === '${t}' && !__stet.themeFading()`, { what: `the page faded to ${t}`, timeout: 6000 });
+const fade = () => app.eval(`getComputedStyle(document.documentElement).getPropertyValue('--theme-fade').trim()`);
 const settings = () => app.eval('window.stet.invoke("settings:get")');
 // A time of day `min` minutes from now on the wall clock (not now plus so many hours: on the night the clocks go back, an hour on can read as now).
 const wall = (min) => { const n = new Date(), m = (((n.getHours() * 60 + n.getMinutes() + Math.round(min)) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
@@ -75,9 +77,12 @@ test('the theme switch in the status bar shows the theme; buttons show they are 
   await app.clickOn('#th-light');
   assert.equal(await theme(), 'light');
   assert.ok(await app.eval('document.getElementById("th-light").classList.contains("on")'));
+  await shown('light');
   await app.clickOn('#th-dark');
   assert.equal(await theme(), 'dark');
   assert.ok(await app.eval('document.getElementById("th-dark").classList.contains("on")'));
+  assert.equal(await fade(), '1000ms', 'a switch by hand fades over a second');
+  await shown('dark');
   await app.until(async () => (await settings()).theme === 'dark', { what: 'saved' });
   await app.key('Mod+Shift+L');
   assert.equal(await theme(), 'light');
@@ -113,9 +118,12 @@ test('AUTO applies the scheduled theme at once; a manual pick turns it off; a ti
   await app.send('Emulation.setTimezoneOverride', { timezoneId: 'Etc/GMT' + (h >= 0 ? '+' + h : h) });
   await refocus();
   assert.equal(await theme(), 'dark', 'switched after the zone change');
+  assert.equal(await fade(), '3000ms', 'turned by the schedule: a slow fade');
+  await shown('dark');
   await app.send('Emulation.setTimezoneOverride', { timezoneId: '' });
   await refocus();
   assert.equal(await theme(), 'light');
+  await shown('light'); // (the slow fade over before the next test counts animations)
 });
 
 test('the schedule is kept across a restart and applies at launch; the manual choice waits for AUTO to be turned off', async () => {

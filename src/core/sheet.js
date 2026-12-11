@@ -231,7 +231,7 @@ export function textWidth(text, size, st = '', mono = false) {
 }
 
 /** An element's face combined with the text's own styles. */
-const faceOf = (base, st) => (base && !st.includes(base) ? st + base : st);
+export const faceOf = (base, st) => (base && !st.includes(base) ? st + base : st);
 
 /** Prefix advances of a block (cached): adv[k] is the width of text [0, k) in points. */
 export function advOf(b, S = current) {

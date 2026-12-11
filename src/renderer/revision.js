@@ -10,9 +10,9 @@
 import {
   buildChunks, chunkPrompt, validateFindings, planApply, afterApply, locateAll, shownRange,
   applyUserLists, listsPrompt, estimate, normalize, ignoreEntry, isApplied, sortByText, revisionIgnores,
-  CATEGORIES, CATEGORY_LABEL, DECISION_LABEL, MODEL, reviewTypes, ELEMENT_ORDER, pageRange, outsidePages,
+  CATEGORIES, CATEGORY_LABEL, DECISION_LABEL, MODEL, reviewTypes, elementOrder, reviewableOf, wordsOf, settingKey, pageRange, outsidePages,
 } from '../core/revision.js';
-import { TYPE_LABEL } from '../core/model.js';
+import { TYPE_LABEL, isProse } from '../core/model.js';
 import { macKeys } from '../core/keys.js';
 import { applyGuidelines, guidelinesPrompt, flagOf, addFlag, cleanFlags, flagsKey, localDirection, directionRequest, cleanDirection, NO_GUIDELINES } from '../core/guidelines.js';
 import { pos } from '../core/editor.js';
@@ -26,10 +26,10 @@ const api = window.stet;
 const esc = dlg.esc;
 
 const STAGE = {
-  connecting: 'Sending the script to Claude…',
-  reviewing: 'Claude is reviewing your script…',
-  processing: 'Checking the suggestions…',
-  cancelling: 'Cancelling…',
+  connecting: (t) => `Sending the ${t} to Claude…`,
+  reviewing: (t) => `Claude is reviewing your ${t}…`,
+  processing: () => 'Checking the suggestions…',
+  cancelling: () => 'Cancelling…',
 };
 
 export class Revision {
@@ -84,13 +84,19 @@ export class Revision {
   }
 
   get visible() { return isOpen(this.host); }
+  /** The open document's form: a review, its scope and its guidelines follow it ('script' or 'prose'). */
+  get mode() { return isProse() ? 'prose' : 'script'; }
+  /** What the form calls things: its document, "every" document, its scenes (core/revision.js WORDS). */
+  get words() { return wordsOf(this.mode); }
+  /** A setting kept apart for each form (core/revision.js settingKey()). */
+  setting(name) { return this.getSettings()[settingKey(name, this.mode)]; }
   get doc() { return this.session.doc; }
   get review() { return (this.doc && this.doc.revision && this.doc.revision.review) || null; }
   get findings() { return this.review ? this.review.findings : []; }
   lists() { return { ignored: revisionIgnores((this.doc.revision && this.doc.revision.ignored) || []) }; }
-  /** The writer's guidelines (every screenplay; core/guidelines.js), as flags. */
-  get flags() { return cleanFlags(this.getSettings().guidelines); }
-  async saveFlags(flags) { await this.setSettings({ guidelines: flags }); this.direct(); }
+  /** The writer's guidelines for this form (every screenplay, or all their prose; core/guidelines.js), as flags. */
+  get flags() { return cleanFlags(this.setting('guidelines')); }
+  async saveFlags(flags) { await this.setSettings({ [settingKey('guidelines', this.mode)]: flags }); this.direct(); }
   open() { return this.findings.filter((f) => !f.decision); }
   /** The suggestions the guidelines held back in this review. */
   held() { return this.findings.filter((f) => f.decision === 'held'); }
@@ -99,8 +105,8 @@ export class Revision {
 
   /** The sentence to show now: { text, by: 'claude' | 'codex' | null (a plain count), busy }. */
   direction() {
-    const flags = this.flags, d = this.getSettings().guidelineDirection, fresh = d && d.key === flagsKey(flags) && d.text;
-    if (!directionRequest(flags)) return { text: NO_GUIDELINES, by: null, busy: false };
+    const flags = this.flags, d = this.setting('guidelineDirection'), fresh = d && d.key === flagsKey(flags) && d.text;
+    if (!directionRequest(flags, this.mode)) return { text: NO_GUIDELINES, by: null, busy: false };
     return { text: fresh ? d.text : localDirection(flags), by: fresh ? d.via || null : null, busy: !!this.directing };
   }
 
@@ -112,14 +118,14 @@ export class Revision {
   direct(delay = 1200) {
     clearTimeout(this.directTimer);
     this.directTimer = setTimeout(async () => {
-      const flags = this.flags, key = flagsKey(flags), req = directionRequest(flags), d = this.getSettings().guidelineDirection;
+      const mode = this.mode, flags = this.flags, key = flagsKey(flags), req = directionRequest(flags, mode), d = this.setting('guidelineDirection');
       if (!req || (d && d.key === key) || (this.directing && this.directing.key === key)) return;
       const mine = this.directing = { key };
       if (this.onDirection) this.onDirection();
       const r = await api.invoke('claude:ask', req).catch(() => null);
       const text = r && r.ok ? cleanDirection(r.text) : '';
       // (kept only if the guidelines are still the ones it was written for)
-      if (text && flagsKey(this.flags) === key) await this.setSettings({ guidelineDirection: { text, key, via: r.via || 'claude' } });
+      if (text && this.mode === mode && flagsKey(this.flags) === key) await this.setSettings({ [settingKey('guidelineDirection', mode)]: { text, key, via: r.via || 'claude' } });
       if (this.directing === mine) this.directing = null;
       if (this.onDirection) this.onDirection();
     }, delay);
@@ -159,18 +165,19 @@ export class Revision {
     const viaCli = status.source === 'claude-code';
     const blocks = this.editor.blocks.slice(); // snapshot: blocks are immutable values
     const range = this.pageRange();
-    const types = this.types(), chunks = buildChunks(blocks, { types, skip: this.skipped(), outside: outsidePages(blocks, this.view.pages, range) });
-    if (!chunks.length) { dlg.alertBox('NOTHING TO REVIEW', types.size ? 'There is nothing to review yet in the elements, scenes and pages chosen under SCOPE.' : 'No element is chosen under SCOPE.'); return; }
+    const mode = this.mode, w = this.words;
+    const types = this.types(), chunks = buildChunks(blocks, { mode, types, skip: this.skipped(), outside: outsidePages(blocks, this.view.pages, range) });
+    if (!chunks.length) { dlg.alertBox('NOTHING TO REVIEW', types.size ? `There is nothing to review yet in the elements, ${w.scenes} and pages chosen under SCOPE.` : 'No element is chosen under SCOPE.'); return; }
     const where = range ? (range[0] === range[1] ? ` on page ${range[0]}` : ` on pages ${range[0]}–${range[1]}`) : '';
     const est = estimate(chunks);
     const words = this.editor.words;
     if (!this.getSettings().reviewConsent) {
       const remember = dlg.h('input', { type: 'checkbox' });
       const v = await dlg.open({
-        title: strict ? 'STRICT REVIEW' : 'REVISE', sub: MODEL,
+        title: strict ? 'STRICT REVIEW' : 'REVIEW', sub: MODEL,
         body: dlg.h('div', { class: 'body', style: 'max-width:560px' },
-          dlg.h('p', {}, `Send this screenplay's ${typesText(types)}${where}${range ? '' : ` (about ${words.toLocaleString()} words)`} to Claude for a review? Claude reads it in the language it is written in.`),
-          dlg.h('p', { class: 'hint' }, `${est.requests} request${est.requests === 1 ? '' : 's'}, roughly ${est.inputTokens.toLocaleString()} input tokens plus Claude's reasoning and answers, ${viaCli ? 'through Claude Code on your Claude sign-in (counts toward your plan usage)' : 'billed to your Anthropic API account'}. Scene headings and character names are sent as context; the title page and your notes are not sent. Factual claims are each checked with a few web searches by a smaller model. Nothing in the script changes until you accept a suggestion.`),
+          dlg.h('p', {}, `Send this ${w.doc}'s ${typesText(types, mode)}${where}${range ? '' : ` (about ${words.toLocaleString()} words)`} to Claude for a review? Claude reads it in the language it is written in.`),
+          dlg.h('p', { class: 'hint' }, `${est.requests} request${est.requests === 1 ? '' : 's'}, roughly ${est.inputTokens.toLocaleString()} input tokens plus Claude's reasoning and answers, ${viaCli ? 'through Claude Code on your Claude sign-in (counts toward your plan usage)' : 'billed to your Anthropic API account'}. ${mode === 'prose' ? 'Chapter titles are' : 'Scene headings and character names are'} sent as context; the title page and your notes are not sent. Factual claims are each checked with a few web searches by a smaller model. Nothing in the ${w.text} changes until you accept a suggestion.`),
           strict ? dlg.h('p', { class: 'hint' }, 'A strict review leaves your guidelines out: everything Claude finds is shown.') : null,
           this.findings.length ? dlg.h('p', { class: 'hint' }, 'The current suggestions and your decisions on them will be replaced by the new review.') : null,
           dlg.h('label', { class: 'chk' }, remember, "don't ask again")),
@@ -180,7 +187,7 @@ export class Revision {
       if (remember.checked) this.setSettings({ reviewConsent: true });
     } else if (this.open().length) {
       const n = this.open().length;
-      if (!(await dlg.confirm(strict ? 'STRICT REVIEW' : 'REVIEW AGAIN', `A new review replaces the current suggestions (${n} still undecided) and their decisions.`, 'Review'))) return;
+      if (!(await dlg.confirm(strict ? 'STRICT REVIEW' : 'REVIEW', `A new review replaces the current suggestions (${n} still undecided) and their decisions.`, 'Review'))) return;
     }
     const id = 'r' + Date.now().toString(36);
     const refs = new Map(blocks.map((b) => [b.id, b]));
@@ -190,7 +197,7 @@ export class Revision {
     this.session.touch();
     this.cur = null;
     this.locs = new Map();
-    this.run = { id, chunks, refs, strict, done: 0, failed: new Map(), cancelled: false, finished: false, stage: 'connecting', started: Date.now(), rejected: 0, suppressed: 0, held: 0, facts: 0, fatal: null };
+    this.run = { id, mode, chunks, refs, strict, done: 0, failed: new Map(), cancelled: false, finished: false, stage: 'connecting', started: Date.now(), rejected: 0, suppressed: 0, held: 0, facts: 0, fatal: null };
     this.show(true);
     this.startTicker();
     this.render();
@@ -200,7 +207,7 @@ export class Revision {
 
   send(chunks) {
     const r = this.run;
-    Promise.resolve(api.invoke('review:start', { reviewId: r.id, chunks: chunks.map((c) => ({ index: c.index, prompt: chunkPrompt(c), ids: c.ids.map(({ id, text }) => ({ id, text })) })), extra: [listsPrompt(this.lists()), r.strict ? '' : guidelinesPrompt(this.flags)].filter(Boolean).join('\n\n') }))
+    Promise.resolve(api.invoke('review:start', { reviewId: r.id, mode: r.mode, chunks: chunks.map((c) => ({ index: c.index, prompt: chunkPrompt(c), ids: c.ids.map(({ id, text }) => ({ id, text })) })), extra: [listsPrompt(this.lists()), r.strict ? '' : guidelinesPrompt(this.flags)].filter(Boolean).join('\n\n') }))
       .then(() => { if (this.run === r && !r.finished && r.stage === 'connecting') { r.stage = 'reviewing'; this.renderStatus(); } })
       .catch((e) => this.onDone({ reviewId: r.id, error: { code: 'ipc', message: String(e && e.message || e) } }));
   }
@@ -376,12 +383,12 @@ export class Revision {
     this.decide(f, 'ignored');
   }
 
-  /** Set a suggestion aside as a guideline (every screenplay), with a note in the writer's words if
+  /** Set a suggestion aside as a guideline (every document of this form), with a note in the writer's words if
    *  they want; the guidelines learn from it (core/guidelines.js), so similar ones stop coming up. */
   async addToGuidelines(id, note) {
     const f = this.byId(id);
     if (!f || f.decision) return;
-    const v = note ?? await dlg.prompt('ADD TO GUIDELINES', 'Why it is fine (optional)', '', 'Revise learns from it, in every screenplay.');
+    const v = note ?? await dlg.prompt('ADD TO GUIDELINES', 'Why it is fine (optional)', '', `Revise learns from it, in ${this.words.every}.`);
     if (v == null) return;
     await this.saveFlags(addFlag(this.flags, flagOf(f, { note: v })));
     this.decide(f, 'guideline');
@@ -512,8 +519,8 @@ export class Revision {
       + `<div class="rvc-why" dir="auto">${esc(f.explanation)}</div>`
       + `<div class="mi sp-fix rvc-fix${ok ? '' : ' off'}" role="menuitem" data-act="accept" title="${ok ? `Replace “${esc(f.original)}” with this` : 'The original text is no longer there to replace'}"><span class="rv-new" dir="auto">${esc(f.replacement) || '(remove)'}</span></div>`
       + '<div class="sp-acts"><button class="sp-act" data-act="discard" title="Keep your text; drop this suggestion">DISCARD</button>'
-      + '<button class="sp-act" data-act="ignore" title="Keep your text and never flag this passage again in this screenplay">IGNORE</button>'
-      + '<button class="sp-act" data-act="guide" title="Fine in every screenplay: add to your guidelines, so similar suggestions stop coming up">+GUIDELINE</button></div>';
+      + `<button class="sp-act" data-act="ignore" title="Keep your text and never flag this passage again in this ${this.words.doc}">IGNORE</button>`
+      + `<button class="sp-act" data-act="guide" title="Fine in ${this.words.every}: add to your guidelines, so similar suggestions stop coming up">+GUIDELINE</button></div>`;
     el.addEventListener('mousedown', (e) => e.preventDefault()); // the script keeps the keyboard
     el.addEventListener('mouseenter', () => { clearTimeout(this.cardLeave); this.cardLeave = 0; });
     el.addEventListener('mouseleave', () => this.aimCard(null));
@@ -554,25 +561,26 @@ export class Revision {
 
   // ---- what a review covers ---------------------------------------------------------------
 
-  /** The element types a review checks (every screenplay). */
-  types() { return reviewTypes(this.getSettings().reviewTypes); }
+  /** The element types a review checks (every document of this form). */
+  types() { return reviewTypes(this.setting('reviewTypes'), this.mode); }
   /** The scenes left out of reviews in this screenplay: their headings' block ids. */
   skipped() { return new Set((this.doc && this.doc.revision && this.doc.revision.skip) || []); }
 
   /** The pages reviews cover in this screenplay, [from, to], or null for all of them. */
   pageRange() { return pageRange(this.doc && this.doc.revision && this.doc.revision.pages, this.view.pages.length); }
 
-  /** SCOPE: which elements Revise reviews (every screenplay) and which scenes of this one. */
+  /** SCOPE: which elements Revise reviews (every document of this form) and which scenes (chapters) of this one. */
   async scopeDialog() {
-    const types = this.types(), skip = this.skipped();
+    const mode = this.mode, w = this.words, usual = reviewableOf(mode), types = this.types(), skip = this.skipped();
+    const unit = w.scene[0].toUpperCase() + w.scene.slice(1);
     const row = (label, detail, on, data) => dlg.h('label', { class: 'sc-row', ...data }, dlg.h('input', { type: 'checkbox', checked: on }),
       dlg.h('span', { class: 'sc-main' }, label), detail ? dlg.h('span', { class: 'sc-meta' }, detail) : null);
-    const els = ELEMENT_ORDER.map((t) => row(TYPE_LABEL[t], '', types.has(t), { 'data-t': t, ...(REVIEWABLE_DEFAULT.has(t) ? {} : { title: 'Only a misspelt or wrong word is flagged here; capitals and abbreviations are left alone' }) }));
+    const els = elementOrder(mode).map((t) => row(TYPE_LABEL[t], '', types.has(t), { 'data-t': t, ...(usual.has(t) ? {} : { title: CONTEXT_TIP[mode] }) }));
     const blocks = this.editor.blocks, scenes = [];
     blocks.forEach((b, i) => { if (b.type === 'scene') scenes.push({ b, i }); });
-    const sceneRows = scenes.map(({ b, i }, k) => row(b.text.trim() || 'Untitled scene', `${k + 1} · page ${pageOf(this.view.pages, i, 0) + 1}`, !skip.has(b.id), { 'data-id': b.id }));
+    const sceneRows = scenes.map(({ b, i }, k) => row(b.text.trim() || `Untitled ${w.scene}`, `${k + 1} · page ${pageOf(this.view.pages, i, 0) + 1}`, !skip.has(b.id), { 'data-id': b.id }));
     const count = dlg.h('span', { class: 'sc-count' });
-    const list = dlg.h('div', { class: 'sc-list' }, ...(sceneRows.length ? sceneRows : [dlg.h('div', { class: 'empty' }, 'No scenes yet.')]));
+    const list = dlg.h('div', { class: 'sc-list' }, ...(sceneRows.length ? sceneRows : [dlg.h('div', { class: 'empty' }, `No ${w.scenes} yet.`)]));
     const all = (on) => { for (const r of sceneRows) r.querySelector('input').checked = on; recount(); };
     const recount = () => { const n = sceneRows.filter((r) => r.querySelector('input').checked).length; count.textContent = `${n} of ${sceneRows.length}`; };
     list.addEventListener('change', recount);
@@ -583,12 +591,12 @@ export class Revision {
     const from = num(cur[0]), to = num(cur[1]);
     const pages = dlg.h('div', { class: 'sc-pages' }, 'Pages', from, 'to', to, dlg.h('span', { class: 'sc-meta' }, `of ${nPages}`));
     const body = dlg.h('div', { class: 'body scope' },
-      dlg.h('div', { class: 'sc-k' }, 'ELEMENTS', dlg.h('span', { class: 'sc-note' }, 'every screenplay')),
+      dlg.h('div', { class: 'sc-k' }, 'ELEMENTS', dlg.h('span', { class: 'sc-note' }, w.every)),
       dlg.h('div', { class: 'sc-els' }, ...els),
-      dlg.h('div', { class: 'sc-k' }, 'PAGES', dlg.h('span', { class: 'sc-note' }, 'this screenplay'), dlg.h('span', { class: 'grow' }),
+      dlg.h('div', { class: 'sc-k' }, 'PAGES', dlg.h('span', { class: 'sc-note' }, `this ${w.doc}`), dlg.h('span', { class: 'grow' }),
         dlg.h('button', { class: 'tb', onclick: () => { from.value = 1; to.value = nPages; } }, 'ALL')),
       pages,
-      dlg.h('div', { class: 'sc-k' }, 'SCENES', dlg.h('span', { class: 'sc-note' }, 'this screenplay'), count,
+      dlg.h('div', { class: 'sc-k' }, w.scenes.toUpperCase(), dlg.h('span', { class: 'sc-note' }, `this ${w.doc}`), count,
         dlg.h('span', { class: 'grow' }),
         sceneRows.length ? dlg.h('button', { class: 'tb', onclick: () => all(true) }, 'ALL') : null,
         sceneRows.length ? dlg.h('button', { class: 'tb', onclick: () => all(false) }, 'NONE') : null),
@@ -599,8 +607,8 @@ export class Revision {
     });
     if (!v) return;
     const chosen = els.filter((r) => r.querySelector('input').checked).map((r) => r.dataset.t);
-    const same = chosen.length === REVIEWABLE_DEFAULT.size && chosen.every((t) => REVIEWABLE_DEFAULT.has(t));
-    await this.setSettings({ reviewTypes: same ? null : chosen }); // (the usual three: no setting)
+    const same = chosen.length === usual.size && chosen.every((t) => usual.has(t));
+    await this.setSettings({ [settingKey('reviewTypes', mode)]: same ? null : chosen }); // (the form's usual ones: no setting)
     const off = sceneRows.filter((r) => !r.querySelector('input').checked).map((r) => r.dataset.id);
     const before = [...skip].sort().join(), after = [...off].sort().join();
     const range = pageRange([from.value, to.value], this.view.pages.length);
@@ -648,7 +656,7 @@ export class Revision {
       const sub = r.chunks.length > 1 ? `${r.done} of ${r.chunks.length} sections done` : 'Reviewing in one request';
       return `<div class="rv-progress" role="status" aria-live="polite">
         <div class="rv-indet" aria-hidden="true"><i></i></div>
-        <div class="rv-stage"><span class="rv-stage-t">${STAGE[r.stage] || STAGE.reviewing}</span><span class="rv-el">${elapsed(r.started)}</span></div>
+        <div class="rv-stage"><span class="rv-stage-t">${(STAGE[r.stage] || STAGE.reviewing)(this.words.text)}</span><span class="rv-el">${elapsed(r.started)}</span></div>
         <div class="rv-stage"><span class="hint">${sub} · you can keep writing</span>${r.stage === 'cancelling' ? '' : '<button class="tb" data-act="cancel">CANCEL</button>'}</div></div>`;
     }
     // The last review in one line at the top (all of it in the tooltip), the button centred under it.
@@ -666,7 +674,7 @@ export class Revision {
       if (r && r.rejected) msg += ` · ${r.rejected} unverifiable dropped`;
     } else msg = 'Claude suggests fixes; nothing changes until you accept.';
     // The two reviews side by side, set alike: the usual one, and the strict one that leaves the guidelines out.
-    let html = `<div class="rv-status"><div class="rv-line" title="${esc(msg)}">${esc(msg)}</div><div class="rv-runs"><button class="btn primary rv-run" data-act="run" title="Review the script; what your guidelines cover is held back">${rv ? 'REVIEW AGAIN' : 'REVIEW SCRIPT'}</button><button class="btn rv-run rv-strict" data-act="run-strict" title="Review the script without your guidelines: everything Claude finds is shown (passages ignored in this screenplay stay ignored)">STRICT REVIEW</button></div></div>`;
+    let html = `<div class="rv-status"><div class="rv-line" title="${esc(msg)}">${esc(msg)}</div><div class="rv-runs"><button class="btn primary rv-run" data-act="run" title="Review the ${this.words.doc}; what your guidelines cover is held back">REVIEW</button><button class="btn rv-run rv-strict" data-act="run-strict" title="Review the ${this.words.doc} without your guidelines: everything Claude finds is shown (passages ignored in this ${this.words.doc} stay ignored)">STRICT REVIEW</button></div></div>`;
     if (r && r.fatal) html += `<div class="rv-fail">${esc(r.fatal.message)}</div>`;
     if (r && r.finished && r.failed.size) {
       const first = [...r.failed.values()][0];
@@ -705,7 +713,7 @@ export class Revision {
     const r = this.run;
     if (!body && this.review && (!r || r.finished) && this.review.state === 'complete') body = '<div class="empty">No problems found. The writing reads naturally.</div>';
     const nApply = open.filter((f) => this.canApply(f)).length;
-    const foot = `<div class="rv-foot">${nApply > 1 ? '<button class="tb" data-act="all">ACCEPT ALL…</button>' : ''}<span class="grow"></span><button class="tb" data-act="scope" title="Choose the elements, pages and scenes Revise reviews">SCOPE</button><button class="tb" data-act="guides">GUIDELINES</button><button class="tb" data-act="key">CONNECTION</button></div>`;
+    const foot = `<div class="rv-foot">${nApply > 1 ? '<button class="tb" data-act="all">ACCEPT ALL…</button>' : ''}<span class="grow"></span><button class="tb" data-act="scope" title="Choose the elements, pages and ${this.words.scenes} Revise reviews">SCOPE</button><button class="tb" data-act="guides">GUIDELINES</button><button class="tb" data-act="key">CONNECTION</button></div>`;
     const list = this.host.querySelector('.rv-list');
     const scroll = list ? list.scrollTop : 0;
     const jump = decided.length ? `<button class="rv-jump" data-act="to-decided" title="Go to the decided suggestions">DECIDED · ${decided.length} ↓</button>` : '';
@@ -721,7 +729,7 @@ export class Revision {
     if (!b) return '';
     let k = at.b;
     while (k >= 0 && blocks[k].type !== 'scene') k--;
-    const scene = k < 0 ? 'Before the first scene' : blocks[k].text.trim() || 'Untitled scene';
+    const w = this.words, scene = k < 0 ? `Before the first ${w.scene}` : blocks[k].text.trim() || `Untitled ${w.scene}`;
     const pg = pageOf(this.view.pages, at.b, lineIndexOf(linesOf(b), at.s)) + 1;
     return `<div class="rv-where" title="${esc(scene)} · page ${pg}"><span class="rv-sc">${esc(scene)}</span><span class="rv-pg">PAGE ${pg}</span></div>`;
   }
@@ -735,27 +743,34 @@ export class Revision {
     let actions, note = '';
     if (!f.decision) {
       const ok = this.canApply(f);
-      if (!at) note = '<div class="rv-lost">The original passage can no longer be located in the script.</div>';
-      else if (isApplied(f, at, this.editor.blocks)) note = '<div class="rv-lost">The change is still in the script; accepting keeps it.</div>';
+      if (!at) note = `<div class="rv-lost">The original passage can no longer be located in the ${this.words.text}.</div>`;
+      else if (isApplied(f, at, this.editor.blocks)) note = `<div class="rv-lost">The change is still in the ${this.words.text}; accepting keeps it.</div>`;
       else if (!ok) note = '<div class="rv-lost">The passage has been edited since the review.</div>';
-      actions = `<button class="tb" data-act="accept"${ok ? '' : ' disabled title="The original text is no longer there to replace"'}>ACCEPT</button><button class="tb" data-act="discard" title="Keep your text; drop this suggestion">DISCARD</button><button class="tb" data-act="ignore" title="Keep your text and never flag this passage again in this screenplay">IGNORE</button><button class="tb" data-act="guide" title="Fine in every screenplay: add to your guidelines, so similar suggestions stop coming up">+GUIDELINE</button>`;
+      actions = `<button class="tb" data-act="accept"${ok ? '' : ' disabled title="The original text is no longer there to replace"'}>ACCEPT</button><button class="tb" data-act="discard" title="Keep your text; drop this suggestion">DISCARD</button><button class="tb" data-act="ignore" title="Keep your text and never flag this passage again in this ${this.words.doc}">IGNORE</button><button class="tb" data-act="guide" title="Fine in ${this.words.every}: add to your guidelines, so similar suggestions stop coming up">+GUIDELINE</button>`;
     } else {
-      const extra = f.decision === 'accepted' && !at ? ' · change no longer found in the script' : f.decision === 'held' && f.heldBy ? `: “${esc(f.heldBy)}”` : '';
-      actions = `<span class="rv-dec">${DECISION_LABEL[f.decision]}${extra}</span><button class="tb" data-act="reopen" title="Make this suggestion undecided again (does not change the script)">REOPEN</button>`;
+      const extra = f.decision === 'accepted' && !at ? ` · change no longer found in the ${this.words.text}` : f.decision === 'held' && f.heldBy ? `: “${esc(f.heldBy)}”` : '';
+      actions = `<span class="rv-dec">${DECISION_LABEL[f.decision]}${extra}</span><button class="tb" data-act="reopen" title="Make this suggestion undecided again (does not change the ${this.words.text})">REOPEN</button>`;
     }
     // A press anywhere on the card shows its passage; the buttons on it keep their own jobs (the nearest data-act wins).
-    return `<div class="rv-item k-${f.category} ${cls}" data-id="${esc(f.id)}" data-act="select" title="${at ? 'Show in script' : 'Passage not found'}">
+    return `<div class="rv-item k-${f.category} ${cls}" data-id="${esc(f.id)}" data-act="select" title="${at ? `Show in the ${this.words.text}` : 'Passage not found'}">
       ${head}<div class="rv-diff" dir="auto">${diff}</div>
       <div class="rv-why" dir="auto">${esc(f.explanation)}</div>${note}
       <div class="rv-acts">${actions}</div></div>`;
   }
 }
 
-const REVIEWABLE_DEFAULT = reviewTypes(null);
-const PLURAL = { scene: 'scene headings', action: 'action', character: 'character names', dialogue: 'dialogue', paren: 'parentheticals', transition: 'transitions', shot: 'shots' };
+/** Why an element outside the usual ones is mostly context, in each form. */
+const CONTEXT_TIP = {
+  script: 'Only a misspelt or wrong word is flagged here; capitals and abbreviations are left alone',
+  prose: 'Only a misspelt or wrong word, or an obvious typo, is flagged here: titles and quoted words are left as they are',
+};
+const PLURAL = {
+  scene: 'scene headings', action: 'action', character: 'character names', dialogue: 'dialogue', paren: 'parentheticals', transition: 'transitions', shot: 'shots',
+  prose: 'prose', speech: 'dialogue', quote: 'quotes', section: 'section headings', epigraph: 'epigraphs',
+};
 /** "action, dialogue and parentheticals": the elements a review sends, in plain words. */
-function typesText(types) {
-  const w = ELEMENT_ORDER.filter((t) => types.has(t)).map((t) => PLURAL[t]);
+function typesText(types, mode) {
+  const w = elementOrder(mode).filter((t) => types.has(t)).map((t) => (t === 'scene' && mode === 'prose' ? 'chapter titles' : PLURAL[t]));
   return w.length > 1 ? w.slice(0, -1).join(', ') + ' and ' + w.at(-1) : w[0] || 'nothing';
 }
 
@@ -798,7 +813,7 @@ export async function keyDialog(lead = '') {
     },
   }, ...CONNECTIONS.map(([v, label]) => dlg.h('option', { value: v, selected: st.provider === v }, label)));
   const v = await dlg.open({
-    title: 'CLAUDE CONNECTION', sub: 'your choice is kept · a key is stored encrypted, never in your scripts',
+    title: 'CLAUDE CONNECTION', sub: 'your choice is kept · a key is stored encrypted, never in your files',
     body: dlg.h('div', { class: 'body', style: 'max-width:560px' },
       lead ? dlg.h('p', {}, lead) : null,
       dlg.h('div', { class: 'field' }, dlg.h('label', {}, 'Connect through'), choice),

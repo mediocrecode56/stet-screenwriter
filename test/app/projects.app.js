@@ -213,7 +213,7 @@ test('taken off the list: the file is kept, and Open Recent forgets it', async (
   await app.noDialog();
 });
 
-test('one only in Google Drive has the whole menu; pins stay on top; A–Z reversed; Custom is dragged into place', async () => {
+test('one only in Google Drive has the whole menu; pins stay on top; the columns sort and widen', async () => {
   const stet = [...g.files.values()].find((f) => f.name === 'STET');
   const bytes = [...g.files.values()].find((f) => f.name === 'Grand Hall.stet').bytes;
   g.files.set('cloudy', { id: 'cloudy', name: 'Cloudy.stet', mimeType: 'application/octet-stream', parents: [stet.id], bytes, modifiedTime: new Date().toISOString() });
@@ -232,23 +232,29 @@ test('one only in Google Drive has the whole menu; pins stay on top; A–Z rever
   await app.eval(`[...document.querySelectorAll('.menu .mi')].find((m) => m.textContent.startsWith('Pin to Top')).dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`);
   await app.until(`${row('Cloudy')}?.classList.contains('pinned') && document.querySelector('#overlay .pm-row') === ${row('Cloudy')}`, { what: 'pinned, at the top' });
   assert.equal(await app.eval(`!!(${row('Far')})`), false, 'taken off the list: its copy in Drive is not listed either');
-  // A–Z reversed: Grand Hall would come first, but the pinned one stays on top.
-  await app.eval(`document.querySelector('#overlay .pm-seg [data-v="name"]').click()`);
-  await app.eval(`document.querySelector('#overlay .pm-flip').click()`);
-  await app.until(`JSON.stringify([...document.querySelectorAll('#overlay .pm-row .pm-label')].map((e) => e.textContent).filter((t) => t === 'Cloudy' || t === 'Grand Hall')) === '["Cloudy","Grand Hall"]'`, { what: 'the pinned one on top' });
+  // Sorted by name, Z to A (a heading pressed twice): Grand Hall would come first, but the pinned one stays on top.
+  const order = `JSON.stringify([...document.querySelectorAll('#overlay .pm-row .pm-label')].map((e) => e.textContent).filter((t) => t === 'Cloudy' || t === 'Grand Hall'))`;
+  assert.equal(await app.eval(`!!document.querySelector('#overlay .pm-seg')`), false, 'no Recent / A–Z / Custom buttons');
+  assert.deepEqual(await app.eval(`[...document.querySelectorAll('#overlay .pm-h .pm-hl')].map((e) => e.textContent)`), ['NAME', 'TYPE', 'LOCATION', 'CREATED', 'LAST MODIFIED']);
+  await app.eval(`document.querySelector('#overlay .pm-h[data-c="name"] .pm-sort').click()`);
+  await app.until(`document.querySelector('#overlay .pm-h[data-c="name"]').getAttribute('aria-sort') === 'ascending'`, { what: 'by name, A to Z' });
+  await app.eval(`document.querySelector('#overlay .pm-h[data-c="name"] .pm-sort').click()`);
+  await app.until(`document.querySelector('#overlay .pm-h[data-c="name"]').getAttribute('aria-sort') === 'descending'`, { what: 'by name, Z to A' });
+  await app.until(`${order} === '["Cloudy","Grand Hall"]'`, { what: 'the pinned one on top' });
+  // The faint pin on the row unpins it, and the rows glide to their places.
+  assert.equal(await app.eval(`${row('Grand Hall')}.querySelector('.pm-pin').classList.contains('on')`), false, 'every row has its pin, faint until pinned');
   await app.eval(`${row('Cloudy')}.querySelector('.pm-pin').click()`);
-  await app.until(`JSON.stringify([...document.querySelectorAll('#overlay .pm-row .pm-label')].map((e) => e.textContent).filter((t) => t === 'Cloudy' || t === 'Grand Hall')) === '["Grand Hall","Cloudy"]'`, { what: 'unpinned: Z to A' });
-  // Custom: Cloudy dragged above Grand Hall, and kept.
-  await app.eval(`document.querySelector('#overlay .pm-seg [data-v="custom"]').click()`);
-  await app.eval(`(() => {
-    const dt = new DataTransfer(), a = ${row('Cloudy')}, b = ${row('Grand Hall')}, y = b.getBoundingClientRect().top + 2;
-    a.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }));
-    b.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, clientY: y }));
-    b.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, clientY: y }));
-    a.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }));
-  })()`);
-  await app.until(`JSON.stringify([...document.querySelectorAll('#overlay .pm-row .pm-label')].map((e) => e.textContent).filter((t) => t === 'Cloudy' || t === 'Grand Hall')) === '["Cloudy","Grand Hall"]'`, { what: 'dragged into place' });
-  await app.until(`__stet.api.invoke('projects:list', { remote: false }).then((r) => r.sort.by === 'custom' && r.order[0] === 'drive:cloudy')`, { what: 'the order kept' });
+  await app.until(`${order} === '["Grand Hall","Cloudy"]'`, { what: 'unpinned: Z to A' });
+  await app.until(`__stet.api.invoke('projects:list', { remote: false }).then((r) => r.sort.by === 'name' && r.sort.reverse && !(r.pins.all || []).includes('drive:cloudy'))`, { what: 'the sort and the pin kept' });
+  // Pinned again from its own pin.
+  await app.eval(`${row('Cloudy')}.querySelector('.pm-pin').click()`);
+  await app.until(`${row('Cloudy')}?.querySelector('.pm-pin.on') && ${order} === '["Cloudy","Grand Hall"]'`, { what: 'pinned from the row' });
+  // A column's edge dragged: wider, and kept.
+  const grip = await app.rect(`#overlay .pm-h[data-c="kind"] .pm-grip`);
+  const before = await app.eval(`document.querySelector('#overlay .pm-h[data-c="kind"]').getBoundingClientRect().width`);
+  await app.drag(grip.x, grip.y, grip.x + 60, grip.y);
+  await app.until(`document.querySelector('#overlay .pm-h[data-c="kind"]').getBoundingClientRect().width > ${before + 40}`, { what: 'the column wider' });
+  await app.until(`__stet.api.invoke('projects:list', { remote: false }).then((r) => r.widths.kind > ${before + 40})`, { what: 'the width kept' });
   // Renamed in Google Drive, in place (F2).
   await app.eval(`${row('Cloudy')}.click()`);
   await app.key('F2');

@@ -138,7 +138,8 @@ export async function createBackup(dir, base, json, now = new Date()) {
   return file;
 }
 
-async function exists(p) { try { await fs.access(p); return true; } catch { return false; } }
+/** Whether anything is at `p`. */
+export async function exists(p) { try { await fs.access(p); return true; } catch { return false; } }
 
 export async function listBackups(dir) {
   let names;

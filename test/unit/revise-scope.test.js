@@ -101,3 +101,34 @@ test('the page range is saved in the file and comes back; a bad one is dropped',
     assert.equal(deserialize(JSON.stringify(j)).doc.revision.pages, undefined, JSON.stringify(bad));
   }
 });
+
+test('prose is reviewed as prose: its own elements and defaults, chapter titles as context, its own prompt and settings', async () => {
+  const { reviewTypes: rt, elementOrder, reviewableOf, systemPrompt, settingKey, wordsOf } = await import('../../src/core/revision.js');
+  const { directionRequest } = await import('../../src/core/guidelines.js');
+  assert.deepEqual(elementOrder('prose'), ['scene', 'prose', 'speech', 'quote', 'section', 'epigraph'], 'no scene break: it has no words');
+  assert.deepEqual([...rt(null, 'prose')], ['prose', 'speech'], 'narration and dialogue by default; titles and quoted words are context');
+  assert.deepEqual([...rt(['quote', 'action', 'prose'], 'prose')], ['prose', 'quote'], 'only prose elements');
+  assert.deepEqual([...reviewableOf('script')], ['action', 'dialogue', 'paren'], 'the screenplay keeps its own');
+  const blocks = [
+    { id: 'c', type: 'scene', text: 'One' },
+    { id: 'p', type: 'prose', text: 'She walk to the door.' },
+    { id: 's', type: 'speech', text: '“Who is there?”' },
+    { id: 'q', type: 'quote', text: 'All the world is a stage.' },
+  ];
+  const [c] = buildChunks(blocks, { mode: 'prose', types: rt(null, 'prose') });
+  const p = chunkPrompt(c);
+  assert.match(p, /^Manuscript section 1 of 1/);
+  assert.match(p, /-- \[CHAPTER\] "One"/);
+  assert.match(p, /e1 \[PROSE\] "She walk/);
+  assert.match(p, /e2 \[DIALOGUE\] /);
+  assert.match(p, /-- \[QUOTE\] /, 'a quote is context by default');
+  const sp = systemPrompt('prose');
+  assert.match(sp, /reviewing prose/);
+  assert.match(sp, /Narration is the author's voice/);
+  assert.ok(!/screenplay|action lines|CUT TO/.test(sp.split('Factual claims')[0]), 'nothing about screenplays');
+  assert.match(systemPrompt('script'), /action lines/);
+  assert.equal(settingKey('guidelines', 'prose'), 'guidelinesProse');
+  assert.equal(settingKey('guidelines', 'script'), 'guidelines', 'a screenplay keeps the names it always had');
+  assert.equal(wordsOf('prose').scenes, 'chapters');
+  assert.match(directionRequest([{ text: 'gonna', category: 'awkward', replacement: 'going to', edit: '', note: '', at: 1 }], 'prose').system, /prose/);
+});

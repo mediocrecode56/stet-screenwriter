@@ -35,6 +35,9 @@ export function runCli(cli, args, { cwd, input, signal, timeoutMs = 10 * 60 * 10
   });
 }
 
+/** A program that could not be started at all, as a review's answer says it. */
+export const notStarted = (who, e) => ({ ok: false, error: { code: 'cli', message: `Could not start ${who}: ${e.message}` } });
+
 /** What a run that was stopped answers with, or null when it ran to its end. */
 export function stopped(r, who) {
   if (r.killedBy === 'cancelled') return { ok: false, error: { code: 'cancelled', message: 'Cancelled.' } };

@@ -27,7 +27,7 @@ export function h(tag, attrs = {}, ...kids) {
   return n;
 }
 
-export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export { escapeHtml as esc } from '../../core/text.js';
 
 /**
  * open({ title, sub, body: Node, buttons: [{label, value, primary, disabled}], cls, onKey })

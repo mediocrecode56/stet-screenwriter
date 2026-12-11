@@ -15,7 +15,7 @@
 // text, never to positions alone, so a suggestion is only ever applied to the
 // text it was made for.
 
-import { cueName } from './model.js';
+import { cueName, ALL_TYPES } from './model.js';
 
 // The models, chosen by measuring (docs/DEVELOPING.md, "Which model reviews"): Sonnet 5.5 found every
 // planted mistake, obvious and subtle, and left the characters' voices alone; Haiku 5.5 missed one
@@ -33,15 +33,36 @@ export const CATEGORIES = [...REVIEW_CATEGORIES, 'fact'];
 export const CATEGORY_LABEL = { grammar: 'Grammar Error', non_native: 'Non-Native Construction', awkward: 'Awkward Phrasing', fact: 'Factual Error', spelling: 'Spelling' }; // (spelling: words ignored by Spelling)
 export const CONFIDENCE = ['high', 'medium', 'low'];
 
-// Elements Claude may flag unless the writer chooses others (Revise > What to Review): scene headings,
-// cues, transitions and shots are sent as context only, as they follow their own all-caps conventions.
-export const REVIEWABLE = new Set(['action', 'dialogue', 'paren']);
-export const ELEMENT_ORDER = ['scene', 'action', 'character', 'dialogue', 'paren', 'transition', 'shot'];
-/** The element types a review checks: the writer's choice (settings.reviewTypes), or the usual three. */
-export function reviewTypes(chosen) {
-  if (!Array.isArray(chosen)) return new Set(REVIEWABLE);
-  return new Set(ELEMENT_ORDER.filter((t) => chosen.includes(t)));
+// A review works the same way for both forms ('script' and 'prose', core/model.js), each with its own
+// elements, its own defaults, its own guidelines and its own words. Elements Claude may flag unless the
+// writer chooses others (Revise > SCOPE): in a screenplay, scene headings, cues, transitions and shots
+// are context only (their own all-caps conventions); in prose, chapter and section titles, quotes and
+// epigraphs are (titles, and other writers' words quoted as they were written). A scene break has no words.
+const REVIEWABLE_OF = { script: new Set(['action', 'dialogue', 'paren']), prose: new Set(['prose', 'speech']) };
+const ORDER_OF = {
+  script: ['scene', 'action', 'character', 'dialogue', 'paren', 'transition', 'shot'],
+  prose: ['scene', 'prose', 'speech', 'quote', 'section', 'epigraph'],
+};
+export const REVIEWABLE = REVIEWABLE_OF.script;
+export const modeOf = (mode) => (mode === 'prose' ? 'prose' : 'script');
+/** The elements a review can cover in a form, in the toolbar's order. */
+export const elementOrder = (mode) => ORDER_OF[modeOf(mode)];
+/** The elements a review covers in a form when the writer has chosen none. */
+export const reviewableOf = (mode) => REVIEWABLE_OF[modeOf(mode)];
+/** The element types a review checks: the writer's choice (settings.reviewTypes, or reviewTypesProse), or the form's usual ones. */
+export function reviewTypes(chosen, mode = 'script') {
+  if (!Array.isArray(chosen)) return new Set(reviewableOf(mode));
+  return new Set(elementOrder(mode).filter((t) => chosen.includes(t)));
 }
+/** The words a review uses for its form: the document, its text in short, "every" (the guidelines'), and its scenes. */
+export const WORDS = {
+  script: { doc: 'screenplay', text: 'script', every: 'every screenplay', scene: 'scene', scenes: 'scenes' },
+  prose: { doc: 'manuscript', text: 'text', every: 'all your prose', scene: 'chapter', scenes: 'chapters' },
+};
+export const wordsOf = (mode) => WORDS[modeOf(mode)];
+/** Settings kept apart for each form: the guidelines, their direction and the scope's elements. A
+ *  screenplay keeps the names they always had; prose adds "Prose" to them. */
+export const settingKey = (name, mode) => (modeOf(mode) === 'prose' ? name + 'Prose' : name);
 /** For each block, whether it lies in a scene the writer left out of reviews (`skip`: the scene headings' block ids). */
 export function skippedBlocks(blocks, skip) {
   const out = new Array(blocks.length).fill(false);
@@ -71,14 +92,42 @@ export function outsidePages(blocks, pages, range) {
   for (let p = r[0] - 1; p < r[1]; p++) for (const it of pages[p].items) if (it.bi < out.length) out[it.bi] = false;
   return out;
 }
-const LABEL = { scene: 'SCENE HEADING', action: 'ACTION', character: 'CHARACTER', paren: 'PARENTHETICAL', dialogue: 'DIALOGUE', transition: 'TRANSITION', shot: 'SHOT' };
+const LABEL = {
+  scene: 'SCENE HEADING', action: 'ACTION', character: 'CHARACTER', paren: 'PARENTHETICAL', dialogue: 'DIALOGUE', transition: 'TRANSITION', shot: 'SHOT',
+  prose: 'PROSE', speech: 'DIALOGUE', quote: 'QUOTE', section: 'SECTION', epigraph: 'EPIGRAPH', break: 'SCENE BREAK',
+};
+const labelOf = (type, mode) => (type === 'scene' && modeOf(mode) === 'prose' ? 'CHAPTER' : LABEL[type] || type.toUpperCase());
 
-export const SYSTEM_PROMPT = `You are a line editor reviewing a screenplay for language problems. The screenplay may be written in any language, and the writer may not be a native speaker of it. Your job is to find real problems and propose the smallest possible fix — never to restyle the script.
+const PROMPT_WORDS = {
+  script: {
+    intro: 'You are a line editor reviewing a screenplay for language problems. The screenplay may be written in any language, and the writer may not be a native speaker of it.',
+    main: "the script's action lines",
+    conventions: `- Dialogue is how characters speak. Slang, dialect, contractions, fragments, run-ons, profanity, verbal tics, deliberate errors and informal grammar are usually intentional characterization. Never make dialogue more formal. Flag dialogue only when the wording reads as the writer's English mistake rather than the character's voice, and then usually with low or medium confidence.
+- Action lines follow screenplay convention: present tense, terse, sentence fragments are normal ("Rain. Silence."), character names in capitals when introduced, sound cues in capitals. Do not flag these conventions.
+- Scene headings, character cues, transitions and shots are written in capitals with their own abbreviations (INT., EXT., V.O., O.S., CONT'D, CUT TO:). When one is inside <review>, flag only a misspelt or wrong word in it, never its capitals, abbreviations or layout.
+`,
+    unsaid: 'A screenplay leaves things unsaid on purpose',
+  },
+  prose: {
+    intro: 'You are a line editor reviewing prose (a novel, a story, an essay or a paper) for language problems. It may be written in any language, and the writer may not be a native speaker of it.',
+    main: 'the narration',
+    conventions: `- Dialogue is how characters speak, whether it is a DIALOGUE element or speech in quotation marks within PROSE. Slang, dialect, contractions, fragments, run-ons, profanity, verbal tics, deliberate errors and informal grammar are usually intentional characterization. Never make dialogue more formal. Flag dialogue only when the wording reads as the writer's mistake rather than the character's voice, and then usually with low or medium confidence.
+- Narration is the author's voice: deliberate fragments, long or breathless sentences, unusual rhythm, a first-person narrator's own way of speaking, and a consistent house style of punctuation (dashes, the serial comma or not, the language's own quotation marks) are choices. Do not flag them.
+- Chapter titles and section headings may be fragments or wordplay: when one is inside <review>, flag only a misspelt or wrong word in it. A QUOTE or an EPIGRAPH may cite another writer word for word: flag only an obvious typo in it, never its wording.
+`,
+    unsaid: 'Good prose leaves things unsaid on purpose',
+  },
+};
+
+/** Claude's instructions for a review of one form ('script' or 'prose'). */
+export function systemPrompt(mode = 'script') {
+  const w = PROMPT_WORDS[modeOf(mode)];
+  return `${w.intro} Your job is to find real problems and propose the smallest possible fix — never to restyle the writing.
 
 Languages:
-- Work out the language of each passage yourself and judge it by the grammar, spelling conventions, punctuation and idiom of that language (and of its regional variety, when the script consistently uses one: Brazilian or European Portuguese, Latin American or Peninsular Spanish, British or American English, and so on). Never apply the rules of one language to another.
-- A character may speak another language, or mix languages, on purpose. Review such a passage in its own language; never translate it and never flag it only for not being in the script's main language.
-- Write every explanation in the main language of the script's action lines, so the writer reads it in the language they are writing in.
+- Work out the language of each passage yourself and judge it by the grammar, spelling conventions, punctuation and idiom of that language (and of its regional variety, when the text consistently uses one: Brazilian or European Portuguese, Latin American or Peninsular Spanish, British or American English, and so on). Never apply the rules of one language to another.
+- A character may speak another language, or mix languages, on purpose. Review such a passage in its own language; never translate it and never flag it only for not being in the text's main language.
+- Write every explanation in the main language of ${w.main}, so the writer reads it in the language they are writing in.
 
 Report three kinds of issues:
 - grammar: errors in grammar, verb tense, agreement (subject–verb, gender, number, case), articles, prepositions, pronouns, particles or word forms, and punctuation that affects grammatical correctness.
@@ -86,12 +135,9 @@ Report three kinds of issues:
 - awkward: clumsy or tangled wording, unidiomatic expressions, or word choices that misfire in that language (a word that does not mean what the writer evidently intends, or that no fluent writer would pick for it).
 
 Protect the writer's voice:
-- Dialogue is how characters speak. Slang, dialect, contractions, fragments, run-ons, profanity, verbal tics, deliberate errors and informal grammar are usually intentional characterization. Never make dialogue more formal. Flag dialogue only when the wording reads as the writer's English mistake rather than the character's voice, and then usually with low or medium confidence.
-- Action lines follow screenplay convention: present tense, terse, sentence fragments are normal ("Rain. Silence."), character names in capitals when introduced, sound cues in capitals. Do not flag these conventions.
-- Scene headings, character cues, transitions and shots are written in capitals with their own abbreviations (INT., EXT., V.O., O.S., CONT'D, CUT TO:). When one is inside <review>, flag only a misspelt or wrong word in it, never its capitals, abbreviations or layout.
-- Do not change meaning, tone, emotional intention or a character's personality. Do not flatten distinctive prose into generic English. Unusual is not the same as wrong.
+${w.conventions}- Do not change meaning, tone, emotional intention or a character's personality. Do not flatten distinctive prose into generic English. Unusual is not the same as wrong.
 - When a phrase could be a deliberate stylistic choice, either leave it alone or flag it with low confidence and say in the explanation that it may be intentional.
-- You are checking the language, not editing the story. Do not flag a passage because it could be clearer, simpler, shorter or easier to follow, because it lacks context or explanation, or because you would phrase it differently. A screenplay leaves things unsaid on purpose, and the reader is not expected to understand every line out of context. Flag clarity only when the English itself makes the meaning come out wrong (a misplaced modifier, an ambiguous pronoun that a grammatical fix resolves).
+- You are checking the language, not editing the story. Do not flag a passage because it could be clearer, simpler, shorter or easier to follow, because it lacks context or explanation, or because you would phrase it differently. ${w.unsaid}, and the reader is not expected to understand every line out of context. Flag clarity only when the English itself makes the meaning come out wrong (a misplaced modifier, an ambiguous pronoun that a grammatical fix resolves).
 - If a passage is correct and natural, report nothing for it. An empty list is the right answer for clean text.
 
 For each issue give:
@@ -109,9 +155,11 @@ Factual claims (listed apart, in "claims", never as findings): every statement i
 - original: the shortest span copied character for character from that element that states it (the words a correction would change).
 - claim: the claim as one self-contained sentence, with what the scene makes clear (who, when, where), so it can be checked on its own.
 List at most eight, the most checkable first. Do not judge them: each is checked separately.`;
+}
+export const SYSTEM_PROMPT = systemPrompt('script');
 
-/** A checker's instructions: one claim from a screenplay, checked with web search. */
-export const FACT_SYSTEM = `You check one factual claim made in a screenplay. Search the web for reliable, current sources (official sites, encyclopedias, major news, scientific or government bodies) and decide whether the claim is accurate today. Treat the screenplay's own story as fiction: judge only what it says about the real world. If the scene is set in the past, judge the claim as of that time.
+/** A checker's instructions: one claim from the writing, checked with web search. */
+export const FACT_SYSTEM = `You check one factual claim made in a screenplay, a novel or another piece of writing. Search the web for reliable, current sources (official sites, encyclopedias, major news, scientific or government bodies) and decide whether the claim is accurate today. Treat the work's own story as fiction: judge only what it says about the real world. If the scene is set in the past, judge the claim as of that time.
 
 Answer with one JSON object and nothing else:
 {"verdict": "correct" | "wrong" | "outdated" | "unsure", "replacement": "...", "explanation": "...", "source": "..."}
@@ -214,9 +262,9 @@ function speakerOf(blocks, i) {
   return '';
 }
 
-function describe(blocks, i, id) {
+function describe(blocks, i, id, mode) {
   const b = blocks[i];
-  let label = LABEL[b.type];
+  let label = labelOf(b.type, mode);
   if (b.type === 'dialogue' || b.type === 'paren') {
     const who = speakerOf(blocks, i);
     if (who) label += ` — ${who}`;
@@ -230,7 +278,7 @@ function describe(blocks, i, id) {
  * elements with short ids and carries up to `contextChars` of the preceding
  * text as read-only context.
  */
-export function buildChunks(blocks, { target = 6000, contextChars = 1200, types = REVIEWABLE, skip = null, outside = null } = {}) {
+export function buildChunks(blocks, { target = 6000, contextChars = 1200, mode = 'script', types = reviewableOf(mode), skip = null, outside = null } = {}) {
   const chunks = [];
   // A scene left out, or a block on no page of the chosen range, is not sent at all, not even as context.
   const out = skippedBlocks(blocks, skip);
@@ -249,7 +297,7 @@ export function buildChunks(blocks, { target = 6000, contextChars = 1200, types 
         break;
       }
     }
-    chunks.push(makeChunk(blocks, start, end, contextChars, types, out));
+    chunks.push(makeChunk(blocks, start, end, contextChars, types, out, modeOf(mode)));
     start = end;
   }
   const withText = chunks.filter((c) => c.ids.length);
@@ -257,7 +305,7 @@ export function buildChunks(blocks, { target = 6000, contextChars = 1200, types 
   return withText;
 }
 
-function makeChunk(blocks, start, end, contextChars, types = REVIEWABLE, out = []) {
+function makeChunk(blocks, start, end, contextChars, types, out, mode) {
   const ids = []; // element id -> block id, only reviewable elements with text
   const lines = [];
   let chars = 0;
@@ -267,28 +315,28 @@ function makeChunk(blocks, start, end, contextChars, types = REVIEWABLE, out = [
     if (types.has(b.type)) {
       const id = 'e' + (ids.length + 1);
       ids.push({ id, blockId: b.id, text: b.text, type: b.type, speaker: b.type === 'action' ? '' : speakerOf(blocks, i) });
-      lines.push(describe(blocks, i, id));
+      lines.push(describe(blocks, i, id, mode));
       chars += b.text.length;
     } else {
-      lines.push(describe(blocks, i, '--'));
+      lines.push(describe(blocks, i, '--', mode));
     }
   }
   const ctx = [];
   let used = 0;
   for (let i = start - 1; i >= 0 && used < contextChars; i--) {
     if (!blocks[i].text.trim() || out[i]) continue;
-    ctx.unshift(describe(blocks, i, '--'));
+    ctx.unshift(describe(blocks, i, '--', mode));
     used += blocks[i].text.length;
   }
-  return { start, end, ids, chars, contextLines: ctx, lines };
+  return { start, end, ids, chars, contextLines: ctx, lines, mode };
 }
 
 /** The user message for one chunk. */
 export function chunkPrompt(chunk) {
-  return `Screenplay section ${chunk.index + 1} of ${chunk.total}. Each line is: id [ELEMENT TYPE — speaker] "text as a JSON string". Lines with id "--" are not reviewable.
+  return `${chunk.mode === 'prose' ? 'Manuscript' : 'Screenplay'} section ${chunk.index + 1} of ${chunk.total}. Each line is: id [ELEMENT TYPE — speaker] "text as a JSON string". Lines with id "--" are not reviewable.
 
 <context>
-${chunk.contextLines.join('\n') || '(start of script)'}
+${chunk.contextLines.join('\n') || '(start of the text)'}
 </context>
 
 <review>
@@ -618,7 +666,7 @@ export function reviewFromJSON(r, blocks) {
       decision: x.decision === 'dictionary' ? 'guideline' : DECISIONS.includes(x.decision) ? x.decision : null, // (before 0.37: "in dictionary")
       appliedText: isStr(x.appliedText) ? x.appliedText : null,
       ...(isStr(x.heldBy) && x.heldBy ? { heldBy: x.heldBy.slice(0, 200) } : {}),
-      ...(REVIEWABLE.has(x.type) ? { type: x.type } : {}), ...(isStr(x.speaker) && x.speaker ? { speaker: x.speaker.slice(0, 60) } : {}),
+      ...(ALL_TYPES.includes(x.type) ? { type: x.type } : {}), ...(isStr(x.speaker) && x.speaker ? { speaker: x.speaker.slice(0, 60) } : {}),
       ...(x.guide && typeof x.guide.score === 'number' ? { guide: { score: x.guide.score, notes: Array.isArray(x.guide.notes) ? x.guide.notes.filter(isStr) : [] } } : {}),
     });
   }
@@ -632,7 +680,7 @@ export function estimate(chunks) {
 }
 
 // ---- the writer's ignores in this script -------------------------------------------------
-// (What no screenplay should have flagged is in core/guidelines.js; spelling keeps its own lists.)
+// (What the writer never wants flagged is in core/guidelines.js; spelling keeps its own lists.)
 
 export const normalize = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
 

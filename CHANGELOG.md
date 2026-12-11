@@ -2,6 +2,21 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.13 · 11 Dec 2026
+
+### FEATURES
+
+- Revise now works on prose too: it reads your manuscript as prose, Scope offers its own elements and lists chapters, and prose keeps guidelines of its own, apart from your screenplays'.
+- The review buttons simply say Review and Strict Review. Strict Review is also in the Tools menu.
+- The Project Manager lists projects like a file manager: Name, Type, Location, Created and Last Modified. Click a heading to sort by it, click again for the other way, and drag a heading's edge to make the column wider or narrower.
+- Every project has a faint pin: click it to keep the project at the top, and the list glides into its new order.
+- Light and dark now fade into each other: in a second when you switch, slowly over three when the schedule does it.
+
+### BUGS, PERFORMANCE
+
+- Preferences no longer shows screenplay-only settings while you write prose.
+- Tidier code under the hood, for a steadier app.
+
 ## 0.60.12 · 7 Dec 2026
 
 ### FEATURES

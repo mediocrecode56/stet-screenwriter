@@ -7,17 +7,24 @@
 // folders inside its STET folder. Moving a file on the disk is a separate action (Move to…).
 //
 // State: { folders: { id: { name, parent } }, place: { key: folderId }, known: { key: path },
-//          hidden: { key: true }, pins: { view: [key] }, order: [key], sort: { by, reverse } }.
+//          hidden: { key: true }, pins: { view: [key] }, sort: { by, reverse }, cols: { column: px } }.
 // A key is a file's path as the system compares it (main/drive.js fileKey), or 'drive:<id>' for a
 // project only in Google Drive. A view is 'all' (All Projects) or a folder id: each pins its own.
 
 export const MAX_NAME = 60;
 export const MAX_DEPTH = 6;
 
-export const SORTS = ['recent', 'name', 'custom'];
-const MAX_ORDER = 5000;
+// The list's columns, as a file manager's: each sorts the list when its heading is pressed (again: the
+// other way) and is as wide as the writer drags it. Names, kinds and places sort from A; dates from the
+// newest. `reverse` turns a column's own way round.
+export const COLUMNS = ['name', 'kind', 'where', 'created', 'modified'];
+export const COL_WIDTH = { name: 220, kind: 64, where: 200, created: 100, modified: 100 };
+export const COL_MIN = 48, COL_MAX = 800;
+const DEFAULT_SORT = { by: 'modified', reverse: false };
+// (before 0.60.13: Recent, A–Z and the writer's own order, which is gone)
+const OLD_SORT = { recent: 'modified', custom: 'modified' };
 
-export function emptyState() { return { folders: {}, place: {}, known: {}, hidden: {}, pins: {}, order: [], sort: { by: 'recent', reverse: false } }; }
+export function emptyState() { return { folders: {}, place: {}, known: {}, hidden: {}, pins: {}, sort: { ...DEFAULT_SORT }, cols: {} }; }
 
 /** A state read from disk, with anything malformed dropped (a folder whose parent is gone moves to the top). */
 export function cleanState(raw) {
@@ -36,9 +43,9 @@ export function cleanState(raw) {
   for (const [k, on] of Object.entries(obj(raw.hidden))) if (on === true) s.hidden[k] = true;
   const keys = (a) => [...new Set((Array.isArray(a) ? a : []).filter((k) => typeof k === 'string' && k))];
   for (const [v, ks] of Object.entries(obj(raw.pins))) if ((v === 'all' || s.folders[v]) && keys(ks).length) s.pins[v] = keys(ks);
-  s.order = keys(raw.order).slice(0, MAX_ORDER);
-  const so = obj(raw.sort);
-  s.sort = { by: SORTS.includes(so.by) ? so.by : 'recent', reverse: so.reverse === true };
+  const so = obj(raw.sort), by = OLD_SORT[so.by] || so.by;
+  s.sort = COLUMNS.includes(by) ? { by, reverse: so.reverse === true && so.by !== 'custom' } : { ...DEFAULT_SORT };
+  for (const [c, w] of Object.entries(obj(raw.cols))) if (COLUMNS.includes(c) && Number.isFinite(w)) s.cols[c] = clampWidth(w);
   return s;
 }
 
@@ -55,11 +62,11 @@ export function uniqueName(taken, name) {
 }
 
 const kids = (s, parent) => Object.entries(s.folders).filter(([, f]) => f.parent === parent);
-const clone = (s) => ({ folders: { ...s.folders }, place: { ...s.place }, known: { ...s.known }, hidden: { ...s.hidden }, pins: { ...(s.pins || {}) }, order: [...(s.order || [])], sort: { ...(s.sort || { by: 'recent', reverse: false }) } });
-/** `key` out of every view's pins (and the custom order, with `order`). */
-const unpinAll = (t, key, order = false) => {
+const clone = (s) => ({ folders: { ...s.folders }, place: { ...s.place }, known: { ...s.known }, hidden: { ...s.hidden }, pins: { ...(s.pins || {}) }, sort: { ...(s.sort || DEFAULT_SORT) }, cols: { ...(s.cols || {}) } });
+const clampWidth = (w) => Math.round(Math.max(COL_MIN, Math.min(COL_MAX, w)));
+/** `key` out of every view's pins. */
+const unpinAll = (t, key) => {
   for (const [v, ks] of Object.entries(t.pins)) if (ks.includes(key)) { const r = ks.filter((k) => k !== key); if (r.length) t.pins[v] = r; else delete t.pins[v]; }
-  if (order) t.order = t.order.filter((k) => k !== key);
 };
 
 /** The folders from the top down to `id`: [{ id, name }] ([] for the top, or a folder that isn't there). */
@@ -155,7 +162,7 @@ export function hide(s, key) {
   t.hidden[key] = true;
   delete t.known[key];
   delete t.place[key];
-  unpinAll(t, key, true);
+  unpinAll(t, key);
   return t;
 }
 
@@ -168,7 +175,6 @@ export function retarget(s, fromKey, toKey, file) {
     delete t.known[fromKey];
     delete t.hidden[fromKey];
     for (const [v, ks] of Object.entries(t.pins)) if (ks.includes(fromKey)) t.pins[v] = [...new Set(ks.map((k) => (k === fromKey ? toKey : k)))];
-    if (t.order.includes(fromKey)) t.order = [...new Set(t.order.map((k) => (k === fromKey ? toKey : k)))];
   }
   t.known[toKey] = file;
   delete t.hidden[toKey];
@@ -202,49 +208,46 @@ export function pin(s, view, key, on = true) {
 /** The keys pinned in `view`. */
 export const pinsOf = (s, view) => new Set((s.pins || {})[view] || []);
 
-/** How the lists are sorted: { by: 'recent' | 'name' | 'custom', reverse }. */
+/** How the lists are sorted: by one column (COLUMNS), its own way round or reversed. */
 export function setSort(s, by, reverse = false) {
-  if (!SORTS.includes(by)) return { error: 'Unknown sort.' };
+  if (!COLUMNS.includes(by)) return { error: 'Unknown sort.' };
   const t = clone(s);
   t.sort = { by, reverse: !!reverse };
   return { state: t };
 }
 
-/** The writer's own order (Custom): `seq`, keys in the order wanted (a view's projects, top to bottom
- *  without reversing), takes the places those keys hold in the whole order, so the projects no view
- *  shows keep theirs. Keys not ordered yet join at the end first. */
-export function arrange(s, seq) {
-  const want = [...new Set(seq.filter((k) => typeof k === 'string' && k))];
+/** A column's width, as the writer dragged it (null: back to its own). */
+export function setWidth(s, col, px) {
+  if (!COLUMNS.includes(col)) return { error: 'Unknown column.' };
   const t = clone(s);
-  for (const k of want) if (!t.order.includes(k)) t.order.push(k);
-  const mine = new Set(want), slots = [];
-  t.order.forEach((k, i) => { if (mine.has(k)) slots.push(i); });
-  slots.forEach((slot, i) => { t.order[slot] = want[i]; });
-  t.order = t.order.slice(-MAX_ORDER);
+  if (Number.isFinite(px)) t.cols[col] = clampWidth(px); else delete t.cols[col];
   return { state: t };
 }
 
+/** The columns' widths: the writer's, or their own. */
+export const widthsOf = (s) => Object.fromEntries(COLUMNS.map((c) => [c, (s.cols || {})[c] || COL_WIDTH[c]]));
+
+/** What a project shows in a column, for sorting: its kind and where it is as the list words them. */
+export const kindOf = (p) => (p.where === 'drive' ? 'DRIVE' : p.damaged ? 'DAMAGED' : p.mode === 'prose' ? 'PROSE' : p.exists ? 'SCRIPT' : 'MISSING');
+export const whereOf = (p) => (p.where === 'drive' ? 'Google Drive only' : p.dir || '');
+
 /** The projects a view shows: in `folder` ('all', or a folder id with all inside it), matching `query`
  *  (in its name or path), the ones pinned in that view first, each part sorted as `sort` says
- *  ({ by: 'recent' | 'name' | 'custom', reverse }; Custom: the writer's order, the ones never placed
- *  after it, newest first). Each project: { key, name, path, folder, sync, modified }. */
-export function viewOf(s, projects, { folder = 'all', query = '', sort = s.sort || { by: 'recent' } } = {}) {
+ *  ({ by: a column, reverse }; ties by name). Each project: { key, name, path, folder, sync, created, modified }. */
+export function viewOf(s, projects, { folder = 'all', query = '', sort = s.sort || DEFAULT_SORT } = {}) {
   const inside = folder !== 'all' && s.folders[folder] ? within(s, folder) : null;
   const q = query.trim().toLowerCase();
   const list = projects.filter((p) => (!inside || inside.has(p.folder)) && (!q || p.name.toLowerCase().includes(q) || (p.path || '').toLowerCase().includes(q)));
-  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-  const byRecent = (a, b) => (b.modified || 0) - (a.modified || 0) || byName(a, b);
-  const rank = new Map((s.order || []).map((k, i) => [k, i]));
-  const byCustom = (a, b) => {
-    const x = rank.get(a.key), y = rank.get(b.key);
-    if (x !== undefined && y !== undefined) return x - y;
-    if (x !== undefined || y !== undefined) return x !== undefined ? -1 : 1;
-    return byRecent(a, b);
-  };
-  const cmp = sort.by === 'name' ? byName : sort.by === 'custom' ? byCustom : byRecent;
+  const text = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  const byName = (a, b) => text(a.name, b.name);
+  const newest = (k) => (a, b) => (b[k] || 0) - (a[k] || 0);
+  const cmp = {
+    name: byName, kind: (a, b) => text(kindOf(a), kindOf(b)), where: (a, b) => text(whereOf(a), whereOf(b)),
+    created: newest('created'), modified: newest('modified'),
+  }[COLUMNS.includes(sort.by) ? sort.by : DEFAULT_SORT.by];
   const dir = sort.reverse ? -1 : 1;
   const pins = pinsOf(s, inside ? folder : 'all');
-  return list.sort((a, b) => (pins.has(b.key) - pins.has(a.key)) || dir * cmp(a, b));
+  return list.sort((a, b) => (pins.has(b.key) - pins.has(a.key)) || dir * cmp(a, b) || byName(a, b));
 }
 
 /** How many projects each folder holds, counting those in folders inside it: { id: n, all }. */

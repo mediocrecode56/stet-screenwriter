@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scheduledTheme, effectiveTheme, toAmPm, fromAmPm, label, parseTime } from '../../src/core/schedule.js';
+import { scheduledTheme, effectiveTheme, toAmPm, fromAmPm, label, parseTime, THEME_FADE } from '../../src/core/schedule.js';
 
 const at = (h, m = 0) => new Date(2026, 9, 19, h, m);
 
@@ -46,4 +46,8 @@ test('AM/PM conversion round-trips every minute of the day', () => {
   assert.equal(label('00:05'), '12:05 AM');
   assert.equal(label('12:00'), '12:00 PM');
   assert.equal(label('19:30'), '7:30 PM');
+});
+
+test('the themes fade into each other: a second by hand, a slow three seconds by the schedule', () => {
+  assert.deepEqual(THEME_FADE, { manual: 1000, auto: 3000 });
 });
