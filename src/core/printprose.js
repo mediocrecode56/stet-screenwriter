@@ -10,7 +10,7 @@
 import { lineText } from './format.js';
 import { linesOf, paginateProse } from './layout.js';
 import { styleRuns } from './model.js';
-import { countWords } from './text.js';
+import { countWords, wrapText } from './text.js';
 import {
   current, withSheet, lineSet, xIn, flushAt, breakText, pageMarks, textWidth, faceOf,
 } from './sheet.js';
@@ -20,7 +20,6 @@ import { UPM, ASCENT, DESCENT } from './metrics.js';
 export function baselineIn(h, size) {
   return (h - (ASCENT + DESCENT) / UPM * size) / 2 + ASCENT / UPM * size;
 }
-
 
 /** The lines, highlights and note marks of one laid-out page, `dx` points to the right (a mirrored left-hand page). */
 export function bodyOf(blocks, page, S = current, { highlights = false, comments = false, dx = 0, noteIndex = null, onNote = null } = {}) {
@@ -90,6 +89,14 @@ export function proseTitlePage(tp, S = current, words = 0, { book = false } = {}
     if (st) ln.st = st;
     p.lines.push(ln);
   };
+  // A line too long for the page goes on under itself; returns how much taller that made it.
+  const putCentred = (text, y, size = S.size, st = '') => {
+    const fits = (t) => textWidth(t, size, st, S.mono) <= R - L;
+    const rows = fits(text) ? [text] : wrapText(text, fits);
+    const step = size === S.size ? S.lead : size * 1.25;
+    rows.forEach((t, i) => put(t, 'center', y + i * step, size, st));
+    return (rows.length - 1) * step;
+  };
   const title = (tp.title || '').trim(), credit = (tp.credit || '').trim(), author = (tp.author || '').trim();
   const lineH = S.size * 1.2;
   if (S.preset === 'manuscript' && !book) {
@@ -97,19 +104,19 @@ export function proseTitlePage(tp, S = current, words = 0, { book = false } = {}
     for (const t of (tp.contact || '').split('\n').slice(0, 5)) { put(t.trim(), 'left', y); y += lineH; }
     if (words) put(aboutWords(words), 'right', S.margins.top);
     let my = S.page.h / 2 - S.lead;
-    put(title.toUpperCase(), 'center', my); my += S.lead;
-    put([credit, author].filter(Boolean).join(' '), 'center', my); my += S.lead;
-    if (tp.source) put(tp.source.trim(), 'center', my + S.lead);
+    my += putCentred(title.toUpperCase(), my) + S.lead;
+    my += putCentred([credit, author].filter(Boolean).join(' '), my) + S.lead;
+    if (tp.source) putCentred(tp.source.trim(), my + S.lead);
     return p;
   }
   const big = Math.min(28, Math.round(S.size * 2.2));
   let y = S.margins.top + (S.page.h - S.margins.top - S.margins.bottom) / 4;
-  put(title, 'center', y, big); y += big * 1.25 + S.size * 2;
+  y += putCentred(title, y, big) + big * 1.25 + S.size * 2;
   if (author) {
     if (credit && !book) { put(credit, 'center', y); y += lineH * 1.5; }
-    put(author, 'center', y, Math.round(S.size * 1.3)); y += S.size * 3;
+    y += putCentred(author, y, Math.round(S.size * 1.3)) + S.size * 3;
   }
-  if (tp.source) put(tp.source.trim(), 'center', y, S.size, 'i');
+  if (tp.source) putCentred(tp.source.trim(), y, S.size, 'i');
   if (!book) {
     let cy = S.page.h - S.margins.bottom - 5 * lineH;
     for (const t of (tp.contact || '').split('\n').slice(0, 5)) { put(t.trim(), 'left', cy); cy += lineH; }
@@ -160,32 +167,27 @@ export function buildProsePages(doc, S, opt, parseRange, hasTitlePage) {
 
 function proseNotes(list, S) {
   const pages = [];
-  let p = pageShell(S, 'notes', 0), y = S.margins.top;
-  const bottom = S.page.h - S.margins.bottom, lineH = S.size * 1.3, width = S.textWidth;
-  const add = (text, x, st = '') => { const ln = { x, y, text, h: lineH }; if (st) ln.st = st; p.lines.push(ln); y += lineH; };
+  const top = S.margins.top, bottom = S.page.h - S.margins.bottom, lineH = S.size * 1.3, width = S.textWidth - 18;
+  let p, y;
+  const open = () => { p = pageShell(S, 'notes', 0); y = top; pages.push(p); };
+  const add = (text, x, st = '') => {
+    if (y + lineH > bottom) open(); // (a note longer than a page runs on over the next)
+    const ln = { x, y, text, h: lineH };
+    if (st) ln.st = st;
+    p.lines.push(ln);
+    y += lineH;
+  };
+  open();
   add('Notes', S.margins.inner, 'b');
   y += lineH;
   for (const n of list) {
-    const body = wrapWords(n.text || '(empty note)', width - 18, S);
-    if (y + (body.length + 1) * lineH > bottom) { pages.push(p); p = pageShell(S, 'notes', 0); y = S.margins.top; }
+    const body = wrapText(n.text || '(empty note)', (t) => textWidth(t, S.size, '', S.mono) <= width);
+    // A new page when it would not fit on this one but fits on the next, or has no room here for its number and a line.
+    const need = (body.length + 1) * lineH;
+    if (y + need > bottom && (need <= bottom - top || y + 2 * lineH > bottom)) open();
     add(`[${n.n}] page ${n.page}`, S.margins.inner, 'b');
     for (const t of body) add(t, S.margins.inner + 18);
     y += lineH / 2;
   }
-  pages.push(p);
   return pages;
-}
-
-function wrapWords(text, width, S) {
-  const out = [];
-  for (const para of text.split('\n')) {
-    let line = '';
-    for (const word of para.split(/\s+/)) {
-      if (!word) continue;
-      const t = line ? line + ' ' + word : word;
-      if (line && textWidth(t, S.size, '', S.mono) > width) { out.push(line); line = word; } else line = t;
-    }
-    out.push(line);
-  }
-  return out;
 }

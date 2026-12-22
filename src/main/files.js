@@ -192,15 +192,15 @@ export async function pruneBackups(dir, retentionDays, primaryValid, now = Date.
 
 // ---- crash recovery ------------------------------------------------------------
 
+/** A recovery id: a plain name, never a path that could reach outside the recovery folder. */
+export const safeId = (id) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id);
+const checkId = (id) => { if (!safeId(id)) throw new Error('Invalid recovery id.'); };
+
 /**
  * Recovery snapshots live in <userData>/recovery as <docId>.stet plus a small
  * <docId>.json sidecar. They exist only while a document has changes that are
  * not yet in its real file; a clean save or close removes them.
  */
-/** A recovery id: a plain name, never a path that could reach outside the recovery folder. */
-export const safeId = (id) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id);
-const checkId = (id) => { if (!safeId(id)) throw new Error('Invalid recovery id.'); };
-
 export class Recovery {
   constructor(dir) { this.dir = dir; }
 

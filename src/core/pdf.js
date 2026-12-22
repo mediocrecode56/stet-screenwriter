@@ -7,7 +7,6 @@
 // set 0.2pt tighter, 7pt a character, as Final Draft sets it. Text is encoded as WinAnsi
 // (cp1252); characters outside it become "?", and the one cp1252 character STET Courier lacks
 // (the euro sign) prints in Courier.
-
 //
 // Prose pages (core/printprose.js, `pt: true`) are placed in points and set in Times: the computer's
 // own Times New Roman embedded when it is there and its licence allows embedding (`serif`, read by
@@ -169,42 +168,29 @@ export function buildPdf(pages, { title = '', author = '', creator = 'STET', def
     const boxes = p.box === 'trim' ? ` /TrimBox [0 0 ${W} ${H}] /BleedBox [0 0 ${W} ${H}]` : '';
     kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}]${boxes} /Resources << /Font << ${fonts} >> >> /Contents ${contentId} 0 R >>`));
   }
+  // A face every PDF reader has, and one embedded as TrueType (`style`: 1 bold, 2 italic).
+  const readersOwn = (name) => `<< /Type /Font /Subtype /Type1 /BaseFont /${name} /Encoding /WinAnsiEncoding >>`;
+  const embed = (id, name, bytes, style, { flags, box, slant, metrics, stem, widths }) => {
+    const data = bytesToLatin1(deflate ? deflate(bytes) : bytes);
+    const file = add(`<< /Length ${data.length} /Length1 ${bytes.length}${deflate ? ' /Filter /FlateDecode' : ''} >>\nstream\n${data}\nendstream`);
+    const bold = style & 1, italic = style & 2;
+    const desc = add(`<< /Type /FontDescriptor /FontName /${name} /Flags ${flags + 32 + (italic ? 64 : 0)} /FontBBox [${box}] ` +
+      `/ItalicAngle ${italic ? slant : 0} ${metrics} /StemV ${stem[bold]} /FontFile2 ${file} 0 R >>`);
+    objs[id - 1] = `<< /Type /Font /Subtype /TrueType /BaseFont /${name} /FirstChar 32 /LastChar 255 ` +
+      `/Widths [${widths.join(' ')}] /Encoding /WinAnsiEncoding /FontDescriptor ${desc} 0 R >>`;
+  };
   fontIds.forEach((id, i) => {
     if (i >= 8) {
       // Times: the computer's Times New Roman, embedded, or the reader's own Times.
       const f = i - 8;
-      if (!serifOk || !used.has(i)) { objs[id - 1] = `<< /Type /Font /Subtype /Type1 /BaseFont /${TIMES[f]} /Encoding /WinAnsiEncoding >>`; return; }
-      let data = bytesToLatin1(serif[f]);
-      let filter = '';
-      if (deflate) { data = bytesToLatin1(deflate(serif[f])); filter = ' /Filter /FlateDecode'; }
-      const file = add(`<< /Length ${data.length} /Length1 ${serif[f].length}${filter} >>
-stream
-${data}
-endstream`);
-      const bold = f & 1, italic = f & 2;
-      const desc = add(`<< /Type /FontDescriptor /FontName /${SERIF[f]} /Flags ${2 + 32 + (italic ? 64 : 0)} /FontBBox [-568 -307 2046 1007] ` +
-        `/ItalicAngle ${italic ? -16 : 0} /Ascent 891 /Descent -216 /CapHeight 662 /StemV ${bold ? 136 : 82} /FontFile2 ${file} 0 R >>`);
+      if (!serifOk || !used.has(i)) { objs[id - 1] = readersOwn(TIMES[f]); return; }
       const widths = [];
       for (let c = 32; c <= 255; c++) widths.push(Math.round(charEm(CP_OF.get(c) ?? c, f) * 1000));
-      objs[id - 1] = `<< /Type /Font /Subtype /TrueType /BaseFont /${SERIF[f]} /FirstChar 32 /LastChar 255 ` +
-        `/Widths [${widths.join(' ')}] /Encoding /WinAnsiEncoding /FontDescriptor ${desc} 0 R >>`;
+      embed(id, SERIF[f], serif[f], f, { flags: 2, box: '-568 -307 2046 1007', slant: -16, metrics: '/Ascent 891 /Descent -216 /CapHeight 662', stem: [82, 136], widths });
       return;
     }
-    const base = i < 4 ? EMBEDDED[i] : FONTS[i - 4];
-    if (i >= 4 || !embedded) {
-      objs[id - 1] = `<< /Type /Font /Subtype /Type1 /BaseFont /${FONTS[i % 4]} /Encoding /WinAnsiEncoding >>`;
-      return;
-    }
-    if (!used.has(i)) { objs[id - 1] = `<< /Type /Font /Subtype /Type1 /BaseFont /${FONTS[i]} /Encoding /WinAnsiEncoding >>`; return; }
-    let data = bytesToLatin1(files[i]);
-    let filter = '';
-    if (deflate) { data = bytesToLatin1(deflate(files[i])); filter = ' /Filter /FlateDecode'; }
-    const file = add(`<< /Length ${data.length} /Length1 ${files[i].length}${filter} >>\nstream\n${data}\nendstream`);
-    const bold = i & 1, italic = i & 2;
-    const desc = add(`<< /Type /FontDescriptor /FontName /${base} /Flags ${1 + 32 + (italic ? 64 : 0)} /FontBBox [-100 -310 700 880] ` +
-      `/ItalicAngle ${italic ? -12 : 0} /Ascent 710 /Descent -290 /CapHeight 579 /StemV ${bold ? 140 : 80} /FontFile2 ${file} 0 R >>`);
-    objs[id - 1] = `<< /Type /Font /Subtype /TrueType /BaseFont /${base} /FirstChar 32 /LastChar 255 ` +
-      `/Widths [${Array(224).fill(600).join(' ')}] /Encoding /WinAnsiEncoding /FontDescriptor ${desc} 0 R >>`;
+    if (i >= 4 || !embedded || !used.has(i)) { objs[id - 1] = readersOwn(FONTS[i % 4]); return; }
+    embed(id, EMBEDDED[i], files[i], i, { flags: 1, box: '-100 -310 700 880', slant: -12, metrics: '/Ascent 710 /Descent -290 /CapHeight 579', stem: [80, 140], widths: Array(224).fill(600) });
   });
   objs[catalogId - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
   objs[pagesId - 1] = `<< /Type /Pages /Kids [${kids.map((k) => k + ' 0 R').join(' ')}] /Count ${kids.length} >>`;

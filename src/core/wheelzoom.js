@@ -7,7 +7,7 @@
 // 300 px event can never jump; less than a step is carried over), and leftover
 // travel is dropped after a pause or a change of direction.
 
-export const ZOOM_STEP = 0.05;
+const ZOOM_STEP = 0.05;
 export const ZOOM_MIN = 0.5;
 export const ZOOM_MAX = 2; // (beyond twice the size the layout around the pages breaks)
 const STEP_PX = 50;

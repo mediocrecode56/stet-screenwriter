@@ -4,7 +4,8 @@
 
 import './shim.js';
 import { Editor, pos } from '../../src/core/editor.js';
-import { makeBlock, TYPES, TYPE_LABEL, STYLES, newDocument } from '../../src/core/model.js';
+import { makeBlock, TYPES, TYPE_LABEL, STYLES, newDocument, typesOf, isProse } from '../../src/core/model.js';
+import { useSheet, sheetOf } from '../../src/core/sheet.js';
 import { buildPrintPages } from '../../src/core/printmodel.js';
 import { buildPdf } from '../../src/core/pdf.js';
 import { View } from '../../src/renderer/view.js';
@@ -56,9 +57,11 @@ function load(next, title, place, { saved = true } = {}) {
   doc = next;
   name = baseName(title);
   metaRev = 0;
+  useSheet(sheetOf(doc)); // (a screenplay's page or a prose sheet: its elements and layout follow)
   editor.reset(doc.blocks);
   editor.autoCapitalize = doc.settings.autoCapitalize;
   view.doc = doc;
+  view.measure();
   view.pages = [];
   view.relayout();
   view.refreshTitleFields();
@@ -68,6 +71,7 @@ function load(next, title, place, { saved = true } = {}) {
   view.scroller.scrollTop = 0;
   saver.opened(place, saved);
   placeSheet();
+  renderTypes();
   renderScenes();
   renderTitle();
   input.focus();
@@ -125,17 +129,21 @@ async function save() {
 }
 
 async function saveAs() {
-  const rev = saver.rev(), bytes = await toBytes(doc, editor.blocks), file = fileName(name);
-  if (can.inPlace) {
-    const place = await pickSavePlace(file);
-    if (!place) return false;
-    await place.write(bytes);
-    name = baseName(place.name);
-    saver.savedAs(place, rev);
-  } else {
-    const done = await handOver(bytes, file);
-    if (!done) return false;
-    saver.savedAs(new CopyPlace(file), rev);
+  try {
+    const rev = saver.rev(), bytes = await toBytes(doc, editor.blocks), file = fileName(name);
+    if (can.inPlace) {
+      const place = await pickSavePlace(file);
+      if (!place) return false;
+      await place.write(bytes);
+      name = baseName(place.name);
+      saver.savedAs(place, rev);
+    } else {
+      if (!(await handOver(bytes, file))) return false;
+      saver.savedAs(new CopyPlace(file), rev);
+    }
+  } catch (e) {
+    dlg.alertBox('NOT SAVED', `${e.message || 'It could not be saved.'} Your work is kept in this browser.`);
+    return false;
   }
   await dropDraft(doc.meta.id);
   renderTitle();
@@ -201,7 +209,7 @@ async function reconnect() {
 // ---- commands -------------------------------------------------------------------------------------
 
 const after = () => { input.after(); input.focus(); };
-const typeCmds = TYPES.map((t, i) => ({ id: `type-${t}`, label: TYPE_LABEL[t], keys: `Ctrl+${i + 1}`, run: () => { editor.applyType(t); after(); } }));
+const typeCmds = TYPES.map((t, i) => ({ id: `type-${t}`, label: () => TYPE_LABEL[typesOf()[i]], keys: `Ctrl+${i + 1}`, run: () => { editor.applyType(typesOf()[i]); after(); } })); // (each key: the open document's element in that place)
 const STYLE_LABEL = { b: 'Bold', i: 'Italic', u: 'Underline', s: 'Strikethrough' };
 const styleCmds = STYLES.map((k) => ({ id: `style-${k}`, label: STYLE_LABEL[k], keys: { b: 'Ctrl+B', i: 'Ctrl+I', u: 'Ctrl+U' }[k], run: () => { editor.toggleStyle(k); after(); } }));
 
@@ -259,10 +267,14 @@ function about() {
 // ---- the bars -------------------------------------------------------------------------------------
 
 const press = (el, fn) => el.addEventListener('mousedown', (e) => { e.preventDefault(); if (e.button === 0) fn(); });
-for (const [i, t] of TYPES.entries()) {
-  const b = h('button', { class: 'tb', 'data-t': t, title: `${TYPE_LABEL[t]} (Ctrl+${i + 1})` }, t === 'character' ? 'CHARACTER' : t === 'dialogue' ? 'DIALOGUE' : t === 'transition' ? 'TRANS' : t.toUpperCase());
-  press(b, () => cmd.run(`type-${t}`));
-  $('eltypes').appendChild(b);
+/** The element buttons: a screenplay's, or prose's. */
+function renderTypes() {
+  statusKey = '';
+  $('eltypes').replaceChildren(...typesOf().map((t, i) => {
+    const b = h('button', { class: 'tb', 'data-t': t, title: `${TYPE_LABEL[t]} (Ctrl+${i + 1})` }, isProse() ? TYPE_LABEL[t].toUpperCase() : t === 'transition' ? 'TRANS' : t.toUpperCase());
+    press(b, () => cmd.run(`type-${TYPES[i]}`));
+    return b;
+  }));
 }
 for (const k of STYLES) {
   const b = h('button', { class: 'tb sq st', 'data-s': k, title: STYLE_LABEL[k], html: styleIcon(k) });
@@ -304,7 +316,7 @@ function renderStatus() {
 function renderScenes() {
   if ($('left').hidden) return;
   $('scenes').replaceChildren(...editor.scenes().map((s, i) => {
-    const row = h('div', { class: 'w-scene' }, h('span', { class: 'w-n' }, String(i + 1)), s.text || 'UNTITLED SCENE');
+    const row = h('div', { class: 'w-scene' }, h('span', { class: 'w-n' }, String(i + 1)), s.text || (isProse() ? 'UNTITLED CHAPTER' : 'UNTITLED SCENE'));
     press(row, () => {
       editor.setSel(pos(s.b, 0));
       view.revealCaret(true);

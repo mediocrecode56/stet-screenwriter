@@ -13,13 +13,13 @@ import { blockWords, documentWords, isWordChar, wordLeft, wordRight, escapeRegEx
 import { mergeDirty } from './layout.js';
 import { alignOf, ownAlign } from './sheet.js';
 
-export const NEXT_ON_ENTER = {
+const NEXT_ON_ENTER = {
   scene: 'action', action: 'action', character: 'dialogue', paren: 'dialogue', dialogue: 'action', transition: 'scene', shot: 'action',
   // prose: after anything, a paragraph (a chapter's 'scene' is the one key both share: see nextOnEnter())
   prose: 'prose', speech: 'prose', quote: 'prose', section: 'prose', epigraph: 'prose', break: 'prose',
 };
 /** The element Enter starts after one of `type`. */
-export const nextOnEnter = (type) => (isProse() && type === 'scene' ? 'prose' : NEXT_ON_ENTER[type] || (isProse() ? 'prose' : 'action'));
+const nextOnEnter = (type) => (isProse() && type === 'scene' ? 'prose' : NEXT_ON_ENTER[type] || (isProse() ? 'prose' : 'action'));
 
 // Typographer's quotes, for prose: a quote mark opens after a space, a line's start or an opening
 // bracket or dash, and closes everywhere else.
@@ -511,11 +511,16 @@ export class Editor {
         this.sel = { a: pos(p.b + 1, 0), f: pos(p.b + 1, 0) };
         return;
       }
-      const left = withText(b, b.text.slice(0, p.o).replace(/ +$/, ''), sliceMarks(b.marks, 0, p.o));
-      const rightText = b.text.slice(p.o);
-      const cut = rightText.length - rightText.replace(/^ +/, '').length;
-      const right = sliceBlock(b, p.o + cut, b.text.length);
-      this._splice(p.b, 1, [left, right]);
+      if (p.o === 0) {
+        // At the very start: an empty element opens above, and the text stays the element it was (its
+        // timecode, its place in a review's scope: everything kept by its id).
+        this._splice(p.b, 0, [withAlign(makeBlock(b.type, ''), b.align)]);
+      } else {
+        const left = withText(b, b.text.slice(0, p.o).replace(/ +$/, ''), sliceMarks(b.marks, 0, p.o));
+        const rightText = b.text.slice(p.o);
+        const cut = rightText.length - rightText.replace(/^ +/, '').length;
+        this._splice(p.b, 1, [left, sliceBlock(b, p.o + cut, b.text.length)]);
+      }
       this.sel = { a: pos(p.b + 1, 0), f: pos(p.b + 1, 0) };
     }, { close: true });
   }

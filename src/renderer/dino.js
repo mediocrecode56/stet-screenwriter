@@ -807,9 +807,9 @@ export class Critter {
   has(p) { return !!p && this.props.includes(p); }
   remove(p) { this.props = this.props.filter((q) => q !== p); }
   expire(p, ms) { if (p) p.life = this.now - p.born + ms; }
-  /** Fade a prop out over `ms` and then remove it. */
   /** Let something that grows wither away now. */
   wither(p) { if (p && GROW[p.kind]) { p.grows = true; p.life = this.now - p.born + GROW[p.kind][0] * GROW[p.kind][1] + 50; } }
+  /** Fade a prop out over `ms` and then remove it. */
   fadeOut(p, ms) { if (p && p.fadeOutAt == null) { p.fadeOutAt = this.now; p.fadeMs = ms; } }
   propCols(p) { return (p.art || PROPS[p.kind][0])[0].length; } // (a rock: its own shape)
   restingProp() { return this.props.find((p) => !p.carried && !p.balance && p.y === 0 && !p.vx && ['ball', 'bone', 'leaf', 'pebble', 'coconut'].includes(p.kind)); }

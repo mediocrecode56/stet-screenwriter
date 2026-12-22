@@ -234,7 +234,7 @@ export function textWidth(text, size, st = '', mono = false) {
 export const faceOf = (base, st) => (base && !st.includes(base) ? st + base : st);
 
 /** Prefix advances of a block (cached): adv[k] is the width of text [0, k) in points. */
-export function advOf(b, S = current) {
+function advOf(b, S = current) {
   let a = S.adv.get(b);
   if (a) return a;
   const el = S.el[b.type] || S.el.prose;
@@ -337,7 +337,7 @@ export function ownAlign(type, S = current) {
 }
 
 /** The alignment line i of block b is set with. */
-export function proseAlign(b, S = current) {
+function proseAlign(b, S = current) {
   const e = S.el[b.type] || S.el.prose;
   return b.align || e.align || S.align;
 }

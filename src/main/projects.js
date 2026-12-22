@@ -94,9 +94,12 @@ export class Projects {
 
   /** Everything the Project Manager shows. `remote`: Google Drive asked for the ones only there too. */
   async list({ remote = true } = {}) {
+    // Google Drive first (it can take seconds): what is on this computer is then read as it is now, not as
+    // it was when Drive was asked, so a rename made meanwhile is never shown undone.
+    const account = await this.drive.status();
+    const there = remote && account.signedIn ? await this.drive.list() : null;
     const s = this.state, files = await this.scan();
     const recent = new Map((this.settings.get().recent || []).map((r) => [this.key(r.path), r]));
-    const account = await this.drive.status();
     const projects = await Promise.all(files.map(async (f) => {
       const k = this.key(f), st = await fs.stat(f).catch(() => null), exists = !!st && st.isFile();
       const inf = exists ? await this.info(f, st) : {};
@@ -110,28 +113,19 @@ export class Projects {
       };
     }));
     this.seen = new Set(projects.map((p) => p.key));
-    if (remote) this.remote = new Map();
-    let driveError = null;
-    if (remote && account.signedIn) {
-      const r = await this.drive.list();
-      if (!r.ok) driveError = r.error;
-      else {
-        const here = new Set(projects.filter((p) => p.exists).map((p) => p.key));
-        for (const f of r.files) {
-          // (one taken off the list here is off it in Drive too)
-          if ((f.path && (here.has(this.key(f.path)) || s.hidden[this.key(f.path)])) || s.hidden['drive:' + f.id]) continue;
-          const only = { name: f.name, folder: f.dir, created: Date.parse(f.created) || 0, modified: Date.parse(f.modified) || 0 };
-          this.remote.set(f.id, only);
-          projects.push(driveRow(f.id, only, s));
-        }
+    if (!account.signedIn) this.remote.clear();
+    if (there?.ok) {
+      const here = new Set(projects.filter((p) => p.exists).map((p) => p.key));
+      this.remote.clear();
+      for (const f of there.files) {
+        if (f.path && (here.has(this.key(f.path)) || s.hidden[this.key(f.path)])) continue; // (one taken off the list here is off it in Drive too)
+        this.remote.set(f.id, { name: f.name, folder: f.dir, created: Date.parse(f.created) || 0, modified: Date.parse(f.modified) || 0 });
       }
     }
-    if (!account.signedIn) this.remote.clear();
-    if (!remote) for (const [id, f] of this.remote) { // (the ones only in Drive, as Drive last said)
-      if (s.hidden['drive:' + id] || projects.some((p) => p.key === 'drive:' + id)) continue;
-      projects.push(driveRow(id, f, s));
-    }
+    // The ones only in Drive, as Drive last said (now, or before it stopped answering).
+    for (const [id, f] of this.remote) if (!s.hidden['drive:' + id]) projects.push(driveRow(id, f, s));
     for (const p of projects) this.seen.add(p.key);
+    const driveError = there && !there.ok ? there.error : null;
     return { projects, folders: P.folderList(s), counts: P.counts(s, projects), pins: s.pins, sort: s.sort, widths: P.widthsOf(s), drive: account, driveError, defaultDir: this.defaultDir(), current: this.current() };
   }
 

@@ -11,9 +11,10 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
-  compareVersions, parseRelease, checkForUpdate, installKind, download, readZipEntry,
+  parseRelease, checkForUpdate, installKind, download, readZipEntry,
   preparePortable, swapPortable, cleanupPortable, Updater, UpdateError, ASSETS, INSTALLER_ARGS,
 } from '../../src/main/update.js';
+import { compareVersions, newer } from '../../src/main/version.js';
 import { makeZip } from '../helpers/zip.js';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -55,6 +56,9 @@ test('versions compare by number, not text', () => {
   assert.equal(compareVersions('0.19.4', 'v0.19.4'), 0);
   assert.equal(compareVersions('0.9.0', '0.10.0'), -1);
   assert.equal(compareVersions('1.0.0', '0.99.99'), 1);
+  assert.equal(newer('0.19.10', '0.19.9'), true);
+  assert.equal(newer('0.19.9', '0.19.9'), false);
+  assert.equal(newer('rubbish', '0.0.1'), false, 'what is no version is never newer');
 });
 
 test('a release is read with its files, checksums and notes (without the download instructions)', () => {

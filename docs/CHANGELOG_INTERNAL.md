@@ -4,6 +4,24 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.14 · 22 Dec 2026
+
+A line-by-line review of the whole app: faults fixed, dead code removed, repeated code shared.
+- Editor: Enter at the start of a line's text leaves the original block (and its id) with its text, so a note, a pinned timecode or a Revise finding stays with the words it was on.
+- Printing and PDF: the notes pages carry on over as many pages as they need, and long title-page fields wrap (`wrapText`, core/text.js); both were cut off.
+- Clipboard: `core/clipfragment.js` (`cleanFragment`) checks copied elements and fits them to the open form.
+- `main/drive.js`: a move that fails offline is tried again after `wait` (`moves`), and the state goes back to synced. `post`, `patch`, `moveTo`, `stopTimers` replace the repeated requests.
+- `main/projects.js` `list()` asks Drive first and reads this computer after, so a rename made meanwhile isn't shown undone. When Drive doesn't answer, the projects only there stay listed.
+- `main/spell.js`: stopping the worker rejects what was waiting on it, and a late exit of an old worker leaves the new one alone. `renderer/spelling.js`: a failed check is no longer remembered as "spelled right".
+- `renderer/writing.js`: two flushes at once no longer drop the batch waiting behind the one they both sent.
+- Focus mode left while the bars are still sliding away brings them back (their `fill: 'forwards'` animations were left holding them out). The Project Manager waits for a name being edited before it repaints.
+- `main/version.js`: one version comparison for updates and patches. `ui/editname.js`: one name-in-place field for the title, a scene, a project and a folder. app.js: `toolButton`, `chooseTarget`, `openNew`, `readImport`. view.js: `marksHTML` and `styledLine` for both forms.
+- Per key: the title is written and fitted (a layout read) only when it changed, the scene list refreshes once instead of twice and moves its mark without redrawing its rows, and spelling keeps each paragraph's words with a fix. The scene list lays out only the rows in sight (`content-visibility`). Measured in WinTest on a 456-page script with the scene list open and spelling on (medians of interleaved runs): a key 2.45 → 1.35 ms (p95 2.8 → 1.75), a caret move 2.2 → 1.4 ms, opening the scene list 11.5 → 3.1 ms. The performance probe's own figures are unchanged.
+- Removed: handlers `doc:known` and `e2e:close-window`, `REVIEWABLE`, `TITLE_FIELDS` (view.js), timeline `lineFrom`/`lineTo`, container's own CRC-32 fallback, `signOut` (web/src/google.js), `--warn`; 33 exports used only in their own file are private.
+- Browser: a prose file opens as prose (its page, type and elements); a save asked for during a save is no longer lost.
+- `scripts/wintest.js` copies `bench/` into the guest, so `bench/toolbar-latency.js` runs there.
+- Tests: clipfragment, printnotes and writing (new), and additions to editor, spell, drive, update, package-tools, prose, web saving, look.app (focus mode left halfway, the scene list of a long script) and files.app (restoring a backup of a screenplay never saved). look.app's Find test now waits for the last theme fade: its colour transition failed it about two runs in three, before this review too.
+
 ## 0.60.13 · 11 Dec 2026
 
 Revise for prose, the Project Manager as a file manager, a theme fade, a cleanup pass.

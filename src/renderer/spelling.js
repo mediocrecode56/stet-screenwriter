@@ -25,7 +25,7 @@ import { arrive, leave, DUR_FAST } from './ui/motion.js';
 
 const DEFAULTS = { on: true, lang: null, suggest: true, auto: false, noOffer: false }; // (noOffer: never offer to download a dictionary again)
 // The languages Add a Language offers to download (any installed one is simply chosen instead).
-export const LANGUAGES = ['en-US', 'en-GB', 'en-AU', 'en-CA', 'en-ZA', 'fr-FR', 'fr-CA', 'de-DE', 'de-AT', 'de-CH', 'es-ES', 'es-MX', 'it-IT', 'pt-BR', 'pt-PT',
+const LANGUAGES = ['en-US', 'en-GB', 'en-AU', 'en-CA', 'en-ZA', 'fr-FR', 'fr-CA', 'de-DE', 'de-AT', 'de-CH', 'es-ES', 'es-MX', 'it-IT', 'pt-BR', 'pt-PT',
   'nl-NL', 'sv-SE', 'da-DK', 'nb-NO', 'fi-FI', 'pl-PL', 'cs-CZ', 'sk-SK', 'hu-HU', 'ro-RO', 'el-GR', 'tr-TR', 'ru-RU', 'uk-UA', 'ca-ES'];
 const BOOK = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 3.2C5 2.4 3.6 2 1.5 2v7.4c2.1 0 3.5.4 4.5 1.2 1-.8 2.4-1.2 4.5-1.2V2C8.4 2 7 2.4 6 3.2zm0 0v7.4" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>';
 const IGNORE = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6s1.8-3.4 5-3.4S11 6 11 6 9.2 9.4 6 9.4 1 6 1 6z" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="6" cy="6" r="1.5" fill="currentColor"/><path d="M2 10.5l8-9" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>';
@@ -42,6 +42,7 @@ export class Spelling {
     this.asking = null;      // words on their way to the checker
     this.tokens = new BlockMemo((b) => wordsToCheck(b.text)); // block → its words to check (blocks are replaced, never changed)
     this.nameCache = new BlockMemo((b) => [...namesIn(b.text)]); // paragraph -> the names in it
+    this.forgetFlagged();    // this.flagged: block → its words the dictionary has a fix for (paint())
     this.marks = [];         // [{ b, s, e, word, fixes, auto }] in script order
     this.timer = 0;
     this.pop = null;
@@ -69,6 +70,7 @@ export class Spelling {
   async load() {
     this.ready = false;
     this.results.clear();
+    this.forgetFlagged();
     this.paint();
     const o = this.opts, lang = this.lang;
     if (!o.on || !lang) { this.api.invoke('spell:off').catch(() => {}); this.onState(); return; }
@@ -133,13 +135,18 @@ export class Spelling {
     if (unseen.size) {
       const words = [...unseen].slice(0, 4000);
       const ask = this.asking = this.check(words);
-      const got = await ask.catch(() => ({}));
+      const got = await ask.catch(() => null);
       if (ask !== this.asking || !this.ready) return; // the dictionary changed meanwhile
       this.asking = null;
-      for (const w of words) this.results.set(w, got[w] ?? null);
-      if (unseen.size > words.length) return this.scan();
+      if (got) this.learn(words, got); // (no answer: they are asked again after the next change)
+      if (got && unseen.size > words.length) return this.scan();
     }
     this.paint();
+  }
+
+  learn(words, got) {
+    for (const w of words) this.results.set(w, got[w] ?? null);
+    if (words.some((w) => got[w])) this.forgetFlagged(); // (words that are fine change nothing drawn)
   }
 
   /** { word: null | { fixes, auto } }: the installed dictionary's answer, or a Mac's own. */
@@ -165,18 +172,26 @@ export class Spelling {
       const ed = this.ed, c = ed.caret, typing = !ed.hasSelection();
       const skip = this.skipped();
       ed.blocks.forEach((b, bi) => {
-        for (const t of this.wordsOf(b)) {
-          const r = this.results.get(t.word);
-          if (!r || skip.has(t.word.toLowerCase())) continue;
+        for (const t of this.flagged.get(b)) {
+          if (skip.has(t.word.toLowerCase())) continue;
           if (typing && bi === c.b && c.o === t.e) continue; // still being typed
-          marks.push({ b: bi, s: t.s, e: t.e, word: t.word, fixes: r.fixes, auto: r.auto });
+          marks.push({ b: bi, ...t });
         }
       });
-      this.tokens.keep(ed.blocks); // (only the paragraphs the screenplay holds: not every version undo keeps)
+      this.flagged.keep(ed.blocks); // (only the paragraphs the screenplay holds: not every version undo keeps)
+      this.tokens.keep(ed.blocks);
     }
     this.marks = marks;
     this.view.spelling = this.ready && this.opts.suggest && marks.length ? { marks } : null;
     this.view.schedule();
+  }
+
+  /** The words of each paragraph the dictionary has a fix for, worked out once until it has another. */
+  forgetFlagged() {
+    this.flagged = new BlockMemo((b) => this.wordsOf(b).flatMap((t) => {
+      const r = this.results.get(t.word);
+      return r ? [{ s: t.s, e: t.e, word: t.word, fixes: r.fixes, auto: r.auto }] : [];
+    }));
   }
 
   /** Words never flagged: in the dictionary, ignored in this script, the cast and the names in it. */
@@ -216,8 +231,6 @@ export class Spelling {
     return true;
   }
 
-  addToDictionary(word) { return this.addAllToDictionary([word]); }
-
   /** Ignore a word (or several) in this screenplay. */
   ignore(words) {
     const rv = this.session.doc.revision || (this.session.doc.revision = { ignored: [] });
@@ -235,8 +248,9 @@ export class Spelling {
     const t = this.wordsOf(b).find((x) => x.e === c.o - 1);
     if (!t || this.skipped().has(t.word.toLowerCase())) return;
     if (!this.results.has(t.word)) {
-      const got = await this.check([t.word]).catch(() => ({}));
-      this.results.set(t.word, got[t.word] ?? null);
+      const got = await this.check([t.word]).catch(() => null);
+      if (!got || !this.ready) return;
+      this.learn([t.word], got);
     }
     const r = this.results.get(t.word);
     if (r && r.auto && ed.blocks[c.b]?.text.slice(t.s, t.e) === t.word) this.fix({ b: c.b, ...t }, r.auto);

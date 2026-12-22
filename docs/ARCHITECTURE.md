@@ -17,12 +17,13 @@ src/
     layout.js      per-block layout cache, incremental pagination
     editor.js      editing engine: selection, transactions, undo/redo, smart Enter/Tab
     nav.js         caret movement over wrapped lines
-    smart.js       autocomplete (scene prefixes, locations, times, cues, extensions)
+    cast.js        the cast of a screenplay and the order its names are suggested in
     text.js        the word-count rule / word boundaries
     serialize.js   document <-> .stet JSON payload, validation, migrations
     printmodel.js  printable pages (title page, ranges, text styles, highlights, notes)
     pdf.js         PDF writer;  printhtml.js  HTML for the OS print dialog
-    stats.js       writing-statistics ledger (pure);  plaintext.js  clipboard interchange
+    stats.js       writing-statistics ledger (pure)
+    plaintext.js   plain text to and from the clipboard;  clipfragment.js  copied elements, checked and fitted to the open form
     streak.js      the writing streak: day rules, milestones, growth and unlocks
     chart.js       the weekly chart's adaptive scale and number formatting
     spell.js       spelling with Hunspell dictionaries: affix rules, obvious slips, the words worth checking
@@ -40,6 +41,7 @@ src/
     pdf-worker.js  worker thread: JSON -> pages -> PDF bytes
     spell.js       the dictionaries installed on the computer;  spell-worker.js  the worker thread that checks words
     dictinstall.js a dictionary downloaded when none is installed (several sources, each checked)
+    version.js     version numbers compared (updates, patches)
     cli.js         running a command-line helper (Claude Code, Codex): stdin, a time limit, cancelling
     osclock.js     the operating system's own offset from UTC (Windows), for the day the statistics count by
   renderer/    sandboxed UI (no Node access)
@@ -54,6 +56,7 @@ src/
     ui/projects.js the Project Manager window (File > Project Manager…)
     ui/guidelines.js the Revise guidelines window: the direction, the tabs, the kinds, the list
     ui/icons.js    every toolbar and menu icon, shared so a menu shows the toolbar's own
+    ui/editname.js a name edited where it stands (the title, a scene, a project or folder)
     ui/            menus + palette (one command registry), dialogs, panels, find bar
   preload.cjs  whitelisted IPC bridge
 ```

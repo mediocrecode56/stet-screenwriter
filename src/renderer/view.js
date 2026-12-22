@@ -16,6 +16,7 @@ import { cmp, pos } from '../core/editor.js';
 import { TITLE_FIELDS_SPEC } from '../core/titlepage.js';
 import { styleRuns, HIGHLIGHT_REACH } from '../core/model.js';
 import { sceneTimecodes, formatTime } from '../core/timeline.js';
+import { escapeHtml as esc } from '../core/text.js';
 
 const PX_COL = 9.6;   // 0.1in at 96dpi
 const PX_ROW = 16;    // 1/6in at 96dpi (Courier 12pt line)
@@ -32,8 +33,6 @@ function ver(block) {
   return v;
 }
 
-import { escapeHtml as esc } from '../core/text.js';
-
 /** A line's text as it is set (gaps: a justified line's widened spaces), its bold/italic/underline/strikethrough runs as spans. */
 function styledLine(b, ls, txt, gaps) {
   if (!b.marks.length) return esc(setText(txt, gaps));
@@ -44,8 +43,6 @@ function styledLine(b, ls, txt, gaps) {
   }
   return h;
 }
-
-export const TITLE_FIELDS = TITLE_FIELDS_SPEC;
 
 export class View {
   constructor({ scroller, content, editor, doc }) {
@@ -181,6 +178,7 @@ export class View {
 
   frame() {
     const t0 = performance.now();
+    if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; } // (drawn now: not again for the same change)
     this.relayout();
     if (this.layoutDirty) {
       const h = this.pageTop(this.viewCount) + PAD - this.gap;
@@ -304,7 +302,7 @@ export class View {
   proseHTML(page, pi, blocks, times = NONE) {
     const P = this.S, k = this.k, row = this.row, band = this.band;
     const top = P.topRows;
-    const hlA = Math.round(band.h * HIGHLIGHT_REACH.above), hlB = Math.round(band.h * HIGHLIGHT_REACH.below);
+    const tickX = (P.page.w - P.margins.outer) * k + Math.round(this.col * 1.5);
     const cls = (st) => [...st].map((c) => 's' + c).join(' ');
     let h = '';
     for (const m of pageMarks(pi + 1, this.doc.titlePage, P)) {
@@ -322,37 +320,38 @@ export class View {
         const set = lineSet(b, starts, l, flush);
         const txt = lineText(b.text, starts, l);
         if (mark) h += `<div class="l" style="left:${(P.textLeft + (P.textWidth - textWidth(mark, P.size, '', P.mono)) / 2) * k}px;top:${y}px">${esc(mark)}</div>`;
-        if (txt) {
-          let inner = '';
-          if (!b.marks.length) inner = esc(txt);
-          else for (const r of styleRuns(b.marks, starts[l], starts[l] + txt.length)) {
-            const t = esc(txt.slice(r.s - starts[l], r.e - starts[l]));
-            inner += r.st ? `<span class="${cls(r.st)}">${t}</span>` : t;
-          }
-          h += `<div class="l${face ? ' ' + cls(face) : ''}" style="left:${set.x * k}px;top:${y}px${set.ws ? `;word-spacing:${set.ws * k}px` : ''}">${inner}</div>`;
-        }
+        if (txt) h += `<div class="l${face ? ' ' + cls(face) : ''}" style="left:${set.x * k}px;top:${y}px${set.ws ? `;word-spacing:${set.ws * k}px` : ''}">${styledLine(b, starts[l], txt, null)}</div>`;
         const tc = l === 0 && times.get(b.id);
         if (tc) h += `<div class="sctc" style="left:${xIn(b, starts, l, set, txt.length) * k + this.cw * 2}px;top:${y}px" title="Chapter timecode (right-click the chapter on the timeline to change it)">${formatTime(tc.t)}${tc.tag ? ` · ${esc(tc.tag)}` : ''}</div>`;
-        if (!b.marks.length) continue;
-        const ls = starts[l], le = ls + txt.length;
-        for (const m of b.marks) {
-          const a = Math.max(m.s, ls), z = Math.min(m.e, le);
-          if (z <= a) continue;
-          const x = xIn(b, starts, l, set, a - ls) * k, w = xIn(b, starts, l, set, z - ls) * k - x;
-          if (m.k === 'hl') h += `<div class="mk hl-${m.v}" style="left:${x}px;top:${y + band.off - hlA}px;width:${w}px;height:${band.h + hlA + hlB}px"></div>`;
-          else if (m.k === 'cm' && this.noteShown(m.v)) {
-            const c = this.noteColor(m.v);
-            h += `<div class="mk cm" style="left:${x}px;top:${y + band.off}px;width:${w}px;height:${band.h}px"></div>`;
-            if (!ticks.has(m.v)) {
-              ticks.add(m.v);
-              const cur = m.v === this.activeComment, d = Math.round(band.h * (cur ? 0.62 : 0.46));
-              h += `<div class="mk cmtick${cur ? ' cur' : ''}${c ? ' c-' + c : ''}" data-c="${esc(m.v)}" style="left:${(P.page.w - P.margins.outer) * k + Math.round(this.col * 1.5)}px;top:${y + Math.round((row - d) / 2)}px;width:${d}px;height:${d}px" title="Note"></div>`;
-            }
-          }
-        }
+        h += this.marksHTML(b, starts[l], txt.length, (n) => xIn(b, starts, l, set, n) * k, { y, off: band.off, h: band.h, tickX, ticks });
       }
     }
     return h;
+  }
+
+  /** The highlights and notes on one line of block b (its text from offset `ls`, `len` long; xOf(n): where
+   *  its nth character stands). y: the line's top; off, h: the letters' band within it; tickX: the margin
+   *  the notes' squares stand in; ticks: the notes that have theirs already. */
+  marksHTML(b, ls, len, xOf, { y, off, h, tickX, ticks }) {
+    let out = '';
+    for (const m of b.marks) {
+      const a = Math.max(m.s - ls, 0), z = Math.min(m.e - ls, len);
+      if (z <= a) continue;
+      const x = xOf(a), w = xOf(z) - x;
+      if (m.k === 'hl') {
+        const above = Math.round(h * HIGHLIGHT_REACH.above), below = Math.round(h * HIGHLIGHT_REACH.below); // (its room around the letters)
+        out += `<div class="mk hl-${m.v}" style="left:${x}px;top:${y + off - above}px;width:${w}px;height:${h + above + below}px"></div>`;
+      } else if (m.k === 'cm' && this.noteShown(m.v)) {
+        out += `<div class="mk cm" style="left:${x}px;top:${y + off}px;width:${w}px;height:${h}px"></div>`;
+        if (ticks.has(m.v)) continue;
+        ticks.add(m.v);
+        // The marker in the right margin: a square centred on the line, larger for the note you are on,
+        // in the colour of the highlight on its passage.
+        const c = this.noteColor(m.v), cur = m.v === this.activeComment, d = Math.round(h * (cur ? 0.62 : 0.46));
+        out += `<div class="mk cmtick${cur ? ' cur' : ''}${c ? ' c-' + c : ''}" data-c="${esc(m.v)}" style="left:${tickX + Math.round((h * 0.62 - d) / 2)}px;top:${y + Math.round((this.row - d) / 2)}px;width:${d}px;height:${d}px" title="Note"></div>`;
+      }
+    }
+    return out;
   }
 
   /** A note's colour: the highlight on its passage ('' for none). */
@@ -376,7 +375,7 @@ export class View {
 
   pageHTML(page, pi, blocks, times = NONE) {
     const { row } = this;
-    const hlA = Math.round(row * HIGHLIGHT_REACH.above), hlB = Math.round(row * HIGHLIGHT_REACH.below); // (a highlight's room around its letters)
+    const tickX = this.xAt(PAGE.rightCol + 3, 0);
     const top = PAGE.topRows;
     let h = '';
     { // every script page is numbered, the first after the title page too
@@ -396,25 +395,7 @@ export class View {
         if (txt) h += `<div class="l" style="left:${x0 * this.col}px;top:${y}px">${styledLine(b, starts[l], txt, gaps)}</div>`;
         const tc = l === 0 && times.get(b.id);
         if (tc) h += `<div class="sctc" style="left:${this.xAt(x0, colIn(gaps, txt.length) + 2)}px;top:${y}px" title="Scene timecode (right-click the scene on the timeline to change it)">${formatTime(tc.t)}${tc.tag ? ` · ${esc(tc.tag)}` : ''}</div>`;
-        if (!b.marks.length) continue;
-        const ls = starts[l], le = ls + txt.length;
-        for (const m of b.marks) {
-          const a = Math.max(m.s, ls), z = Math.min(m.e, le);
-          if (z <= a) continue;
-          const x = this.xAt(x0, colIn(gaps, a - ls)), w = (colIn(gaps, z - ls) - colIn(gaps, a - ls)) * this.cw;
-          if (m.k === 'hl') h += `<div class="mk hl-${m.v}" style="left:${x}px;top:${y - hlA}px;width:${w}px;height:${row + hlA + hlB}px"></div>`;
-          else if (m.k === 'cm' && this.noteShown(m.v)) {
-            // A note's marker takes the colour of the highlight on its passage.
-            const c = this.noteColor(m.v);
-            h += `<div class="mk cm" style="left:${x}px;top:${y}px;width:${w}px;height:${row}px"></div>`;
-            if (!ticks.has(m.v)) {
-              ticks.add(m.v);
-              // The marker in the right margin: a square, centred on the line, larger for the note you are on.
-              const cur = m.v === this.activeComment, d = Math.round(row * (cur ? 0.62 : 0.46));
-              h += `<div class="mk cmtick${cur ? ' cur' : ''}${c ? ' c-' + c : ''}" data-c="${esc(m.v)}" style="left:${this.xAt(PAGE.rightCol + 3, 0) + Math.round((row * 0.62 - d) / 2)}px;top:${y + Math.round((row - d) / 2)}px;width:${d}px;height:${d}px" title="Note"></div>`;
-            }
-          }
-        }
+        h += this.marksHTML(b, starts[l], txt.length, (n) => this.xAt(x0, colIn(gaps, n)), { y, off: 0, h: row, tickX, ticks });
       }
     }
     if (page.more >= 0) h += `<div class="l" style="left:${this.xAt(ELEMENT.character.left, 0)}px;top:${(top + page.more) * row}px">(MORE)</div>`;
@@ -436,7 +417,6 @@ export class View {
     this.pageClass(node);
     const P = this.S;
     if (P) {
-      // A prose title page: the screenplay's fields where they fall on the smaller page, in the text's type.
       // A prose title page: the title a quarter of the way down in larger type, the byline under it,
       // contact details at the foot on the left, revision and date at the foot on the right.
       const lh = this.fs * 1.3, L = P.margins.inner * this.k, W = P.textWidth * this.k;
@@ -457,7 +437,7 @@ export class View {
       }
     } else {
       for (const f of node.querySelectorAll('.tp-f')) {
-        const spec = TITLE_FIELDS.find((t) => t.key === f.dataset.k);
+        const spec = TITLE_FIELDS_SPEC.find((t) => t.key === f.dataset.k);
         Object.assign(f.style, {
           left: spec.col * this.col + 'px', top: spec.row * this.row + 'px', width: spec.w * this.cw + 'px',
           height: (spec.rows || 1) * this.row + 'px', fontSize: this.row + 'px', lineHeight: this.row + 'px',
@@ -476,7 +456,7 @@ export class View {
     const tag = el('div', 'tp-tag');
     tag.textContent = 'TITLE PAGE — EMPTY FIELDS ARE NOT PRINTED';
     node.appendChild(tag);
-    for (const spec of TITLE_FIELDS) {
+    for (const spec of TITLE_FIELDS_SPEC) {
       const f = document.createElement(spec.rows ? 'textarea' : 'input');
       f.className = 'tp-f' + (spec.align ? ' ' + spec.align : '');
       f.dataset.k = spec.key;

@@ -459,3 +459,19 @@ test('undo and redo tell whoever listens which step went, with what that step ca
   assert.equal(ed.undo(), true); assert.equal(ed.undo(), false, 'nothing left: no word');
   assert.equal(heard.length, 4);
 });
+
+test('Enter at the start of an element opens an empty one above; the text stays the element it was', () => {
+  const ed = new Editor([makeBlock('scene', 'INT. HOUSE'), makeBlock('action', ' Rain.')]);
+  const scene = ed.blocks[0].id, action = ed.blocks[1];
+  ed.setSel(pos(1, 0));
+  ed.enter();
+  assert.deepEqual(texts(ed), ['INT. HOUSE', '', ' Rain.']);
+  assert.deepEqual(types(ed), ['scene', 'action', 'action']);
+  assert.equal(ed.blocks[2], action, 'the very same element: its id and marks');
+  assert.deepEqual(ed.caret, pos(2, 0));
+  ed.setSel(pos(0, 0));
+  ed.enter();
+  assert.equal(ed.blocks[1].id, scene, 'a scene keeps what hangs on its id (its timecode)');
+  ed.undo(); ed.undo();
+  assert.deepEqual(texts(ed), ['INT. HOUSE', ' Rain.']);
+});

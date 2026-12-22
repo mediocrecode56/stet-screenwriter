@@ -5,8 +5,14 @@
 
 const svg = (w, h, body, extra = '') => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true" shape-rendering="crispEdges"${extra}>${body}</svg>`;
 
+/** A small icon of one line, in a box 12 high (a row's own actions). */
+export const lineIcon = (d, w = 12) => `<svg width="${w}" height="12" viewBox="0 0 ${w} 12" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1"/></svg>`;
+export const CROSS = lineIcon('M2.5 2.5l7 7M9.5 2.5l-7 7');
+export const FOLDER = lineIcon('M1.5 2.5h3.5l1 1.5h4.5v5.5h-9z');
+export const TRASH = lineIcon('M1.5 3.5h9M4.5 3.5v-2h3v2M3 3.5l.5 7h5l.5-7M5 5.5v3M7 5.5v3');
+
 /** The four text styles' letters; Clear Formatting is a T struck through (.sclr). */
-export const STYLE_GLYPH = { b: 'B', i: 'I', u: 'U', s: 'S' };
+const STYLE_GLYPH = { b: 'B', i: 'I', u: 'U', s: 'S' };
 
 // An alignment: four lines of 10px, the short ones (6px) set to the left, the middle or the right.
 const ALIGN_LINES = { left: [10, 6, 10, 6], center: [10, 6, 10, 6], right: [10, 6, 10, 6], justify: [10, 10, 10, 10] };

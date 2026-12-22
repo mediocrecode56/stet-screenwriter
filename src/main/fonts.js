@@ -20,7 +20,7 @@ const CANDIDATES = {
 };
 
 /** Whether a TrueType font's licence allows embedding it (OS/2 fsType has no "restricted" bit). */
-export function embeddable(buf) {
+function embeddable(buf) {
   try {
     if (buf.length < 12) return false;
     const n = buf.readUInt16BE(4);

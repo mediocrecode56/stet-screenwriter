@@ -298,45 +298,28 @@ function registerIpc() {
     });
     return r.canceled ? null : r.filePaths[0];
   });
-  // File > Import Final Draft: pick an .fdx (unless one was dropped or opened) and read it for the window to convert.
-  handle('doc:import-fdx', async (file) => {
+  // File > Import: a file picked here (unless one was dropped or opened), read for the window to convert.
+  const importer = ({ name, ext, maxMB, read, damaged }) => async (file) => {
     if (!file) {
       const r = await dialog.showOpenDialog(win, {
         defaultPath: settings.get().defaultDir || defaultDir(),
-        filters: [{ name: 'Final Draft', extensions: ['fdx'] }, { name: 'All files', extensions: ['*'] }],
+        filters: [{ name, extensions: [ext] }, { name: 'All files', extensions: ['*'] }],
         properties: ['openFile'],
       });
       if (r.canceled || !r.filePaths[0]) return null;
       file = r.filePaths[0];
     }
     try {
-      const st = await fs.stat(file);
-      if (st.size > 64 * 1024 * 1024) return { ok: false, file, error: 'The file is too large to be a screenplay.' };
-      return { ok: true, file, name: path.basename(file).replace(/\.fdx$/i, ''), xml: await fs.readFile(file, 'utf8') };
+      if ((await fs.stat(file)).size > maxMB * 1024 * 1024) return { ok: false, file, error: 'The file is too large to import.' };
+      const base = path.basename(file), title = path.extname(base).toLowerCase() === '.' + ext ? base.slice(0, -ext.length - 1) : base;
+      return { ok: true, file, name: title, ...read(await fs.readFile(file)) };
     } catch (e) {
-      return { ok: false, file, error: e.code === 'ENOENT' ? 'The file no longer exists.' : e.message };
+      return { ok: false, file, error: e.code === 'ENOENT' ? 'The file no longer exists.' : e instanceof ZipError ? damaged : e.message };
     }
-  });
-  // File > Import Word Document: pick a .docx (unless one was dropped or opened) and hand the window the
-  // XML parts it reads (core/docx.js). The zip is read here: the window has no zlib.
-  handle('doc:import-docx', async (file) => {
-    if (!file) {
-      const r = await dialog.showOpenDialog(win, {
-        defaultPath: settings.get().defaultDir || defaultDir(),
-        filters: [{ name: 'Word Document', extensions: ['docx'] }, { name: 'All files', extensions: ['*'] }],
-        properties: ['openFile'],
-      });
-      if (r.canceled || !r.filePaths[0]) return null;
-      file = r.filePaths[0];
-    }
-    try {
-      const st = await fs.stat(file);
-      if (st.size > 128 * 1024 * 1024) return { ok: false, file, error: 'The file is too large to import.' };
-      return { ok: true, file, name: path.basename(file).replace(/\.docx$/i, ''), parts: readDocxParts(await fs.readFile(file)) };
-    } catch (e) {
-      return { ok: false, file, error: e.code === 'ENOENT' ? 'The file no longer exists.' : e instanceof ZipError ? 'This is not a Word (.docx) document, or it is damaged.' : e.message };
-    }
-  });
+  };
+  handle('doc:import-fdx', importer({ name: 'Final Draft', ext: 'fdx', maxMB: 64, read: (buf) => ({ xml: buf.toString('utf8') }) }));
+  // (the XML parts core/docx.js reads: the zip is opened here, the window has no zlib)
+  handle('doc:import-docx', importer({ name: 'Word Document', ext: 'docx', maxMB: 128, read: (buf) => ({ parts: readDocxParts(buf) }), damaged: 'This is not a Word (.docx) document, or it is damaged.' }));
   handle('doc:save-dialog', async ({ name, dir }) => {
     const r = await dialog.showSaveDialog(win, {
       defaultPath: path.join(dir || settings.get().defaultDir || defaultDir(), (name || 'Untitled') + '.stet'),
@@ -365,17 +348,17 @@ function registerIpc() {
     }
     return r;
   });
-  handle('doc:known', (file, mtimeMs) => queue.known(file, mtimeMs));
   handle('doc:forget', (file) => queue.forget(file));
   handle('doc:exists', async (file) => { try { await fs.access(file); return true; } catch { return false; } });
-  handle('doc:rename', ({ path: file, name, backupDir }) => (typeof file === 'string' && /.stet$/i.test(file) ? projects.rename(file, String(name || ''), backupDir || null) : { ok: false, error: 'Invalid file.' }));
+  handle('doc:rename', ({ path: file, name, backupDir }) => (typeof file === 'string' && /\.stet$/i.test(file) ? projects.rename(file, String(name || ''), backupDir || null) : { ok: false, error: 'Invalid file.' }));
 
   handle('recovery:write', ({ id, info, json }) => recovery.write(id, info, json).then(() => ({ ok: true }), (e) => ({ ok: false, error: e.message })));
   handle('recovery:clear', (id) => recovery.clear(id));
   handle('recovery:list', () => recovery.list());
-  handle('recovery:read', async (file) => {
+  const readKept = async (file) => {
     try { return { ok: true, ...(await readDocument(file)) }; } catch (e) { return { ok: false, error: e.message }; }
-  });
+  };
+  handle('recovery:read', readKept);
 
   handle('backup:dir', (ref) => backupDirOf(ref));
   handle('backup:create', async (ref) => {
@@ -393,9 +376,7 @@ function registerIpc() {
     const primaryValid = ref.path ? await isValidDocument(ref.path) : await isValidDocument(path.join(recovery.dir, ref.id + '.stet'));
     try { return { ok: true, removed: await pruneBackups(dir, ref.retentionDays, primaryValid) }; } catch (e) { return { ok: false, error: e.message }; }
   });
-  handle('backup:read', async (file) => {
-    try { return { ok: true, ...(await readDocument(file)) }; } catch (e) { return { ok: false, error: e.message }; }
-  });
+  handle('backup:read', readKept);
   handle('backup:reveal', async (ref) => {
     const dir = backupDirOf(ref);
     await fs.mkdir(dir, { recursive: true });
@@ -461,17 +442,15 @@ function registerIpc() {
   handle('review:cancel', (id) => claude.cancel(id));
   handle('claude:ask', (req) => claude.ask(req)); // the guidelines' direction, in one sentence
 
-  // Test driver only: close the window the way its X button does.
+  handle('win:fullscreen', (on) => { if (win && !win.isDestroyed() && win.isFullScreen() !== !!on) win.setFullScreen(!!on); return true; }); // focus mode
   // Stepping on the timeline locks the pointer; a modifier key held is no user gesture, so the
   // page can't ask for the lock itself. The code is fixed: nothing from the page runs here.
-  handle('win:fullscreen', (on) => { if (win && !win.isDestroyed() && win.isFullScreen() !== !!on) win.setFullScreen(!!on); return true; }); // focus mode
   ipcMain.handle('pointer:lock', (e) => !fromApp(e) ? false : e.sender.executeJavaScript('window.__stetPointerLock?.()', true).then(() => true, () => false));
   // Tests and `npm run mem` only: the memory of each of STET's processes (and of this one's own JavaScript).
   handle('e2e:memory', () => E2E && {
     main: process.memoryUsage(),
     processes: app.getAppMetrics().map((m) => ({ type: m.type, service: m.serviceName || m.name || null, workingSetKB: m.memory.workingSetSize, privateKB: m.memory.privateBytes ?? null })),
   });
-  handle('e2e:close-window', () => { if (E2E && win) setImmediate(() => win && win.close()); return E2E; });
   handle('clock:offset', () => getDayOffset());
   handle('stats:get', () => stats.state());
   handle('stats:add', (batch) => stats.add(batch));

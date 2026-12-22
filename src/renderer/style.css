@@ -50,7 +50,6 @@
   --find-cur: rgba(0, 0, 0, .32);
   --note-line: #000;
   --page-shadow: 0 0 0 1px rgba(0, 0, 0, .16);
-  --warn: #000;
   --ph: #8e8e89;
   /* Hover: one soft tint for what the pointer is on (--hover) and a firmer one for the open or
      chosen item (--hover-on). The text keeps its own colour, so it stays readable. */
@@ -563,6 +562,8 @@ body.rs-drag, body.rs-drag * { cursor: col-resize !important; user-select: none;
 /* The dialogue's words a minute: in the top-right corner of the scene list's head. */
 #scene-wpm { margin-left: auto; padding-right: 4px; font-size: 9px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
 .row { padding: 4px 10px 4px 6px; display: flex; gap: 8px; cursor: pointer; border-bottom: 1px solid transparent; transition: background-color var(--dur-fast) var(--ease-out); }
+/* The scenes out of sight aren't laid out (a long script has hundreds): 16px is the height of a row's line. */
+#scenes .row { content-visibility: auto; contain-intrinsic-height: 16px; }
 .row:hover { background: var(--hover); }
 .row.cur { box-shadow: inset 2px 0 0 var(--ink); }
 .row .n { color: var(--ink-3); min-width: 4.5ch; flex: none; text-align: right; font-size: 10px; line-height: 16px; letter-spacing: .04em; font-variant-numeric: tabular-nums; } /* the scene's time on the timeline */

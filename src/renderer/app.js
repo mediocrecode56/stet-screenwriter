@@ -4,10 +4,9 @@
 import './ui/wake.js'; // (first: the click that wakes the window reaches nothing else)
 import { Editor, pos, cmp } from '../core/editor.js';
 import { makeBlock, TYPES, TYPE_LABEL, HIGHLIGHT_COLORS, STYLES, newDocument, uuid, typesOf, isProse } from '../core/model.js';
-import { useSheet, sheetOf, PRESETS, PRESET_ORDER, TRIMS, TRIM_ORDER, FONTS, switchPreset, proseSettings, alignOf } from '../core/sheet.js';
+import { useSheet, sheetOf, PRESETS, PRESET_ORDER, TRIMS, TRIM_ORDER, switchPreset, proseSettings, alignOf } from '../core/sheet.js';
 import { convertDocument, isBlank } from '../core/convert.js';
 import { serialize as serializeDoc } from '../core/serialize.js';
-import { buildBook, PROFILES, PROFILE_ORDER, PAPER } from '../core/book.js';
 import { buildPrintPages } from '../core/printmodel.js';
 import { printHTML } from '../core/printhtml.js';
 import { View } from './view.js';
@@ -34,6 +33,7 @@ import { Spelling } from './spelling.js';
 import { toast } from './ui/toast.js';
 import { resizable } from './ui/resize.js';
 import { Timeline } from './timeline.js';
+import { editName } from './ui/editname.js';
 import { selectionMenu } from './ui/selmenu.js';
 import { alignIcon, styleIcon, swatch, lockIcon, DROP } from './ui/icons.js';
 import { launchOrder, rememberPlace, placeFor } from '../core/recent.js';
@@ -227,7 +227,6 @@ editor.onChange = () => {
     lastRev = editor.rev;
     session.changed();
     trackWords();
-    scenes.refresh();
     notes.refresh();
     if (find.open) find.schedule();
     revision.documentChanged();
@@ -235,14 +234,9 @@ editor.onChange = () => {
   }
   spelling.paint(); // (the word being typed is flagged only once the caret leaves it)
   // Caret inside commented text makes that note current.
-  const b = editor.block;
-  {
-    const o = editor.caret.o;
-    const m = b && b.marks.find((x) => x.k === 'cm' && o >= x.s && o <= x.e);
-    const id = m ? m.v : null;
-    if (id && id !== view.activeComment) { view.activeComment = id; notes.markCurrent(); }
-  }
-  if (scenes.visible) scenes.refresh();
+  const o = editor.caret.o, note = editor.block?.marks.find((x) => x.k === 'cm' && o >= x.s && o <= x.e)?.v;
+  if (note && note !== view.activeComment) { view.activeComment = note; notes.markCurrent(); }
+  scenes.refresh(); // (on every move too: the scene the caret is in is marked)
   keepPlace();
 };
 
@@ -470,11 +464,12 @@ function tickClock() {
 }
 tickClock();
 
+// Runs on every key: what is on screen already is left alone (fitting the title measures the page).
 function renderTitle() {
   const name = session.path ? session.name : (session.doc && session.doc.titlePage.title) || 'Untitled';
-  if (!$('doctitle').isContentEditable) $('doctitle').textContent = name; // (not while it is being renamed)
-  fitTitle();
-  document.title = `${session.dirty ? '• ' : ''}${name} — STET`;
+  const el = $('doctitle'), full = `${session.dirty ? '• ' : ''}${name} — STET`;
+  if (!el.isContentEditable && el.textContent !== name) { el.textContent = name; fitTitle(); } // (not while it is being renamed)
+  if (document.title !== full) document.title = full;
   describeDoc();
 }
 
@@ -816,30 +811,18 @@ tabTypesEl.addEventListener('mousedown', (e) => {
   addEventListener('mouseup', up, true);
   addEventListener('blur', up); // (Alt+Tab mid-drag: no mouseup comes)
 });
-for (const c of HIGHLIGHT_COLORS) {
-  const b = dlg.h('button', { class: 'tb sq', html: swatch(c) });
-  tip(b, `Highlight ${c}`, 'hl-' + c);
-  b.addEventListener('mousedown', (e) => { e.preventDefault(); cmd.run('hl-' + c); });
-  $('hlbar').appendChild(b);
+/** A toolbar button for a command, at the end of `bar` (pressed with the mouse, the script keeps the keyboard). */
+function toolButton(bar, attrs, label, id) {
+  const b = dlg.h('button', attrs);
+  tip(b, label, id);
+  b.addEventListener('mousedown', (e) => { e.preventDefault(); cmd.run(id); });
+  $(bar).appendChild(b);
 }
-{
-  const b = dlg.h('button', { class: 'tb sq', html: swatch('none') });
-  tip(b, 'Remove highlight', 'hl-none');
-  b.addEventListener('mousedown', (e) => { e.preventDefault(); cmd.run('hl-none'); });
-  $('hlbar').appendChild(b);
-}
-for (const s of STYLE_CMDS) {
-  const b = dlg.h('button', { class: 'tb sq st', 'data-s': s.k, html: styleIcon(s.k) });
-  tip(b, s.label, 'style-' + s.k);
-  b.addEventListener('mousedown', (e) => { e.preventDefault(); cmd.run('style-' + s.k); });
-  $('stbar').appendChild(b);
-}
-{ // Clear Formatting: a T struck through, in the same type and size as the four styles beside it
-  const b = dlg.h('button', { class: 'tb sq st', id: 'btn-unstyle', html: styleIcon('clear') });
-  tip(b, 'Clear formatting', 'style-clear');
-  b.addEventListener('mousedown', (e) => { e.preventDefault(); cmd.run('style-clear'); });
-  $('stbar').appendChild(b);
-}
+for (const c of HIGHLIGHT_COLORS) toolButton('hlbar', { class: 'tb sq', html: swatch(c) }, `Highlight ${c}`, 'hl-' + c);
+toolButton('hlbar', { class: 'tb sq', html: swatch('none') }, 'Remove highlight', 'hl-none');
+for (const s of STYLE_CMDS) toolButton('stbar', { class: 'tb sq st', 'data-s': s.k, html: styleIcon(s.k) }, s.label, 'style-' + s.k);
+// Clear Formatting: a T struck through, in the same type and size as the four styles beside it.
+toolButton('stbar', { class: 'tb sq st', id: 'btn-unstyle', html: styleIcon('clear') }, 'Clear formatting', 'style-clear');
 const alignBtn = dlg.h('button', { class: 'tb mbtn', id: 'btn-align', title: 'Alignment', 'aria-haspopup': 'menu', html: alignIcon('left') + DROP });
 alignBtn.addEventListener('mousedown', (e) => { e.preventDefault(); cmd.popup(alignBtn, ALIGN_CMDS.map((x) => 'align-' + x.a)); });
 $('albar').appendChild(alignBtn);
@@ -934,60 +917,32 @@ $('doctitle').addEventListener('dblclick', () => (session.path ? renameInPlace()
 // Rename in place: the title becomes a field. Enter (or clicking away) renames the file on disk,
 // its backups and its place in Open Recent; Escape leaves it as it was.
 function renameInPlace() {
-  const t = $('doctitle');
-  if (!session.path || t.isContentEditable) return;
-  const was = session.name;
-  t.textContent = was;
-  t.contentEditable = 'plaintext-only';
-  t.classList.add('editing');
-  t.focus();
-  getSelection().selectAllChildren(t);
-  let done = false;
-  const finish = async (keep) => {
-    if (done) return;
-    done = true;
-    $('top').classList.remove('renaming');
-    t.removeEventListener('keydown', onKey);
-    t.removeEventListener('blur', onBlur);
-    removeEventListener('mousedown', onDown, true);
-    t.contentEditable = 'false';
-    t.classList.remove('editing');
-    getSelection().removeAllRanges();
-    const name = t.textContent.replace(/\s+/g, ' ').trim();
-    renderTitle();
-    input.focus();
-    if (!keep || !name || name === was) return;
-    t.textContent = name; // shown at once; the disk catches up
-    const doc = session.doc, from = session.path; // (another screenplay opened meanwhile is left alone)
-    await session.flushAll();
-    if (session.doc !== doc || session.path !== from) return renderTitle();
-    // (no save meanwhile: it would write the old name back beside the renamed file)
-    const r = await session.holdWrites(async () => {
-      const r = await api.invoke('doc:rename', { path: from, name, backupDir: doc.settings.backup.dir });
-      if (r.ok && session.doc === doc && session.path === from) session.path = r.path;
-      return r;
-    });
-    if (!r.ok) { renderTitle(); return dlg.alertBox('RENAME FAILED', r.error); }
-    renderTitle(); session.emit();
-  };
-  const onKey = (e) => {
-    e.stopPropagation();
-    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-  };
-  const onBlur = () => finish(true);
-  // Any click outside ends it, the menus and toolbar too: they keep the focus where it is, so the
-  // title would never blur. The title bar stops dragging the window meanwhile, or a click on it
-  // would never reach the page.
-  const onDown = (e) => {
-    if (t.contains(e.target)) return;
-    if (e.target.closest('#top')) e.preventDefault(); // the bar takes no focus: typing goes on in the script
-    finish(true);
-  };
-  $('top').classList.add('renaming');
-  t.addEventListener('keydown', onKey);
-  t.addEventListener('blur', onBlur);
-  addEventListener('mousedown', onDown, true);
+  if (!session.path) return;
+  const top = $('top');
+  editName($('doctitle'), session.name, {
+    // The title bar stops dragging the window meanwhile (.renaming), or a click on it would never reach the
+    // page; and it takes no focus: typing goes on in the script.
+    onOutside: (e) => { if (e.target.closest('#top')) e.preventDefault(); },
+    onEnd: async (name) => {
+      top.classList.remove('renaming');
+      fitTitle();
+      input.focus();
+      if (!name) return renderTitle();
+      const doc = session.doc, from = session.path; // (another screenplay opened meanwhile is left alone)
+      await session.flushAll();
+      if (session.doc !== doc || session.path !== from) return renderTitle();
+      // (no save meanwhile: it would write the old name back beside the renamed file)
+      const r = await session.holdWrites(async () => {
+        const r = await api.invoke('doc:rename', { path: from, name, backupDir: doc.settings.backup.dir });
+        if (r.ok && session.doc === doc && session.path === from) session.path = r.path;
+        return r;
+      });
+      renderTitle();
+      if (!r.ok) return dlg.alertBox('RENAME FAILED', r.error);
+      session.emit();
+    },
+  });
+  top.classList.add('renaming');
   fitTitle();
 }
 $('brand').addEventListener('click', () => cmd.run('changelog'));
@@ -1006,6 +961,7 @@ function fitTitle() {
 }
 new ResizeObserver(fitTitle).observe($('menubar'));
 window.addEventListener('resize', fitTitle);
+document.fonts.ready.then(fitTitle);
 fitTitle();
 
 // Immediate pressed state for every control, independent of what the command does.
@@ -1099,9 +1055,6 @@ async function saveAs() {
   return true;
 }
 
-/** Opens a screenplay; true once it is open. `quiet`: a file that can't be read is skipped without a word. */
-/** Open a screenplay. `quiet`: no message if it can't be read. `onlyOver`: only in place of that
- *  document, untouched (the reopening on launch gives way to anything the writer does meanwhile). */
 const BUSY = new Set(['EBUSY', 'EPERM', 'EACCES', 'EAGAIN', 'EIO', 'UNKNOWN']);
 
 /**
@@ -1129,6 +1082,8 @@ async function reopenLast(blank) {
   return opened;
 }
 
+/** Open a screenplay; true once it is open. `quiet`: no message if it can't be read. `onlyOver`: only in
+ *  place of that document, untouched (the reopening on launch gives way to anything the writer does meanwhile). */
 async function openPath(file, { quiet = false, onlyOver = null } = {}) {
   const movedOn = () => onlyOver && (session.doc !== onlyOver || session.dirty);
   if (/\.fdx$/i.test(file)) return importFdx(file);
@@ -1174,66 +1129,67 @@ async function openPath(file, { quiet = false, onlyOver = null } = {}) {
   return true;
 }
 
+/** Where a new document goes: the setup window (`opts`: its settings), back with everything as chosen
+ *  while its name is taken. { cfg, target } (no target: left untitled), or null when cancelled. */
+async function chooseTarget(opts, hint) {
+  let ask = { backup: newDocument().settings.backup, ...opts, dir: opts.dir || await api.invoke('path:default-dir') };
+  for (;;) {
+    const cfg = await dialogs.setupDialog(ask);
+    if (!cfg) return null;
+    const target = cfg.untitled ? null : await newTarget(cfg, hint);
+    if (target || cfg.untitled) return { cfg, target };
+    ask = { ...ask, name: cfg.name, dir: cfg.dir, backup: cfg.backup, keepName: true, ...(ask.kind ? { kind: cfg.mode, preset: cfg.preset } : {}) };
+  }
+}
+
+/** A document just made, opened and saved there. False (once said: `failed`) when it is open but not saved. */
+async function openNew(doc, target, failed) {
+  session.load(doc, null);
+  const r = await session.saveTo(target);
+  if (!r.ok) await dlg.alertBox('COULD NOT CREATE FILE', failed, r.error);
+  return r.ok;
+}
+
 async function newDoc() {
   if (!(await releaseCurrent())) return;
-  let prev = null; // what the writer chose, kept when a name is taken and the window comes back
-  for (;;) {
-    const dir = prev ? prev.dir : await api.invoke('path:default-dir');
-    const cfg = await dialogs.setupDialog({
-      title: 'NEW', dir, backup: prev ? prev.backup : newDocument().settings.backup,
-      kind: prev ? prev.mode : isProse() ? 'prose' : 'script', preset: prev ? prev.preset : isProse() ? proseNow().preset : 'novel',
-      ...(prev ? { name: prev.name, keepName: true } : {}),
-    });
-    if (!cfg) return;
-    const untitled = /^Untitled( Screenplay| Novel| Manuscript| Essay| Document)?$/.test(cfg.name);
-    const doc = cfg.mode === 'prose'
-      ? newDocument(untitled ? '' : cfg.name, 'prose', { preset: cfg.preset })
-      : newDocument(untitled ? '' : cfg.name.toUpperCase());
-    doc.settings.backup = cfg.backup;
-    if (cfg.untitled) { session.load(doc, null); return; }
-    const file = await newTarget(cfg, 'Choose another name or folder, or open it with Ctrl+O.');
-    // (back to the window with everything as chosen, rather than an untitled document the writer didn't ask for)
-    if (!file) { prev = cfg; continue; }
-    session.load(doc, null);
-    const r = await session.saveTo(file);
-    if (!r.ok) dlg.alertBox('COULD NOT CREATE FILE', 'The document is open but not saved yet.', r.error);
-    return;
+  const to = await chooseTarget({ title: 'NEW', kind: isProse() ? 'prose' : 'script', preset: isProse() ? proseNow().preset : 'novel' }, 'Choose another name or folder, or open it with Ctrl+O.');
+  if (!to) return;
+  const { cfg, target } = to;
+  const name = /^Untitled( Screenplay| Novel| Manuscript| Essay| Document)?$/.test(cfg.name) ? '' : cfg.name;
+  const doc = cfg.mode === 'prose' ? newDocument(name, 'prose', { preset: cfg.preset }) : newDocument(name.toUpperCase());
+  doc.settings.backup = cfg.backup;
+  if (target) await openNew(doc, target, 'The document is open but not saved yet.');
+  else session.load(doc, null);
+}
+
+/** What File > Import read (`read` finds the document in it), or null: cancelled, or unreadable (and said so). */
+async function readImport(channel, file, read) {
+  const r = await api.invoke(channel, file);
+  if (!r) return null;
+  try {
+    if (!r.ok) throw new Error(r.error);
+    return { name: r.name, found: read(r) };
+  } catch (e) {
+    await dlg.alertBox('CANNOT IMPORT', `${r.file}\n\n${e.message}`);
+    return null;
   }
 }
 
 /** File > Import Final Draft: converts an .fdx into a new screenplay, saved where the writer says, with its backups. */
 async function importFdx(file = null) {
-  const r = await api.invoke('doc:import-fdx', file);
-  if (!r) return false;
-  let fd;
-  try {
-    if (!r.ok) throw new Error(r.error);
-    fd = parseFdx(r.xml);
-  } catch (e) {
-    await dlg.alertBox('CANNOT IMPORT', `${r.file}\n\n${e.message}`);
-    return false;
-  }
-  if (!(await releaseCurrent())) return false;
-  let dir = await api.invoke('path:default-dir');
-  let name = r.name;
-  const doc = newDocument();
-  for (;;) {
-    const cfg = await dialogs.setupDialog({ title: 'IMPORT FINAL DRAFT', name, dir, backup: doc.settings.backup, allowUntitled: false, ok: 'Import' });
-    if (!cfg) return false;
-    ({ name, dir } = cfg);
-    doc.settings.backup = cfg.backup;
-    const target = await newTarget(cfg);
-    if (!target) continue;
-    doc.blocks = fd.blocks;
-    doc.titlePage = fd.titlePage;
-    if (!doc.titlePage.title) doc.titlePage.title = cfg.name.toUpperCase();
-    doc.cast = fd.cast;
-    session.load(doc, null);
-    const w = await session.saveTo(target);
-    if (!w.ok) { await dlg.alertBox('COULD NOT CREATE FILE', 'The screenplay is imported and open but not saved yet.', w.error); return true; }
-    if (fd.warnings.length) dlg.alertBox('IMPORTED WITH CHANGES', 'The screenplay was imported. STET has no place for some parts of it:', fd.warnings.join('\n'));
-    return true;
-  }
+  const r = await readImport('doc:import-fdx', file, (x) => parseFdx(x.xml));
+  if (!r || !(await releaseCurrent())) return false;
+  const to = await chooseTarget({ title: 'IMPORT FINAL DRAFT', name: r.name, allowUntitled: false, ok: 'Import' });
+  if (!to) return false;
+  const fd = r.found, doc = newDocument();
+  doc.settings.backup = to.cfg.backup;
+  doc.blocks = fd.blocks;
+  doc.titlePage = fd.titlePage;
+  if (!doc.titlePage.title) doc.titlePage.title = to.cfg.name.toUpperCase();
+  doc.cast = fd.cast;
+  if (!await openNew(doc, to.target, 'The screenplay is imported and open but not saved yet.')) return true;
+  if (fd.warnings.length) dlg.alertBox('IMPORTED WITH CHANGES', 'The screenplay was imported. STET has no place for some parts of it:', fd.warnings.join('\n'));
+  return true;
 }
 
 /**
@@ -1242,43 +1198,24 @@ async function importFdx(file = null) {
  * by core/docx.js; turned into a screenplay if the writer chooses Script. The Word file is never changed.
  */
 async function importDocx(file = null) {
-  const r = await api.invoke('doc:import-docx', file);
-  if (!r) return false;
-  let wd;
-  try {
-    if (!r.ok) throw new Error(r.error);
-    wd = parseDocx(r.parts);
-  } catch (e) {
-    await dlg.alertBox('CANNOT IMPORT', `${r.file}\n\n${e.message}`);
-    return false;
-  }
-  if (!(await releaseCurrent())) return false;
-  let dir = await api.invoke('path:default-dir');
-  let name = r.name, kind = 'prose', preset = isProse() ? proseNow().preset : 'novel';
-  let backup = newDocument().settings.backup;
-  for (;;) {
-    const cfg = await dialogs.setupDialog({ title: 'IMPORT WORD DOCUMENT', name, dir, backup, allowUntitled: false, ok: 'Import', kind, preset, keepName: true });
-    if (!cfg) return false;
-    ({ name, dir, backup } = cfg);
-    kind = cfg.mode; preset = cfg.preset;
-    const target = await newTarget(cfg);
-    if (!target) continue;
-    let doc = newDocument('', 'prose', { preset });
-    doc.settings.backup = cfg.backup;
-    doc.blocks = wd.blocks;
-    doc.comments = wd.comments;
-    for (const [k, v] of Object.entries(wd.titlePage)) if (v && k !== 'credit') doc.titlePage[k] = v;
-    if (!doc.titlePage.title) doc.titlePage.title = cfg.name;
-    if (kind === 'script') { doc = convertDocument(doc, 'script'); doc.titlePage.title = doc.titlePage.title.toUpperCase(); }
-    session.load(doc, null);
-    const w = await session.saveTo(target);
-    if (!w.ok) { await dlg.alertBox('COULD NOT CREATE FILE', 'The document is imported and open but not saved yet.', w.error); return true; }
-    const n = wd.chapters, what = kind === 'script' ? 'scene' : 'chapter';
-    const found = n ? `${n} ${what}${n > 1 ? 's' : ''} found` : `no ${what}s found, the text came in as it is`;
-    if (wd.warnings.length) dlg.alertBox('IMPORTED', `“${cfg.name}” is imported: ${found}. Some parts came in differently:`, wd.warnings.join('\n'));
-    else toast(`Imported “${cfg.name}”: ${found}.`, 4000);
-    return true;
-  }
+  const r = await readImport('doc:import-docx', file, (x) => parseDocx(x.parts));
+  if (!r || !(await releaseCurrent())) return false;
+  const to = await chooseTarget({ title: 'IMPORT WORD DOCUMENT', name: r.name, allowUntitled: false, ok: 'Import', kind: 'prose', preset: isProse() ? proseNow().preset : 'novel', keepName: true });
+  if (!to) return false;
+  const wd = r.found, { cfg } = to, script = cfg.mode === 'script';
+  let doc = newDocument('', 'prose', { preset: cfg.preset });
+  doc.settings.backup = cfg.backup;
+  doc.blocks = wd.blocks;
+  doc.comments = wd.comments;
+  for (const [k, v] of Object.entries(wd.titlePage)) if (v && k !== 'credit') doc.titlePage[k] = v;
+  if (!doc.titlePage.title) doc.titlePage.title = cfg.name;
+  if (script) { doc = convertDocument(doc, 'script'); doc.titlePage.title = doc.titlePage.title.toUpperCase(); }
+  if (!await openNew(doc, to.target, 'The document is imported and open but not saved yet.')) return true;
+  const n = wd.chapters, what = script ? 'scene' : 'chapter';
+  const found = n ? `${n} ${what}${n > 1 ? 's' : ''} found` : `no ${what}s found, the text came in as it is`;
+  if (wd.warnings.length) dlg.alertBox('IMPORTED', `“${cfg.name}” is imported: ${found}. Some parts came in differently:`, wd.warnings.join('\n'));
+  else toast(`Imported “${cfg.name}”: ${found}.`, 4000);
+  return true;
 }
 
 /** File > Restore Backup: the open screenplay's backups (or, `asNew`, those of one that can't be opened).
@@ -1298,22 +1235,14 @@ async function restoreFromBackups(ref, asNew = false) {
   const r = await Session.readFile(v.file, 'backup:read');
   if (!r.ok) { dlg.alertBox('BACKUP DAMAGED', 'This backup cannot be read. Try an older one.', r.error); return; }
   if (!asNew && !(await releaseCurrent())) return;
-  let dir = ref.path ? ref.path.replace(/[\\/][^\\/]*$/, '') : await api.invoke('path:default-dir');
-  let as = restoredName(name, v.time);
-  const doc = r.doc;
-  for (;;) {
-    const cfg = await dialogs.setupDialog({ title: 'RESTORE AS NEW SCREENPLAY', name: as, dir, backup: doc.settings.backup, allowUntitled: false, ok: 'Restore' });
-    if (!cfg) return;
-    ({ name: as, dir } = cfg);
-    const target = await newTarget(cfg, 'Choose another name or folder: a restored backup never replaces a screenplay.');
-    if (!target) continue;
-    doc.meta.id = uuid(); // (a screenplay of its own: its own recovery, statistics and backups)
-    doc.settings.backup = cfg.backup;
-    session.load(doc, null);
-    const w = await session.saveTo(target);
-    if (!w.ok) dlg.alertBox('COULD NOT CREATE FILE', 'The backup is open as a new screenplay but not saved yet.', w.error);
-    return;
-  }
+  const { doc } = r;
+  const to = await chooseTarget({
+    title: 'RESTORE AS NEW SCREENPLAY', name: restoredName(name, v.time), dir: ref.path ? ref.path.replace(/[\\/][^\\/]*$/, '') : null, backup: doc.settings.backup, allowUntitled: false, ok: 'Restore',
+  }, 'Choose another name or folder: a restored backup never replaces a screenplay.');
+  if (!to) return;
+  doc.meta.id = uuid(); // (a screenplay of its own: its own recovery, statistics and backups)
+  doc.settings.backup = to.cfg.backup;
+  await openNew(doc, to.target, 'The backup is open as a new screenplay but not saved yet.');
 }
 
 async function checkRecovery(auto = true) {
@@ -1428,7 +1357,8 @@ async function preview() {
   if (v.action === 'pdf') return exportPdf(v.options);
   const { pages } = buildPrintPages(snapshot, v.options);
   const r = await api.invoke('print:html', { html: printHTML(pages, session.name) });
-  if (!r.ok && r.error && r.error !== 'cancelled') dlg.alertBox('PRINT FAILED', 'The document could not be printed.', r.error);
+  // (closing the system's print window is no failure: "Print job canceled")
+  if (!r.ok && r.error && !/cancel/i.test(r.error)) dlg.alertBox('PRINT FAILED', 'The document could not be printed.', r.error);
 }
 
 /** File > Export Book for Print: a print-ready interior (core/book.js), as a printer takes it. */

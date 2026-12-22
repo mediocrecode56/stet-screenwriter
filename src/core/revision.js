@@ -31,7 +31,7 @@ export const FACT_MODEL = SUMMARY_MODEL;
 export const REVIEW_CATEGORIES = ['grammar', 'non_native', 'awkward'];
 export const CATEGORIES = [...REVIEW_CATEGORIES, 'fact'];
 export const CATEGORY_LABEL = { grammar: 'Grammar Error', non_native: 'Non-Native Construction', awkward: 'Awkward Phrasing', fact: 'Factual Error', spelling: 'Spelling' }; // (spelling: words ignored by Spelling)
-export const CONFIDENCE = ['high', 'medium', 'low'];
+const CONFIDENCE = ['high', 'medium', 'low'];
 
 // A review works the same way for both forms ('script' and 'prose', core/model.js), each with its own
 // elements, its own defaults, its own guidelines and its own words. Elements Claude may flag unless the
@@ -43,8 +43,7 @@ const ORDER_OF = {
   script: ['scene', 'action', 'character', 'dialogue', 'paren', 'transition', 'shot'],
   prose: ['scene', 'prose', 'speech', 'quote', 'section', 'epigraph'],
 };
-export const REVIEWABLE = REVIEWABLE_OF.script;
-export const modeOf = (mode) => (mode === 'prose' ? 'prose' : 'script');
+const modeOf = (mode) => (mode === 'prose' ? 'prose' : 'script');
 /** The elements a review can cover in a form, in the toolbar's order. */
 export const elementOrder = (mode) => ORDER_OF[modeOf(mode)];
 /** The elements a review covers in a form when the writer has chosen none. */
@@ -426,7 +425,7 @@ export function findWhole(text, needle) {
 const RANK = { high: 3, medium: 2, low: 1 };
 
 /** Within each element keep non-overlapping findings, higher confidence first. */
-export function resolveOverlaps(findings) {
+function resolveOverlaps(findings) {
   const keep = [];
   const sorted = [...findings].sort((a, b) => RANK[b.confidence] - RANK[a.confidence] || (a.s - b.s));
   for (const f of sorted) {
@@ -446,17 +445,17 @@ export function resolveOverlaps(findings) {
 
 // ('held': never shown as open because the writer's guidelines cover it; kept with the review, so
 // nothing a guideline does is out of sight, and REOPEN brings it back.)
-export const DECISIONS = ['accepted', 'discarded', 'ignored', 'guideline', 'held'];
+const DECISIONS = ['accepted', 'discarded', 'ignored', 'guideline', 'held'];
 export const DECISION_LABEL = { accepted: 'Accepted', discarded: 'Discarded', ignored: 'Ignored', guideline: 'Added to guidelines', held: 'Held back by your guidelines' };
 
-export function indexById(blocks) {
+function indexById(blocks) {
   const m = new Map();
   for (let i = 0; i < blocks.length; i++) m.set(blocks[i].id, i);
   return m;
 }
 
 /** The text a suggestion is anchored to: the original, or what accepting it put in. */
-export const anchorText = (f) => (f.decision === 'accepted' && f.appliedText != null ? f.appliedText : f.original);
+const anchorText = (f) => (f.decision === 'accepted' && f.appliedText != null ? f.appliedText : f.original);
 
 function occurrences(text, needle) {
   let n = 0, i = -1, at = -1;

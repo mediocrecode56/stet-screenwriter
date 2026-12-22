@@ -46,7 +46,7 @@ export class DriveUI {
   }
 
   /** The session's state changed (a save under a new name changes the path). */
-  sessionChanged() { if (this.session.path !== this.path) this.opened(); else this.paint(); }
+  sessionChanged() { if (this.session.path !== this.path) this.opened(); else if (this.displayState !== this.el.dataset.state) this.paint(); }
 
   onAccount(a) {
     const was = this.connected;

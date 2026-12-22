@@ -2,8 +2,8 @@
 // inches on the same grid as the PDF (characters 7pt apart), independent of editor zoom.
 
 import { HIGHLIGHT_PAPER, HIGHLIGHT_REACH } from './model.js';
-
 import { escapeHtml as esc } from './text.js';
+
 // The script font's faces, from `fonts` (a URL ending in /): file, weight, style.
 const FACES = [['Regular', 400, 'normal'], ['Bold', 700, 'normal'], ['Italic', 400, 'italic'], ['BoldItalic', 700, 'italic']];
 

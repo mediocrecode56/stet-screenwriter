@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildChunks, chunkPrompt, validateFindings, findWhole, minimalEdit, locate, locateAll, planApply, afterApply, isApplied, sortByText, FINDINGS_SCHEMA, REVIEWABLE, SYSTEM_PROMPT } from '../../src/core/revision.js';
+import { buildChunks, chunkPrompt, validateFindings, findWhole, minimalEdit, locate, locateAll, planApply, afterApply, isApplied, sortByText, FINDINGS_SCHEMA, reviewableOf, SYSTEM_PROMPT } from '../../src/core/revision.js';
 import { Editor, pos } from '../../src/core/editor.js';
 import { makeBlock } from '../../src/core/model.js';
 import { generateScript } from '../../src/dev/sample.js';
@@ -23,7 +23,7 @@ test('chunks cover every reviewable element exactly once, scene-aligned, with co
   assert.ok(chunks.length > 5);
   const seen = new Set();
   for (const c of chunks) for (const x of c.ids) { assert.ok(!seen.has(x.blockId)); seen.add(x.blockId); }
-  const expected = blocks.filter((b) => REVIEWABLE.has(b.type) && b.text.trim()).length;
+  const expected = blocks.filter((b) => reviewableOf('script').has(b.type) && b.text.trim()).length;
   assert.equal(seen.size, expected);
   const p = chunkPrompt(chunks[2]);
   assert.match(p, /<context>[\s\S]+<\/context>/);

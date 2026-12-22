@@ -37,7 +37,7 @@ const day = (t) => (t ? new Date(t).toLocaleDateString([], { month: 'short', day
 const state = { tab: 'guides', kind: null, q: '' };
 
 /** The guidelines and what they show together, as the rows of the list: [{ kind, main, meta, g? }] (g: removable). */
-export function guidelineRows(flags) {
+function guidelineRows(flags) {
   const rows = guidelinesOf(flags).map((g) => {
     if (g.level === 'note') return { kind: 'note', main: g.notes[0], meta: [day(g.last)], g };
     const habit = g.key.startsWith('edit:') && g.examples.length > 1;

@@ -117,15 +117,13 @@ export async function reviewChunkCli(cli, cwd, systemFile, chunk, signal, alt = 
   return { ok: true, findings: parsed.findings, claims: Array.isArray(parsed.claims) ? parsed.claims : [], usage: { input: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0), output: u.output_tokens || 0 } };
 }
 
-/** One factual claim checked by the smallest model, with Claude Code's own web search and nothing else. { ok, text } | { ok: false, error }. */
-export async function checkFactCli(cli, system, prompt, signal) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stet-fact-'));
+/** One short question answered in plain words, from an empty folder of its own. { ok, text } | { ok: false, error }. */
+async function answer(cli, { system, prompt, signal, model, tools, timeoutMs }) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stet-ask-'));
   try {
     const systemFile = path.join(dir, 'system.txt');
     await fs.writeFile(systemFile, system);
-    // Web searches only: never a page fetched at an address the script's own text could have chosen.
-    const tools = ['--tools', 'WebSearch', '--allowedTools', 'WebSearch', ...BARE.slice(2)];
-    const r = await run(cli, ['-p', '--output-format', 'json', '--model', FACT_MODEL, '--effort', 'low', '--system-prompt-file', systemFile, ...tools], { cwd: dir, input: prompt, signal, timeoutMs: 120000 });
+    const r = await run(cli, ['-p', '--output-format', 'json', '--model', model, '--effort', 'low', '--system-prompt-file', systemFile, ...tools], { cwd: dir, input: prompt, signal, timeoutMs });
     const halt = stopped(r, 'Claude Code');
     if (halt) return halt;
     const res = resultOf(r), error = failure(r, res, '');
@@ -138,24 +136,14 @@ export async function checkFactCli(cli, system, prompt, signal) {
   }
 }
 
-/** A short answer in plain words (the guidelines' direction), from the smallest model. { ok, text } | { ok: false, error }. */
-export async function askCli(cli, { system, prompt }, signal) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stet-ask-'));
-  try {
-    const systemFile = path.join(dir, 'system.txt');
-    await fs.writeFile(systemFile, system);
-    const r = await run(cli, ['-p', '--output-format', 'json', '--model', SUMMARY_MODEL, '--effort', 'low', '--system-prompt-file', systemFile, ...BARE], { cwd: dir, input: prompt, signal, timeoutMs: 90000 });
-    const halt = stopped(r, 'Claude Code');
-    if (halt) return halt;
-    const res = resultOf(r), error = failure(r, res, '');
-    if (error) return { ok: false, error };
-    return typeof res.result === 'string' && res.result.trim() ? { ok: true, text: res.result } : { ok: false, error: { code: 'bad_output', message: 'Claude Code gave no answer.' } };
-  } catch (e) {
-    return notStarted('Claude Code', e);
-  } finally {
-    fs.rm(dir, { recursive: true, force: true }).catch(() => {});
-  }
-}
+/** One factual claim checked by the smallest model, with Claude Code's own web search and nothing else:
+ *  never a page fetched at an address the script's own text could have chosen. */
+export const checkFactCli = (cli, system, prompt, signal) =>
+  answer(cli, { system, prompt, signal, model: FACT_MODEL, tools: ['--tools', 'WebSearch', '--allowedTools', 'WebSearch', ...BARE.slice(2)], timeoutMs: 120000 });
+
+/** A short answer in plain words (the guidelines' direction), from the smallest model. */
+export const askCli = (cli, { system, prompt }, signal) =>
+  answer(cli, { system, prompt, signal, model: SUMMARY_MODEL, tools: BARE, timeoutMs: 90000 });
 
 function describeCliText(text, status, alt = '') {
   const t = String(text).trim().slice(0, 400);

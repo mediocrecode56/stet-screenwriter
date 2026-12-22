@@ -1,6 +1,6 @@
 // Toolbar latency profile: real mouse clicks (CDP) on each toolbar control of
 // a visible window with a 456-page script, measuring mousedown -> next frame
-// and the JS time spent in the handler. `node bench/toolbar-latency.js`
+// and the JS time spent in the handler. `node scripts/wintest.js script bench/toolbar-latency.js`
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs/promises';

@@ -3,6 +3,8 @@
 // ⌥ for Alt, ⇧ for Shift, in the order Mac menus use.
 
 export const MAC = typeof navigator !== 'undefined' && /^Mac/.test(navigator.platform || '');
+/** Where a file taken away goes, as each system calls it. */
+export const BIN = MAC ? 'Trash' : 'Recycle Bin';
 
 /** Every shortcut in a text, the Mac way on a Mac; unchanged elsewhere. */
 export function macKeys(text, mac = MAC) {
@@ -27,7 +29,7 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'A
 const CODE_KEYS = { Backslash: '\\', BracketLeft: '[', BracketRight: ']', Equal: '=', Minus: '-' };
 
 /** The key of a key event as STET names it ('K', '1', '=', 'F5', 'ArrowUp', 'Space'), or null for a modifier alone. */
-export function keyName(e, mac = MAC) {
+function keyName(e, mac = MAC) {
   let key = e.key;
   if (!key || MODIFIER_KEYS.has(key)) return null;
   if (e.code && /^Digit\d$/.test(e.code)) key = e.code.slice(5);
@@ -48,7 +50,7 @@ export function comboOf(e, mac = MAC) {
 }
 
 /** One combination in a fixed form for comparing: 'C-A-S-K'. */
-export function normCombo(k) {
+function normCombo(k) {
   const parts = k.split('+').map((s) => s.trim());
   const key = parts.pop() || '+';
   const mods = new Set(parts.map((p) => p.toLowerCase()));
@@ -77,7 +79,7 @@ export function unusable(seq, mac = MAC) {
   if (!s.length) return 'No keys were pressed.';
   if (s.length > MAX_STEPS) return `A shortcut has at most ${MAX_STEPS} combinations.`;
   const [first] = s;
-  const [c, a, sh, key] = normCombo(first).split('-');
+  const [c, a, , key] = normCombo(first).split('-');
   if (!c && !a && !/^F\d+$/.test(key)) return 'A shortcut starts with Ctrl, Alt or a function key, so typing never runs it.';
   for (const k of s) {
     const [kc, ka, ks, kk] = normCombo(k).split('-');

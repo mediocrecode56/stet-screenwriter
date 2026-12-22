@@ -8,7 +8,7 @@
 //   node scripts/wintest.js app test/app/look.app.js [--test-name-pattern=fit]   chosen files
 //   node scripts/wintest.js script scripts/mem.js [--type]   a script that drives the app (measurements, probes)
 //
-// What goes into the guest: src/, test/, scripts/ and package.json (copied again only when they
+// What goes into the guest: src/, test/, scripts/, bench/ and package.json (copied again only when they
 // changed), and the runtime they need from node_modules (Electron and the Anthropic SDK, copied
 // once per Sandbox). The guest runs this same script with STET_WINTEST=1.
 
@@ -98,7 +98,7 @@ function runtimePackages() {
 
 function stage() {
   fs.mkdirSync(DEV, { recursive: true });
-  for (const d of ['src', 'test', 'scripts']) mirror(path.join(ROOT, d), path.join(DEV, d));
+  for (const d of ['src', 'test', 'scripts', 'bench']) mirror(path.join(ROOT, d), path.join(DEV, d));
   mirror(path.join(ROOT, 'web'), path.join(DEV, 'web'), '/XD', 'dist', 'node_modules');
   const pj = path.join(ROOT, 'package.json'), to = path.join(DEV, 'package.json'), st = fs.statSync(pj);
   if (!fs.existsSync(to) || fs.statSync(to).mtimeMs !== st.mtimeMs) { fs.copyFileSync(pj, to); fs.utimesSync(to, st.atime, st.mtime); }

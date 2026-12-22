@@ -88,7 +88,7 @@ export function restUsed(s, today) {
 }
 
 /** The streak booked by writing on these days, one by one in order, rest days included. */
-export function replayStreak(keys) {
+function replayStreak(keys) {
   const s = emptyStreak();
   for (const k of [...keys].sort()) bookDay(s, k);
   return s;

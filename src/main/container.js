@@ -25,21 +25,7 @@ export class ContainerError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 
-let table = null;
-export function crc32(buf) {
-  if (zlib.crc32) return zlib.crc32(buf) >>> 0;
-  if (!table) {
-    table = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      table[n] = c >>> 0;
-    }
-  }
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) c = table[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
+export const crc32 = (buf) => zlib.crc32(buf) >>> 0;
 
 export async function encode(json) {
   const payload = await gzip(Buffer.from(json, 'utf8'), { level: 6 });

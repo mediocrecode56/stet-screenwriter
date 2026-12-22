@@ -5,10 +5,10 @@
 import { lineX, lineGaps, colIn, offsetAtCol, PITCH } from './format.js';
 import { linesOf } from './layout.js';
 import { current, lineSet, xIn, offsetIn, flushAt } from './sheet.js';
-
-const PT_COL = 7.2; // a column is 0.1in: prose positions (points) in the same columns
 import { wordLeft, wordRight } from './text.js';
 import { pos } from './editor.js';
+
+const PT_COL = 7.2; // a column is 0.1in: prose positions (points) in the same columns
 
 /** Visual line index containing offset o. */
 export function lineIndexOf(starts, o) {
@@ -36,7 +36,7 @@ export function columnOf(blocks, p) {
 }
 
 /** Offset on line i of block nearest to page column col (`flush`: a prose paragraph set without its indent). */
-export function offsetAtColumn(block, i, col, flush = false) {
+function offsetAtColumn(block, i, col, flush = false) {
   const starts = linesOf(block);
   if (current.prose) {
     const set = lineSet(block, starts, i, flush);

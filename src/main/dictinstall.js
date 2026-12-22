@@ -80,7 +80,7 @@ const fill = (t, c) => t.replace(/\{code\}/g, c.code).replace(/\{lang\}/g, c.lan
 async function getJson(get, url) { return JSON.parse((await get(url)).toString('utf8')); }
 
 /** A fetch(url) → Buffer, with a time limit and a size limit; throws on anything but a 200. */
-export function getter(fetch) {
+function getter(fetch) {
   return async (url) => {
     const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT), headers: { 'User-Agent': 'STET', Accept: '*/*' } });
     if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`);

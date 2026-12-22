@@ -8,9 +8,9 @@ import { wordAt } from '../core/text.js';
 import { toPlainText, parsePlainText } from '../core/plaintext.js';
 import { WheelZoom, stepZoom } from '../core/wheelzoom.js';
 import { MAC } from '../core/keys.js';
-import { ALIGNS } from '../core/format.js';
-import { cueName, TYPES, HIGHLIGHT_COLORS, STYLES } from '../core/model.js';
+import { cueName } from '../core/model.js';
 import { suggestCue } from '../core/cast.js';
+import { cleanFragment } from '../core/clipfragment.js';
 import { notesOf, adoptNotes } from '../core/clipnotes.js';
 
 export class Input {
@@ -151,7 +151,6 @@ export class Input {
     if (name) this.onCue(name);
   }
 
-  /** Common post-edit work: lay out, repaint and reveal the caret. */
   /** After an edit: laid out and drawn, the caret scrolled into view (unless `reveal` is false: a
    *  spelling fix from the right-click menu, made where the pointer is while the caret may be pages away). */
   after(reveal = true) {
@@ -384,7 +383,7 @@ export class Input {
       try { notes = JSON.parse(dt.getData('application/x-stet-notes') || 'null'); } catch { notes = null; }
     }
     const text = dt.getData('text/plain');
-    if (!frag && this.lastCopy && text === this.lastCopy.text) ({ frag, notes } = this.lastCopy);
+    if (!frag && this.lastCopy && text === this.lastCopy.text) { frag = cleanFragment(this.lastCopy.frag); notes = this.lastCopy.notes; }
     // (the notes on the pasted text come with it, where this screenplay doesn't have them)
     if (frag) adoptNotes(this.comments(), frag, notes);
     if (!frag) {
@@ -398,24 +397,4 @@ export class Input {
     this.ed.paste(frag);
     this.after();
   }
-}
-
-/**
- * A STET fragment from the clipboard, checked: it may come from another program or another
- * version of STET. Unknown elements become Action, marks outside their text are dropped.
- */
-function cleanFragment(frag) {
-  if (!Array.isArray(frag)) return null;
-  const out = [];
-  for (const f of frag) {
-    if (!f || typeof f.text !== 'string') continue;
-    const text = f.text.replace(/\r\n?/g, '\n');
-    const marks = (Array.isArray(f.marks) ? f.marks : []).filter((m) => m && Number.isInteger(m.s) && Number.isInteger(m.e) && m.s >= 0 && m.e > m.s && m.e <= text.length
-      && ((m.k === 'hl' && HIGHLIGHT_COLORS.includes(m.v)) || (m.k === 'cm' && typeof m.v === 'string') || STYLES.includes(m.k)));
-    const b = { type: TYPES.includes(f.type) ? f.type : 'action', text, marks };
-    if (ALIGNS.includes(f.align)) b.align = f.align;
-    if (typeof f.cased === 'string' && f.cased.length === text.length) b.cased = f.cased.replace(/\r\n?/g, '\n');
-    out.push(b);
-  }
-  return out.length ? out : null;
 }

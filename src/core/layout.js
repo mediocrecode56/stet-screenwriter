@@ -84,7 +84,7 @@ function inSpeech(blocks, bi) {
 }
 
 /** "NAME (CONT'D)" cue text for a speech that continues at block bi, or null. */
-export function contCue(blocks, bi, line) {
+function contCue(blocks, bi, line) {
   const t = blocks[bi].type;
   if (t !== 'paren' && t !== 'dialogue') return null;
   if (line === 0 && !inSpeech(blocks, bi)) return null;

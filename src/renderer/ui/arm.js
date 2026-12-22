@@ -6,7 +6,7 @@
 import { reducedMotion, EASE_OUT } from './motion.js';
 
 /** Disarm a button (or every armed one): its label back. */
-export function disarm(btn) {
+function disarm(btn) {
   for (const b of btn ? [btn] : [...document.querySelectorAll('.armed')]) {
     if (!b.classList.contains('armed')) continue;
     b.classList.remove('armed');

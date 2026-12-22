@@ -18,6 +18,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { extractZip } from './zip.js';
+import { parseVersion, newer } from './version.js';
 
 const MARK = '.stet-patch.json';
 
@@ -31,16 +32,6 @@ export function patchRoot(env = process.env, platform = process.platform) {
   return null;
 }
 
-function parse(v) {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v || ''));
-  return m ? m.slice(1).map(Number) : null;
-}
-function newer(a, b) {
-  const x = parse(a), y = parse(b);
-  if (!x || !y) return false;
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
-}
 const exists = (f) => { try { fsSync.accessSync(f); return true; } catch { return false; } };
 
 /** The complete patches in root: [{ version, electron, dir, failed, ok }]. */
@@ -49,7 +40,7 @@ export function listPatches(root) {
   try { names = fsSync.readdirSync(root); } catch { return []; }
   const out = [];
   for (const name of names) {
-    if (!parse(name)) continue;
+    if (!parseVersion(name)) continue;
     const dir = path.join(root, name);
     let meta;
     try { meta = JSON.parse(fsSync.readFileSync(path.join(dir, MARK), 'utf8')); } catch { continue; }
@@ -137,7 +128,7 @@ export async function cleanupPatches({ root, running, keep }) {
   for (const name of names) {
     const dir = path.join(root, name);
     if (keep && path.resolve(dir) === path.resolve(keep)) continue;
-    if (parse(name) && newer(name, running)) continue;
+    if (newer(name, running)) continue;
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); // a file in use: next time
   }
 }

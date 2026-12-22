@@ -47,13 +47,13 @@
 import { normalize, spaceless } from './revision.js';
 
 export const FIRM = 2;
-export const SOFT = 0.4;
+const SOFT = 0.4;
 const MAX = 400;
 const VOICE = 0.25, VOICE_CAP = 1.5;
 const NEED = { high: 1.25, medium: 1, low: 0.75 }; // × FIRM, by Claude's confidence
 
 /** A passage as compared: one Unicode form, lower case, straight quotes, no punctuation at its ends. */
-export const canon = (t) => normalize(String(t || '').normalize('NFC')).replace(/[‘’ʼ`]/g, "'").replace(/[“”«»„]/g, '"').replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, '');
+const canon = (t) => normalize(String(t || '').normalize('NFC')).replace(/[‘’ʼ`]/g, "'").replace(/[“”«»„]/g, '"').replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, '');
 
 /** Words, in any language; where a script has no spaces (Chinese, Japanese, Thai…) each character is one. */
 export function words(t) {
@@ -121,7 +121,7 @@ function closeness(a, b) {
 }
 
 /** How sure the evidence must be to hold suggestion f back. */
-export const firmAt = (f) => FIRM * (NEED[f.confidence] || 1);
+const firmAt = (f) => FIRM * (NEED[f.confidence] || 1);
 
 const round2 = (n) => Math.round(n * 100) / 100;
 

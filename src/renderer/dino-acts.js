@@ -1267,7 +1267,7 @@ export const ACTIVITIES = {
     d.envMark('fireflies');
     yield { f: 'sitUp', t: 800, fx: '!' };
     const n = d.rint(4, 7);
-    for (let i = 0; i < n; i++) yield { f: 'sitUp', t: d.rnd(600, 900), face: d.dirTo(flies[i % 3]) };
+    for (let i = 0; i < n; i++) yield { f: 'sitUp', t: d.rnd(600, 900), face: d.dirTo(flies[i % flies.length]) };
     const f0 = flies.find((f) => d.has(f));
     if (f0) {
       yield* d.getTo('stand');

@@ -498,7 +498,7 @@ export class Revision {
    *  a moment after the pointer leaves both the passage and the card. */
   aimCard(id) {
     clearTimeout(this.cardTimer);
-    if (this.card && this.card.id === id) { clearTimeout(this.cardLeave); return; }
+    if (this.card && this.card.id === id) { clearTimeout(this.cardLeave); this.cardLeave = 0; return; }
     if (!id) {
       if (this.card && !this.cardLeave) this.cardLeave = setTimeout(() => { this.cardLeave = 0; this.closeCard(); }, 280);
       return;
@@ -572,7 +572,6 @@ export class Revision {
   /** SCOPE: which elements Revise reviews (every document of this form) and which scenes (chapters) of this one. */
   async scopeDialog() {
     const mode = this.mode, w = this.words, usual = reviewableOf(mode), types = this.types(), skip = this.skipped();
-    const unit = w.scene[0].toUpperCase() + w.scene.slice(1);
     const row = (label, detail, on, data) => dlg.h('label', { class: 'sc-row', ...data }, dlg.h('input', { type: 'checkbox', checked: on }),
       dlg.h('span', { class: 'sc-main' }, label), detail ? dlg.h('span', { class: 'sc-meta' }, detail) : null);
     const els = elementOrder(mode).map((t) => row(TYPE_LABEL[t], '', types.has(t), { 'data-t': t, ...(usual.has(t) ? {} : { title: CONTEXT_TIP[mode] }) }));

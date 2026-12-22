@@ -185,7 +185,7 @@ Set from the architecture and confirmed by the measurements above:
 
 ## Toolbar latency (v0.3.0)
 
-Measured with `node bench/toolbar-latency.js`: real mouse events (CDP) on a
+Measured with `node scripts/wintest.js script bench/toolbar-latency.js`: real mouse events (CDP) on a
 visible window holding the 456-page script; time from mousedown to the
 handler finishing ("JS") and to the next frame.
 

@@ -29,7 +29,7 @@ export class FindBar {
       if (e.key === 'Escape') { e.preventDefault(); this.close(); }
       else if (e.key === 'Enter') {
         e.preventDefault();
-        if (e.target === this.r) { if (e.ctrlKey) this.replaceAll(); else this.replaceOne(); }
+        if (e.target === this.r) { if (e.ctrlKey || e.metaKey) this.replaceAll(); else this.replaceOne(); }
         else this.next(e.shiftKey ? -1 : 1);
       }
     });

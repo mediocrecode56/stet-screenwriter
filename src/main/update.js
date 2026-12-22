@@ -28,6 +28,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { zipEntries } from './zip.js';
 import { patchAsset, patchReady, patchFailed, installPatch } from './patch.js';
+import { parseVersion, compareVersions } from './version.js';
 
 export const REPO_URL = 'https://github.com/mediocrecode56/stet-screenwriter';
 export const RELEASES_URL = REPO_URL + '/releases/latest';
@@ -40,18 +41,6 @@ export const INSTALLER_ARGS = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
 
 export class UpdateError extends Error {
   constructor(message, { cancelled = false } = {}) { super(message); this.cancelled = cancelled; }
-}
-
-function parseVersion(v) {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(v || '').trim());
-  return m ? m.slice(1).map(Number) : null;
-}
-
-/** -1, 0 or 1 as version a is older than, the same as, or newer than b. */
-export function compareVersions(a, b) {
-  const x = parseVersion(a) || [0, 0, 0], y = parseVersion(b) || [0, 0, 0];
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1;
-  return 0;
 }
 
 /** The parts of a GitHub release STET needs, or null if it isn't a usable release. */

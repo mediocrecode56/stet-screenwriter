@@ -6,6 +6,7 @@ import { PAGE, ELEMENT, PITCH, lineText, lineX, lineGaps, colIn, setText } from 
 import { paginate, linesOf, pageOf } from './layout.js';
 import { TITLE_FIELDS_SPEC } from './titlepage.js';
 import { styleRuns } from './model.js';
+import { wrapText } from './text.js';
 import { sheetOf, withSheet, SCRIPT } from './sheet.js';
 import { buildProsePages } from './printprose.js';
 import { buildBook } from './book.js';
@@ -132,50 +133,47 @@ function buildScriptPages(doc, opt) {
   return { pages: out, total };
 }
 
+const CORNER_W = 57; // characters a line in a corner of the title page may take (the page's full measure)
+
 function titlePage(tp) {
   const lines = [];
   for (const f of TITLE_FIELDS_SPEC) {
     const v = (tp[f.key] || '').trim();
     if (!v) continue;
-    const rows = v.split('\n').slice(0, f.rows || 1);
+    // Nothing the writer typed is cut: a centred line too long for the page goes on under itself (the
+    // title above, so it stays clear of the byline); contact details, the revision and the date, which
+    // stand in a corner, run on towards the middle.
+    const wide = f.align === 'c' ? f.w : CORNER_W;
+    const rows = v.split('\n').slice(0, f.rows || 1).flatMap((t) => (t.length <= wide ? [t] : wrapText(t, (s) => s.length <= wide)));
+    const row0 = f.key === 'title' ? f.row - (rows.length - 1) : f.row;
     rows.forEach((t, i) => {
-      t = t.slice(0, f.w);
       const col = f.col + (f.align === 'c' ? Math.floor((f.w - t.length) / 2) : f.align === 'r' ? f.w - t.length : 0) * PITCH;
-      lines.push({ col, row: f.row + i, text: t });
+      lines.push({ col, row: row0 + i, text: t });
     });
   }
   return { kind: 'title', number: 0, lines, rects: [], notes: [] };
 }
 
 function notesPages(list) {
-  const pages = [];
-  let lines = [], row = PAGE.topRows;
-  const flush = () => { pages.push({ kind: 'notes', number: 0, lines, rects: [], notes: [] }); lines = []; row = PAGE.topRows; };
-  lines.push({ col: PAGE.leftCol, row: row, text: 'NOTES' }); row += 2;
+  const pages = [], end = PAGE.topRows + PAGE.bodyRows;
+  let lines, row;
+  const open = () => { lines = []; row = PAGE.topRows; pages.push({ kind: 'notes', number: 0, lines, rects: [], notes: [] }); };
+  open();
+  lines.push({ col: PAGE.leftCol, row, text: 'NOTES' }); row += 2;
   for (const n of list) {
-    const head = `[${n.n}] page ${n.page}`;
-    const body = wrapPlain(n.text || '(empty note)', 56);
-    if (row + 1 + body.length > PAGE.topRows + PAGE.bodyRows) flush();
-    lines.push({ col: PAGE.leftCol, row: row++, text: head });
-    for (const t of body) lines.push({ col: PAGE.leftCol + 4, row: row++, text: t });
+    const body = wrapText(n.text || '(empty note)', (s) => s.length <= 56);
+    // A new page when it would not fit on this one but fits on the next, or has no room here for its number
+    // and a line. (One longer than a page starts here and runs on.)
+    const need = body.length + 1;
+    if (row + need > end && (need <= PAGE.bodyRows || row + 2 > end)) open();
+    lines.push({ col: PAGE.leftCol, row: row++, text: `[${n.n}] page ${n.page}` });
+    for (const t of body) {
+      if (row >= end) open();
+      lines.push({ col: PAGE.leftCol + 4, row: row++, text: t });
+    }
     row++;
   }
-  flush();
   return pages;
-}
-
-function wrapPlain(text, w) {
-  const out = [];
-  for (const para of text.split('\n')) {
-    let line = '';
-    for (const word of para.split(/\s+/)) {
-      if (!word) continue;
-      if ((line + ' ' + word).trim().length > w) { if (line) out.push(line); line = word.slice(0, w); }
-      else line = (line + ' ' + word).trim();
-    }
-    out.push(line);
-  }
-  return out;
 }
 
 /** The page cells a print preview shows a chapter or scene starting on: page number -> headings. */

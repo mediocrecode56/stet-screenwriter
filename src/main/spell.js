@@ -59,10 +59,20 @@ export class SpellService {
     const w = this.worker = new Worker(new URL('./spell-worker.js', import.meta.url), { resourceLimits: { maxYoungGenerationSizeMb: 2 } });
     w.unref();
     w.on('message', ({ id, ok, value, error }) => { const p = this.waiting.get(id); if (!p) return; this.waiting.delete(id); ok ? p.resolve(value) : p.reject(new Error(error)); });
-    const fail = (e) => { for (const p of this.waiting.values()) p.reject(e instanceof Error ? e : new Error('The spelling checker stopped.')); this.waiting.clear(); this.worker = null; this.loaded = null; };
+    // (a worker already stopped and replaced says so late: nothing of the new one's is touched)
+    const fail = (e) => { if (this.worker === w) this.drop(e); };
     w.on('error', fail);
     w.on('exit', fail);
     return w;
+  }
+
+  /** The worker is gone: whatever waits for its answer is told so. */
+  drop(e) {
+    this.worker = null;
+    this.loaded = null;
+    const waiting = [...this.waiting.values()];
+    this.waiting.clear();
+    for (const p of waiting) p.reject(e instanceof Error ? e : new Error('The spelling checker stopped.'));
   }
 
   ask(op, arg) {
@@ -81,5 +91,10 @@ export class SpellService {
   /** { word: null (fine) | { fixes, auto } } with the loaded dictionary. */
   check(words) { return this.loaded ? this.ask('check', words) : Promise.resolve({}); }
 
-  stop() { if (this.worker) this.worker.terminate(); this.worker = null; this.loaded = null; }
+  stop() {
+    const w = this.worker;
+    if (!w) return;
+    this.drop();
+    w.terminate();
+  }
 }

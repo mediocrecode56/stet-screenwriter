@@ -22,7 +22,7 @@ export class WritingStats {
     this.inflight = null;   // batch being sent (re-sent as-is after a failure)
     this.timer = 0;
     this.failures = 0;
-    this.onChange = null;
+
     this.goal = null;       // the daily goal, sent with every batch so both copies count the same days
   }
 
@@ -79,9 +79,11 @@ export class WritingStats {
         this.meta = {};
         this.goalDirty = false;
       }
+      const sent = this.inflight;
       let r;
-      try { r = await this.api.invoke('stats:add', this.inflight); } catch (e) { r = { ok: false, error: e }; }
-      if (r && r.ok) { this.inflight = null; this.failures = 0; continue; }
+      try { r = await this.api.invoke('stats:add', sent); } catch (e) { r = { ok: false, error: e }; }
+      // (two flushes at once send the same batch, booked once: only that one is done with)
+      if (r && r.ok) { if (this.inflight === sent) this.inflight = null; this.failures = 0; continue; }
       if (r && r.readOnly) { this.enabled = false; this.readOnly = true; return false; }
       this.failures++;
       this.schedule(Math.min(30000, 1000 * 2 ** this.failures));
@@ -101,7 +103,7 @@ export class WritingStats {
     if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'Unknown error.' };
     this.book = new StatsBook(r.data);
     this.notice = null;
-    if (this.onChange) this.onChange();
+
     return { ok: true };
   }
 }

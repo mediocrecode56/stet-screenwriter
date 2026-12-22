@@ -3,11 +3,11 @@ const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 
 const INVOKE = new Set([
   'settings:get', 'settings:set', 'app:info', 'app:changelog', 'app:close-ready', 'app:close-cancel',
-  'doc:open-dialog', 'doc:import-fdx', 'doc:import-docx', 'doc:read', 'doc:save', 'doc:save-dialog', 'doc:known', 'doc:forget', 'doc:rename', 'doc:exists',
+  'doc:open-dialog', 'doc:import-fdx', 'doc:import-docx', 'doc:read', 'doc:save', 'doc:save-dialog', 'doc:forget', 'doc:rename', 'doc:exists',
   'dialog:folder', 'path:join', 'path:default-dir',
   'recovery:write', 'recovery:clear', 'recovery:list', 'recovery:read',
   'backup:create', 'backup:list', 'backup:delete', 'backup:prune', 'backup:read', 'backup:dir', 'backup:reveal',
-  'stats:get', 'stats:add', 'stats:flush', 'stats:reset', 'e2e:close-window', 'e2e:memory',
+  'stats:get', 'stats:add', 'stats:flush', 'stats:reset', 'e2e:memory',
   'export:pdf', 'print:html', 'theme:apply', 'perf:report', 'perf:scratch', 'perf:cleanup', 'perf:system', 'shell:reveal', 'app:pending-open', 'app:ready',
   'recent:list', 'recent:dismiss', 'recent:trash',
   'projects:list', 'projects:rename', 'projects:move', 'projects:duplicate', 'projects:locate', 'projects:forget', 'projects:trash', 'projects:sync', 'projects:sync-all',

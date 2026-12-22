@@ -131,7 +131,7 @@ export function describeSystem(s = {}) {
  * What a stage is given to keep to its time. `more()` is false once the stage's time is up or the
  * run was stopped; `breathe()` lets the window answer whenever the stage has held it a moment.
  */
-export class StageTime {
+class StageTime {
   constructor({ limitMs, now, stopped, rest, holdMs = 24 }) {
     this.now = now; this.isStopped = stopped; this.rest = rest; this.holdMs = holdMs;
     this.end = now() + limitMs;

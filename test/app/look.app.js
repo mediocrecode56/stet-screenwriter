@@ -140,6 +140,7 @@ test('the schedule is kept across a restart and applies at launch; the manual ch
 });
 
 test('every panel, bar, dialog and menu arrives with the same slide; Find searches while it slides and reverses smoothly', async () => {
+  await app.until('!__stet.themeFading()', { what: 'the last theme fade over (its colours count as animations)' });
   await app.load([]);
   await app.type('mara and mara ');
   await app.key('Mod+F');
@@ -371,6 +372,34 @@ test('Focus mode: the buttons Tab brings do all they do in the toolbar, with the
   await app.until(`!document.getElementById('elbar').hidden`, { what: 'the toolbar back' });
   assert.deepEqual(await app.eval(widths), full, 'and the toolbar as it was');
   await app.eval(`__stet.editor.tabTypes = null; __stet.api.invoke('settings:set', { tabTypes: null })`);
+});
+
+test('the scene list of a long script: every row the same height, in sight or not; the mark follows the caret', async () => {
+  await app.load(Array.from({ length: 160 }, (_, i) => (i % 2 ? ['action', `Scene ${(i + 1) / 2} goes on.`] : ['scene', `INT. ROOM ${i / 2 + 1} - DAY`])), {}, 'Long');
+  await app.eval(`__stet.cmd.run('panel-scenes')`);
+  await app.until(`document.querySelectorAll('#scenes .row').length === 80 && !document.getElementById('left').getAnimations().length`, { what: 'the scenes' });
+  const heights = `[...new Set([...document.querySelectorAll('#scenes .row')].map((r) => r.getBoundingClientRect().height))].length`;
+  assert.equal(await app.eval(heights), 1, 'one height');
+  const marked = (b) => `(() => { const c = [...document.querySelectorAll('#scenes .cur')], l = document.getElementById('scenes').getBoundingClientRect(), r = c[0]?.getBoundingClientRect(); return c.length === 1 && c[0].dataset.b === '${b}' && r.top >= l.top - 1 && r.bottom <= l.bottom + 1; })()`;
+  await app.caret(141, 0);
+  await app.until(marked(140), { what: 'scene 71 marked, in sight' });
+  await app.caret(3, 0);
+  await app.until(marked(2), { what: 'back to scene 2' });
+  await app.caret(2, 0);
+  await app.type('x');
+  await app.until(`document.querySelector('#scenes .cur .t')?.textContent.startsWith('X')`, { what: 'its new heading, still marked' });
+  assert.equal(await app.eval(marked(2)), true);
+  await app.eval(`__stet.cmd.run('panel-scenes')`);
+});
+
+test('Focus mode left while its bars are still sliding away: they come back, and stay', async () => {
+  await app.load([['action', 'Rain.']], {}, 'Halfway');
+  await app.eval(`(__stet.focus.enter(), __stet.focus.exit())`); // (both in one go: always on the way out)
+  assert.equal(await app.eval('__stet.focus.on'), false);
+  await app.until(`['top', 'elbar', 'status'].every((id) => !document.getElementById(id).getAnimations().length)`, { what: 'the bars at rest, nothing holding them away' });
+  const bars = await app.eval(`['top', 'elbar', 'status'].map((id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return getComputedStyle(e).opacity === '1' && r.top >= 0 && r.bottom <= innerHeight; })`);
+  assert.deepEqual(bars, [true, true, true], 'all in sight');
+  assert.equal(await app.eval(`/focus/.test(document.documentElement.className)`), false);
 });
 
 test('Focus Mode from Preferences; the element buttons at the top left on Tab alone; Keyboard Shortcuts from Preferences; the dinosaur only on request', async () => {

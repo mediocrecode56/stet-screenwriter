@@ -342,6 +342,20 @@ test('File > Restore Backup: this screenplay\'s backups by day, with their words
   assert.equal(await onDisk(), 1, 'nothing taken from its backups');
 });
 
+test('File > Restore Backup for a screenplay never saved: it asks where, starting from the usual folder', async () => {
+  await app.load([['action', 'Not saved yet.']]);
+  assert.equal(await app.eval('__stet.session.path'), null);
+  assert.equal((await app.eval(`__stet.api.invoke('backup:create', { ...__stet.session.ref(), json: __stet.session.serialize() })`)).ok, true);
+  await app.eval(`__stet.cmd.run('backups')`);
+  await app.until(`document.querySelectorAll('.bk-row').length === 1`, { what: 'its backup' });
+  await app.clickOn('.bk-restore');
+  await app.until(`[...document.querySelectorAll('#overlay .dlg')].at(-1)?.textContent.includes('RESTORE AS NEW SCREENPLAY')`, { what: 'the new screenplay asked for' });
+  const where = await app.eval(`[...document.querySelectorAll('#overlay .dlg input[type=text]')][1].value`);
+  assert.equal(where, await app.eval(`__stet.api.invoke('path:default-dir')`));
+  await app.key('Escape');
+  await app.noDialog();
+});
+
 test('Tools > Run Performance Probe gives a score and leaves no trace', async () => {
   const file = path.join(tmp, 'Mine.stet');
   await app.load([['scene', 'INT. HOUSE - DAY']]);

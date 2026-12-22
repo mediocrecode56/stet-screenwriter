@@ -25,6 +25,7 @@ export class FocusMode {
     this.api = api; this.panels = panels; this.onChange = onChange; this.fit = fit; // fit(): the toolbar laid out afresh
     this.on = false;
     this.saved = null; // the panels open before
+    this.anims = [];   // the bars on their way out (enter())
     this.edgeTop = h('div', { id: 'focus-edge-top', 'aria-hidden': 'true' });
     this.edgeRight = h('div', { id: 'focus-edge-right', 'aria-hidden': 'true' });
     this.rail = h('div', { id: 'focus-rail', role: 'toolbar', 'aria-label': 'Focus mode' },
@@ -74,12 +75,12 @@ export class FocusMode {
     this.api.invoke('win:fullscreen', true);
     const root = document.documentElement, bars = this.bars(), status = document.getElementById('status');
     const up = bars.reduce((n, el) => n + el.offsetHeight, 0), down = status.offsetHeight;
-    let anims = [];
     const done = () => {
+      if (!this.on || root.classList.contains('focus')) return; // (left again on the way)
       root.classList.add('focus');
       this.fit(); // (a toolbar hidden in the window shows here, and has never been measured)
       this.measure();
-      for (const a of anims) a.cancel();
+      this.stopAnims();
       void root.offsetHeight; // (the bars arrive out of sight at once; only peeking slides them)
       root.classList.add('focus-ready');
       for (const el of this.edges) el.hidden = false;
@@ -88,13 +89,18 @@ export class FocusMode {
     if (reducedMotion()) return done();
     // One move: the bars glide up and out, the status bar down, the page taking the room as they go.
     const opt = { duration: DUR, easing: EASE_IN_OUT, fill: 'forwards' };
-    anims = [
+    this.anims = [
       bars[0].animate([{ marginTop: '0px' }, { marginTop: -up + 'px' }], opt),
       ...bars.map((el) => el.animate([{ opacity: 1 }, { opacity: 0 }], opt)),
       status.animate([{ marginBottom: '0px', opacity: 1 }, { marginBottom: -down + 'px', opacity: 0 }], opt),
     ];
-    anims[0].onfinish = done;
-    this.settle = setTimeout(() => { if (!root.classList.contains('focus') && this.on) done(); }, DUR + 120); // (a hidden window runs no animations)
+    this.anims[0].onfinish = done;
+    this.settle = setTimeout(done, DUR + 120); // (a hidden window runs no animations)
+  }
+
+  stopAnims() {
+    for (const a of this.anims) a.cancel();
+    this.anims = [];
   }
 
   exit() {
@@ -111,9 +117,13 @@ export class FocusMode {
       const bars = this.bars(), status = document.getElementById('status');
       const up = bars.reduce((n, el) => n + el.offsetHeight, 0), down = status.offsetHeight;
       const opt = { duration: DUR, easing: EASE_OUT };
-      bars[0].animate([{ marginTop: -up + 'px' }, { marginTop: '0px' }], opt);
-      for (const el of bars) el.animate([{ opacity: 0 }, { opacity: 1 }], opt);
-      status.animate([{ marginBottom: -down + 'px', opacity: 0 }, { marginBottom: '0px', opacity: 1 }], opt);
+      // (left while they were still on their way out: from where they have got to)
+      const mid = this.anims.length > 0, t = getComputedStyle(bars[0]), b = getComputedStyle(status);
+      const from = { top: mid ? t.marginTop : -up + 'px', bottom: mid ? b.marginBottom : -down + 'px', opacity: mid ? t.opacity : 0 };
+      this.stopAnims();
+      bars[0].animate([{ marginTop: from.top }, { marginTop: '0px' }], opt);
+      for (const el of bars) el.animate([{ opacity: from.opacity }, { opacity: 1 }], opt);
+      status.animate([{ marginBottom: from.bottom, opacity: from.opacity }, { marginBottom: '0px', opacity: 1 }], opt);
     }
     // The panels as they were before, whatever was opened meanwhile.
     this.panels.forEach((p, i) => { if (p.isOpen() !== !!this.saved?.[i]) p.set(!!this.saved?.[i]); });

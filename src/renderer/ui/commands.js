@@ -3,12 +3,10 @@
 
 import { recentCloud } from './cloud.js';
 import { arrive, leave, DUR_FAST } from './motion.js';
-
-const SUB_GRACE = 110; // ms a flyout waits before closing, so the pointer can cross a neighbouring row to reach it
 import { h, open } from './dialog.js';
-
 import { Keymap, comboOf, showKeys } from '../../core/keys.js';
 
+const SUB_GRACE = 110; // ms a flyout waits before closing, so the pointer can cross a neighbouring row to reach it
 const commands = new Map();
 const keymap = new Keymap(); // shortcut -> command, with the writer's own changes (Help > Keyboard Shortcuts)
 const listeners = [];

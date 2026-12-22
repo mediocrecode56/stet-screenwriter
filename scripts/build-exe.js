@@ -119,7 +119,7 @@ async function updateMainExe(tag, rebuilt) {
   const current = fs.existsSync(dest) ? ps(`(Get-Item -LiteralPath '${dest.replace(/'/g, "''")}').VersionInfo.ProductVersion`) : '';
   if (!rebuilt && current === version) { console.log(`STET.exe in ${destDir} is already ${tag}.`); return; }
 
-  const csc = path.join(process.env.WINDIR || 'C:\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  const csc = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
   if (!fs.existsSync(csc)) throw new Error(`the C# compiler that ships with Windows was not found at ${csc}`);
   const work = path.join(WORK, 'main-exe');
   fs.rmSync(work, { recursive: true, force: true });

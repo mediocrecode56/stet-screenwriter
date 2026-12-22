@@ -3,6 +3,8 @@
 // copy from STET pastes as a readable screenplay elsewhere and pastes back
 // into STET with its element types recovered.
 
+import { isProse } from './model.js';
+
 const SCENE_RE = /^(INT|EXT|EST|INT\.?\/EXT|EXT\.?\/INT|I\/E)[.\s]/i;
 const TRANSITION_RE = /^[A-Z0-9 .'’\-]+(TO:|OUT\.|IN:)$/;
 
@@ -22,8 +24,9 @@ export function toPlainText(fragment) {
 
 const isUpperLine = (s) => s === s.toUpperCase() && /[A-Z]/.test(s);
 
-/** Text -> fragment, recovering element types heuristically. */
+/** Text -> fragment, recovering a screenplay's element types heuristically; in prose, its paragraphs. */
 export function parsePlainText(text) {
+  if (isProse()) return text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split(/\n\s*\n/).map((t) => ({ type: 'prose', text: t.split('\n').map((l) => l.trim()).join('\n').trim(), marks: [] })).filter((f) => f.text);
   const lines = text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
   const out = [];
   let inSpeech = false;

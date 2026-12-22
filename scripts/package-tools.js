@@ -3,6 +3,7 @@
 // anywhere: node scripts/package-tools.js <app folder> prints what pruning would leave.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeZip, folderEntries } from '../src/main/zip.js';
@@ -20,7 +21,8 @@ export const APP_IGNORE = [
   /^\/(dist|bench|test|docs|scripts|web|\.perf|\.build|\.build-mac)(\/|$)/,
   /^\/\.git/,
   /^\/build\/(icon-\d+\.png|icon\.svg|icon\.icns)$/,
-  /^\/(README\.md|CLAUDE\.md|package-lock\.json)$/,
+  /^\/(README|CLAUDE|AGENTS|BIBLE)\.md$/,
+  /^\/package-lock\.json$/,
 ];
 
 /**
@@ -32,18 +34,20 @@ export const MAC_DOC_INFO = {
   UTExportedTypeDeclarations: [{ UTTypeIdentifier: 'app.stet.screenplay', UTTypeDescription: 'STET Screenplay', UTTypeConformsTo: ['public.data', 'public.content'], UTTypeIconFile: 'electron.icns', UTTypeTagSpecification: { 'public.filename-extension': ['stet'] } }],
 };
 
+/** The bytes in a folder (links counted as links). */
+const sizeOf = (dir) => fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? sizeOf(path.join(dir, e.name)) : fs.lstatSync(path.join(dir, e.name)).size), 0);
+
 /** Removes from node_modules what is never run (and, in a package that is imported as an ES
  *  module, the CommonJS copy of each file beside it). Returns the bytes saved. */
 export function pruneModules(appDir) {
   const nm = path.join(appDir, 'node_modules');
   let saved = 0;
-  const size = (p) => { let n = 0; for (const e of fs.readdirSync(p, { withFileTypes: true })) n += e.isDirectory() ? size(path.join(p, e.name)) : fs.statSync(path.join(p, e.name)).size; return n; };
   const walk = (dir, inPackage) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) {
         // A package's own src/ (TypeScript sources) and docs, but never a package named so.
-        if (inPackage && DEAD_DIR.has(e.name) && !isPackage(p)) { saved += size(p); fs.rmSync(p, { recursive: true, force: true }); continue; }
+        if (inPackage && DEAD_DIR.has(e.name) && !isPackage(p)) { saved += sizeOf(p); fs.rmSync(p, { recursive: true, force: true }); continue; }
         walk(p, inPackage || e.name !== 'node_modules');
       } else if (DEAD_FILE.test(e.name) || (e.name.endsWith('.js') && inEsm(p) && fs.existsSync(p.slice(0, -3) + '.mjs'))) {
         saved += fs.statSync(p).size;
@@ -91,14 +95,13 @@ export function trimLocales(electronDir) {
 /** The same on a Mac, where Chromium's (and Electron's) interface strings are <language>.lproj folders. */
 export function trimMacLocales(appDir) {
   let saved = 0;
-  const size = (p) => { let n = 0; for (const e of fs.readdirSync(p, { withFileTypes: true })) n += e.isDirectory() ? size(path.join(p, e.name)) : fs.lstatSync(path.join(p, e.name)).size; return n; };
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       if (!e.isDirectory()) continue; // symbolic links inside frameworks are not followed
       const p = path.join(dir, e.name);
       if (!e.name.endsWith('.lproj')) { walk(p); continue; }
       if (/^(en|en_GB|en-GB|Base)\.lproj$/i.test(e.name)) continue;
-      saved += size(p);
+      saved += sizeOf(p);
       fs.rmSync(p, { recursive: true, force: true });
     }
   };
@@ -136,7 +139,7 @@ export async function writePatch(appDir, outFile) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[2]) {
-  const tmp = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'stet-prune-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stet-prune-'));
   fs.cpSync(process.argv[2], tmp, { recursive: true });
   const saved = pruneModules(tmp);
   const size = await writePatch(tmp, path.join(tmp, '..', path.basename(tmp) + '.zip'));

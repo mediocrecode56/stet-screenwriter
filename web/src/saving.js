@@ -50,7 +50,7 @@ export class Saver {
 
   /** Save to the place the document lives. Returns true when it got there. */
   async save({ force = false } = {}) {
-    if (this.writing) await this.writing;
+    while (this.writing) await this.writing; // (one at a time, however many are waiting)
     if (!this.place?.inPlace) return false;
     this.writing = this.write(force);
     try { return await this.writing; } finally { this.writing = null; }

@@ -85,3 +85,18 @@ test('the checker runs in a worker thread with the chosen dictionary', async () 
     assert.deepEqual(await s.check(['teh', 'walked']), { teh: { fixes: ['the'], auto: 'the' }, walked: null });
   } finally { s.stop(); }
 });
+
+test('spelling turned off and on again at once: what was waiting is answered, and the old worker ending late leaves the new one alone', async () => {
+  const s = new SpellService();
+  try {
+    await s.load(path.join(DIR, 'en_US'));
+    const old = s.worker, ended = new Promise((ok) => old.once('exit', ok)), waiting = s.check(['teh']);
+    s.stop();
+    const again = s.load(path.join(DIR, 'en_US')), now = s.worker;
+    await assert.rejects(waiting, /stopped/);
+    await ended;
+    assert.equal(s.worker, now);
+    await again;
+    assert.equal((await s.check(['teh'])).teh.auto, 'the');
+  } finally { s.stop(); }
+});

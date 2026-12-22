@@ -5,7 +5,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SCRIPT, useSheet, withSheet, current, sheetOf, proseSheet, proseSettings, switchPreset, PRESETS, PRESET_ORDER, TRIMS,
-  textWidth, wrapProse, lineSet, xIn, offsetIn, flushAt, pageMarks, breakText,
+  textWidth, lineSet, xIn, offsetIn, flushAt, pageMarks, breakText,
 } from '../../src/core/sheet.js';
 import { linesOf, paginate, paginateProse } from '../../src/core/layout.js';
 import { makeBlock, newDocument, isProse, typesOf, TYPE_LABEL, PROSE_TYPES, TYPES, upper } from '../../src/core/model.js';

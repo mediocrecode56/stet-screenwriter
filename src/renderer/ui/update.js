@@ -9,7 +9,7 @@
 // carries on from one stage to the next in place. Closing either doesn't stop the download: the
 // status bar shows how far it has got. Before restarting, everything is saved as when closing.
 
-import { open, h, isOpen } from './dialog.js';
+import { open, h } from './dialog.js';
 import { mdToHtml } from './dialogs.js';
 import { arrive, leave, DUR_FAST } from './motion.js';
 

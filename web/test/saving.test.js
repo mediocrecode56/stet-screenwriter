@@ -254,3 +254,13 @@ test('the page fits the screen: the whole sheet while it can, then the text colu
   assert.ok(5.77 * 96 * phone.z <= 375, 'the text column is all on screen');
   assert.ok(fit(200).z >= 0.5, 'never under the smallest zoom');
 });
+
+test('saves asked for while one runs go one at a time', async () => {
+  let running = 0, most = 0;
+  const p = place({ async write(b) { most = Math.max(most, ++running); await new Promise((r) => setTimeout(r, 2)); running--; this.writes.push(b[0]); } });
+  const { s, edit } = setup(p);
+  edit();
+  await Promise.all([s.save({ force: true }), s.save({ force: true }), s.save({ force: true })]);
+  assert.equal(most, 1);
+  assert.equal(p.writes.length, 3);
+});

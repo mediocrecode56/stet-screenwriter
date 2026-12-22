@@ -75,7 +75,7 @@ export function msToNextDay(d = new Date()) {
 }
 
 /** Midnight at the start of day k, in this runtime's local time (for showing a date). */
-export function parseDay(k) {
+function parseDay(k) {
   const [y, m, d] = k.split('-').map(Number);
   return new Date(y, m - 1, d);
 }
@@ -94,7 +94,7 @@ export function weekStart(k) {
   return utcKey(d);
 }
 
-export function emptyStats(now = new Date()) {
+function emptyStats(now = new Date()) {
   return { version: STATS_VERSION, start: now.toISOString(), since: dayKey(now), total: 0, days: {}, docs: {}, resets: [], streak: emptyStreak() };
 }
 

@@ -10,15 +10,16 @@
 // the window is renamed or moved with its saving held.
 
 import { h, open } from './dialog.js';
+import { editName } from './editname.js';
 import { arm } from './arm.js';
 import { menuAt, popup } from './commands.js';
 import { STATE_TEXT, cloudMarkup } from './cloud.js';
 import { ago } from '../../core/when.js';
-import { MAC } from '../../core/keys.js';
+import { MAC, BIN } from '../../core/keys.js';
+import { lineIcon, CROSS, FOLDER, TRASH } from './icons.js';
 import { viewOf, chainOf, pinsOf, kindOf, whereOf, COLUMNS, COL_WIDTH, COL_MIN, COL_MAX, MAX_NAME } from '../../core/projects.js';
 import { reducedMotion, DUR_PAGE, EASE_OUT } from './motion.js';
 
-const BIN = MAC ? 'Trash' : 'Recycle Bin';
 const SHOW = MAC ? 'Show in Finder' : 'Show in Folder';
 const SYNC_TEXT = {
   ...STATE_TEXT,
@@ -28,18 +29,17 @@ const SYNC_TEXT = {
   off: 'Google Drive is not connected',
   cloud: 'In Google Drive only, not on this computer: click to download it',
 };
-const icon = (d, w = 12) => `<svg width="${w}" height="12" viewBox="0 0 ${w} 12" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1"/></svg>`;
 const I = {
-  reveal: icon('M1.5 2.5h3.5l1 1.5h4.5v5.5h-9z'),
+  reveal: FOLDER,
   more: '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h1M5.5 6h1M9 6h1" stroke="currentColor" stroke-width="1.6"/></svg>',
-  forget: icon('M2.5 2.5l7 7M9.5 2.5l-7 7'),
-  trash: icon('M1.5 3.5h9M4.5 3.5v-2h3v2M3 3.5l.5 7h5l.5-7M5 5.5v3M7 5.5v3'),
-  folder: icon('M1.5 2.5h3.5l1 1.5h4.5v5.5h-9z'),
-  all: icon('M1.5 1.5h9v3h-9zM1.5 7.5h9v3h-9z'),
-  add: icon('M6 2v8M2 6h8'),
-  locate: icon('M5 1.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM7.5 7.5l3 3'),
-  down: icon('M6 1.5v7M3 5.5l3 3 3-3M1.5 10.5h9'),
-  pin: icon('M4 1.5h4M4.5 1.5v4l-2 2h7l-2-2v-4M6 7.5v3.5'),
+  forget: CROSS,
+  trash: TRASH,
+  folder: FOLDER,
+  all: lineIcon('M1.5 1.5h9v3h-9zM1.5 7.5h9v3h-9z'),
+  add: lineIcon('M6 2v8M2 6h8'),
+  locate: lineIcon('M5 1.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM7.5 7.5l3 3'),
+  down: lineIcon('M6 1.5v7M3 5.5l3 3 3-3M1.5 10.5h9'),
+  pin: lineIcon('M4 1.5h4M4.5 1.5v4l-2 2h7l-2-2v-4M6 7.5v3.5'),
   up: '<svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 5.5l3-3 3 3" fill="none" stroke="currentColor" stroke-width="1"/></svg>',
   dn: '<svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 2.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1"/></svg>',
 };
@@ -153,8 +153,11 @@ export async function projectManager(app) {
   };
 
   // ---- painting -------------------------------------------------------------------------------
+  let late = false; // painting waits for a name being typed
   function render() {
     if (!data) return;
+    late = !!body.querySelector('.editing');
+    if (late) return;
     if (chosen && !shown().some((p) => p.key === chosen)) chosen = null; // (one hidden by the folder or the search is not the one Open opens)
     const n = (f) => data.projects.filter(f).length, only = n((p) => p.where === 'drive');
     titleSub.textContent = `${n((p) => p.where === 'here')} on this computer${data.drive.signedIn ? ` · ${n((p) => p.sync === 'synced')} synced` : ''}${only ? ` · ${only} only in Google Drive` : ''}`;
@@ -486,33 +489,10 @@ export async function projectManager(app) {
   }
 
   // Rename in place: the name becomes a field (Enter or a click away renames, Esc doesn't), as the title does.
-  function editInPlace(el, was, done) {
-    if (!el || el.isContentEditable) return;
-    el.textContent = was;
-    el.contentEditable = 'plaintext-only';
-    el.classList.add('editing');
-    el.focus();
-    getSelection().selectAllChildren(el);
-    let over = false;
-    const finish = (keep) => {
-      if (over) return;
-      over = true;
-      el.removeEventListener('keydown', onKey, true);
-      el.removeEventListener('blur', onBlur);
-      el.contentEditable = 'false';
-      el.classList.remove('editing');
-      const name = el.textContent.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
-      el.textContent = keep && name ? name : was;
-      if (keep && name && name !== was) done(name); else list.focus({ preventScroll: true });
-    };
-    const onKey = (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-    };
-    const onBlur = () => finish(true);
-    el.addEventListener('keydown', onKey, true);
-    el.addEventListener('blur', onBlur);
-  }
+  const editInPlace = (el, was, done) => editName(el, was, { onEnd: (name) => {
+    if (late) render(); // (Google Drive's list came in meanwhile)
+    if (name) done(name.slice(0, MAX_NAME).trim()); else list.focus({ preventScroll: true });
+  } });
   function renameRow(p) {
     chosen = p.key;
     render();

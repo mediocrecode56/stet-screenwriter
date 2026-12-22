@@ -4,7 +4,8 @@ import { h, open, esc, alertBox } from './dialog.js';
 import { arm } from './arm.js';
 import { reducedMotion, DUR_PANEL, EASE_IN_OUT } from './motion.js';
 import { dayLabel, ago } from '../../core/when.js';
-import { MAC, macKeys, comboOf, showKeys, unusable, MAX_STEPS, SEQ_MS } from '../../core/keys.js';
+import { CROSS, FOLDER, TRASH } from './icons.js';
+import { MAC, BIN, macKeys, comboOf, showKeys, unusable, MAX_STEPS, SEQ_MS } from '../../core/keys.js';
 import { sceneStartsByPage, buildPrintPages, pagesOf, rangeOf, hasTitlePage } from '../../core/printmodel.js';
 import { WheelZoom } from '../../core/wheelzoom.js';
 import { recentCloud } from './cloud.js';
@@ -31,6 +32,10 @@ const fmtSize = (b) => (b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1
 function field(label, control, hint) {
   return h('div', { class: 'field' }, h('label', {}, label), h('div', {}, control, hint ? h('div', { class: 'hint' }, hint) : null));
 }
+
+/** The backup settings from their number fields, whatever was typed in them. */
+const within = (input, lo, hi, usual) => Math.max(lo, Math.min(hi, Math.round(+input.value) || usual));
+const backupTimes = (every, keep) => ({ intervalMin: within(every, 1, 120, 5), retentionDays: within(keep, 1, 3650, 30) });
 
 /**
  * New document / first save setup. Returns
@@ -100,8 +105,7 @@ export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled S
     dir: dirIn.value.trim() || dir, // an emptied "Save in" means where it was, never STET's own folder
     backup: {
       enabled: bkOn.checked,
-      intervalMin: Math.max(1, Math.min(120, +every.value || 5)),
-      retentionDays: Math.max(1, Math.min(3650, +keep.value || 30)),
+      ...backupTimes(every, keep),
       dir: custom.checked && bkDir.value.trim() ? bkDir.value.trim() : null,
     },
     untitled: v === 'untitled',
@@ -200,14 +204,14 @@ export async function preferencesDialog(settings, doc, focusOn = false) {
       schedule: sched.value(),
       defaultDir: dirIn.value.trim() || null,
       autosave: auto.checked,
-      autosaveDelayMs: Math.max(300, Math.min(60000, +delay.value || 1200)),
+      autosaveDelayMs: within(delay, 300, 60000, 1200),
       goals: { daily: Math.max(0, +daily.value || 0), weekly: Math.max(0, +weekly.value || 0) },
       updateCheck: upd.checked,
     },
     doc: {
       autoCapitalize: cap.checked,
       sceneSpacing: dbl.checked ? 2 : 1,
-      backup: { ...doc.settings.backup, enabled: bkOn.checked, intervalMin: Math.max(1, +every.value || 5), retentionDays: Math.max(1, +keep.value || 30) },
+      backup: { ...doc.settings.backup, enabled: bkOn.checked, ...backupTimes(every, keep) },
     },
   };
 }
@@ -909,10 +913,10 @@ export async function recentDialog(api) {
   const sub = async (fn) => { inSub = true; try { await fn(); } finally { inSub = false; show(); } };
   const render = () => {
     tbody.replaceChildren(...recent.map((r) => {
-      const reveal = h('button', { class: 'ra ra-reveal', title: MAC ? 'Show in Finder' : 'Show in Folder', 'aria-label': `Show ${r.name} in its folder`, html: FOLDER_SVG, disabled: !r.exists });
+      const reveal = h('button', { class: 'ra ra-reveal', title: MAC ? 'Show in Finder' : 'Show in Folder', 'aria-label': `Show ${r.name} in its folder`, html: FOLDER, disabled: !r.exists });
       reveal.addEventListener('click', (e) => { e.stopPropagation(); api.reveal(r.path); });
-      const dismiss = h('button', { class: 'ra ra-dismiss', title: 'Remove from Recent (the file is kept)', 'aria-label': `Remove ${r.name} from Recent`, html: DISMISS_SVG });
-      const trash = h('button', { class: 'ra ra-trash', title: `Move to ${BIN}…`, 'aria-label': `Move ${r.name} to the ${BIN}`, html: TRASH_SVG });
+      const dismiss = h('button', { class: 'ra ra-dismiss', title: 'Remove from Recent (the file is kept)', 'aria-label': `Remove ${r.name} from Recent`, html: CROSS });
+      const trash = h('button', { class: 'ra ra-trash', title: `Move to ${BIN}…`, 'aria-label': `Move ${r.name} to the ${BIN}`, html: TRASH });
       dismiss.addEventListener('click', async (e) => {
         e.stopPropagation();
         await api.dismiss(r.path);
@@ -953,9 +957,3 @@ export async function recentDialog(api) {
   show();
   return result;
 }
-const BIN = MAC ? 'Trash' : 'Recycle Bin'; // (what each system calls it)
-// The three action icons share one 12×12 box, centred in it, with the same stroke.
-const icon = (d) => `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1"/></svg>`;
-const DISMISS_SVG = icon('M2.5 2.5l7 7M9.5 2.5l-7 7');
-const FOLDER_SVG = icon('M1.5 2.5h3.5l1 1.5h4.5v5.5h-9z');
-const TRASH_SVG = icon('M1.5 3.5h9M4.5 3.5v-2h3v2M3 3.5l.5 7h5l.5-7M5 5.5v3M7 5.5v3');

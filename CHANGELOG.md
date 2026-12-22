@@ -2,6 +2,19 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.14 · 22 Dec 2026
+
+### BUGS, PERFORMANCE
+
+- Long notes and long title page fields print in full: they carry on over the next lines and pages instead of being cut off, in the PDF too.
+- Pressing Enter at the start of a line keeps its notes, its timecode and its Revise findings with the text.
+- Long scripts feel lighter: typing and moving around take a good deal less work, and the scene list opens faster.
+- A project moved to another folder while you were offline is moved in Google Drive too, once you are back online.
+- Renaming a project while Google Drive's list is still loading no longer shows its old name again.
+- Leaving Focus Mode right after entering it brings the menus and the toolbar back every time.
+- If the spelling check is interrupted, the words it was checking are checked again instead of passing as correct.
+- Closing the print window no longer says that printing failed.
+
 ## 0.60.13 · 11 Dec 2026
 
 ### FEATURES

@@ -113,6 +113,30 @@ export function wordAt(text, o) {
   return [s, e];
 }
 
+/** Text in lines, broken between words; `fits(line)` says whether a line is short enough. A word longer
+ *  than a whole line (a web address in a note) is cut across lines, never lost. */
+export function wrapText(text, fits) {
+  const out = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (let word of para.split(/\s+/)) {
+      if (!word) continue;
+      const t = line ? line + ' ' + word : word;
+      if (fits(t)) { line = t; continue; }
+      if (line) out.push(line);
+      while (word.length > 1 && !fits(word)) {
+        let n = 1;
+        while (fits(word.slice(0, n + 1))) n++;
+        out.push(word.slice(0, n));
+        word = word.slice(n);
+      }
+      line = word;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
 /** Text made safe to put in HTML, in an element or an attribute. */
 export const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 

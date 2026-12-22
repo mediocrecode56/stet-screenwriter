@@ -91,7 +91,7 @@ function hideDrop(animated = true) {
   if (animated) leave(el, () => el.remove(), { dist: 2 }); else el.remove();
 }
 
-export function closeSelectionMenu(animated = true) {
+function closeSelectionMenu(animated = true) {
   if (!open) return;
   const { el, off } = open;
   open = null;

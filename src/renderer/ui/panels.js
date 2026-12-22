@@ -1,13 +1,13 @@
 // Side panels: scene navigator (left) and notes/comments (right).
 // Both refresh lazily (on idle after edits) and only while visible.
 
-import { pageOf } from '../../core/layout.js';
+import { pageOf, linesOf } from '../../core/layout.js';
 import { isOpen, reducedMotion, DUR_PANEL, EASE_IN_OUT, EASE_OUT } from './motion.js';
 import { arm } from './arm.js';
-import { linesOf } from '../../core/layout.js';
 import { lineIndexOf } from '../../core/nav.js';
 import { pos } from '../../core/editor.js';
 import { esc, h as el } from './dialog.js';
+import { editName } from './editname.js';
 import { keyText, popup } from './commands.js';
 import { rulerLabel, formatTime, readingLabel } from '../../core/timeline.js';
 import { dialogueWords, wordsPerMinute } from '../../core/text.js';
@@ -39,6 +39,7 @@ export class ScenePanel {
     this.editTime = editTime;
     this.pending = false;
     this.lastKey = '';
+    this.marked = -1; // (the row with the mark: the scene the caret is in)
     list.addEventListener('mousedown', (e) => {
       const r = e.target.closest('.row');
       if (!r || e.target.closest('.t.editing')) return;
@@ -77,39 +78,14 @@ export class ScenePanel {
     if (!t || this.renaming) return;
     const was = this.ed.blocks[b]?.text ?? '';
     this.renaming = true;
-    t.textContent = was;
-    t.contentEditable = 'plaintext-only';
-    t.classList.add('editing');
-    t.focus();
-    getSelection().selectAllChildren(t);
-    let done = false;
-    const finish = (keep) => {
-      if (done) return;
-      done = true;
-      t.removeEventListener('keydown', onKey);
-      t.removeEventListener('blur', onBlur);
-      removeEventListener('mousedown', onDown, true);
-      t.contentEditable = 'false';
-      t.classList.remove('editing');
-      getSelection().removeAllRanges();
+    editName(t, was, { onEnd: (name) => {
       this.renaming = false;
-      const name = t.textContent.replace(/\s+/g, ' ').trim();
       const blk = this.ed.blocks[b];
-      if (keep && name && name !== was && blk && blk.type === 'scene' && blk.text === was) this.ed.replaceRanges([{ b, s: 0, e: was.length }], [name]);
+      if (name && blk && blk.type === 'scene' && blk.text === was) this.ed.replaceRanges([{ b, s: 0, e: was.length }], [name]);
       this.lastKey = '';
       this.render();
       this.focusEditor?.();
-    };
-    const onKey = (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-    };
-    const onBlur = () => finish(true);
-    const onDown = (e) => { if (!t.contains(e.target)) finish(true); };
-    t.addEventListener('keydown', onKey);
-    t.addEventListener('blur', onBlur);
-    addEventListener('mousedown', onDown, true);
+    } });
   }
 
   render() {
@@ -123,20 +99,30 @@ export class ScenePanel {
     const total = this.renderFoot(prose);
     // (prose: a chapter's own reading time, to the next one or the end)
     const lens = prose ? tms.map((tm, i) => (i + 1 < tms.length ? tms[i + 1].t : total) - tm.t) : null;
-    const key = scenes.map((s, i) => s.b + s.text + '@' + tms[i].t + (tms[i].pinned ? '*' : '')).join('|') + '#' + curIdx + '#' + pages.length + (prose ? '#p' + total : '');
-    if (key === this.lastKey) return;
+    const key = scenes.map((s, i) => s.b + s.text + '@' + tms[i].t + (tms[i].pinned ? '*' : '')).join('|') + '#' + pages.length + (prose ? '#p' + total : '');
+    if (key === this.lastKey) return this.mark(curIdx);
     this.lastKey = key;
     this.count.textContent = scenes.length ? `· ${scenes.length}` : '';
     if (!scenes.length) { this.list.innerHTML = prose ? `<div class="empty">No chapters yet. ${keyText('type-scene') || 'Chapter in the Element menu'} starts one.</div>` : `<div class="empty">No scene headings yet. ${keyText('type-scene') || 'Scene Heading in the Element menu'} starts one.</div>`; return; }
     let h = '';
     scenes.forEach((s, i) => {
       const pg = pageOf(pages, s.b, 0) + 1, tm = tms[i];
-      if (prose) { h += `<div class="row${i === curIdx ? ' cur' : ''}" data-b="${s.b}" title="Chapter ${i + 1}: ${readingLabel(lens[i])} to read (double-click to rename)"><span class="n rd">${readingLabel(lens[i])}</span><span class="t">${esc(s.text || '—')}</span><span class="p">${pg}</span></div>`; return; }
-      h += `<div class="row${i === curIdx ? ' cur' : ''}" data-b="${s.b}" title="Scene ${i + 1}${tm.pinned ? ' · timecode pinned' : ''} (double-click to rename, right-click for its timecode)"><span class="n${tm.pinned ? ' pin' : ''}">${rulerLabel(tm.t)}</span><span class="t">${esc(s.text || '—')}</span><span class="p">${pg}</span></div>`;
+      if (prose) { h += `<div class="row" data-b="${s.b}" title="Chapter ${i + 1}: ${readingLabel(lens[i])} to read (double-click to rename)"><span class="n rd">${readingLabel(lens[i])}</span><span class="t">${esc(s.text || '—')}</span><span class="p">${pg}</span></div>`; return; }
+      h += `<div class="row" data-b="${s.b}" title="Scene ${i + 1}${tm.pinned ? ' · timecode pinned' : ''} (double-click to rename, right-click for its timecode)"><span class="n${tm.pinned ? ' pin' : ''}">${rulerLabel(tm.t)}</span><span class="t">${esc(s.text || '—')}</span><span class="p">${pg}</span></div>`;
     });
     this.list.innerHTML = h;
-    const c = this.list.querySelector('.cur');
-    if (c) reveal(this.list, c);
+    this.mark(curIdx, true);
+  }
+
+  /** The scene the caret is in, marked and in sight (`fresh`: the rows were just drawn, none marked yet). */
+  mark(i, fresh = false) {
+    if (!fresh && i === this.marked) return;
+    if (!fresh) this.list.children[this.marked]?.classList.remove('cur');
+    this.marked = i;
+    const row = this.list.children[i];
+    if (!row) return;
+    row.classList.add('cur');
+    reveal(this.list, row);
   }
 
   /** The foot: the runtime by the timecodes, and the dialogue's words a minute over it (prose: the
@@ -455,7 +441,7 @@ export class NotesPanel {
     this.markCurrent();
     const a = this.anchors().find((x) => x.id === id);
     if (a && jumpTo) this.jump(pos(a.b, a.s), true, null, 'key'); // a glide to its passage, as for F8: the caret at its start, nothing selected
-    const n = this.list.querySelector(`.note[data-id="${CSS.escape(id)}"]`);
+    const n = this.card(id);
     if (n) {
       reveal(this.list, n);
       if (focusText) { const ta = n.querySelector('textarea'); ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); }
@@ -464,7 +450,7 @@ export class NotesPanel {
 
   /** The note folds shut, then goes (its passage keeps its text; only the note is removed). */
   fold(id) {
-    const n = this.list.querySelector(`.note[data-id="${CSS.escape(id)}"]`);
+    const n = this.card(id);
     if (!n || reducedMotion()) return this.remove(id);
     n.style.pointerEvents = 'none';
     const a = n.animate([{ height: n.offsetHeight + 'px', opacity: 1 }, { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }], { duration: DUR_PANEL, easing: EASE_IN_OUT, fill: 'forwards' });

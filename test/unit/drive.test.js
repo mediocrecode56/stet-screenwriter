@@ -212,3 +212,24 @@ test('disconnecting forgets the sign-in; a sign-in Google ended disconnects and 
   assert.ok(e.events.some(([ch, p]) => ch === 'drive:account' && p.lost));
   d.stop(); e.stop();
 });
+
+test('a move to another folder that fails waits before it is tried again, and the state comes back', async () => {
+  let folder = null;
+  const d = make({ dirOf: () => (folder ? [folder] : []) });
+  await d.signIn();
+  const f = await screenplay('Filed', 'one');
+  d.saved(f);
+  await until(() => d.stateOf(f).state === 'synced', 'the first copy');
+  folder = { id: 'f1', name: 'Drafts' };
+  const before = g.log.length;
+  g.fail(503, 503, 503);
+  await d.place(f);
+  assert.equal(d.stateOf(f).state, 'offline');
+  assert.ok(g.log.length - before <= 2, 'not asked again at once');
+  await until(() => d.stateOf(f).state === 'synced', 'the move, once Google answers');
+  assert.equal(d.moves.size, 0);
+  g.fail(503);
+  await d.place(f);
+  d.stop();
+  assert.equal(d.moves.size, 0, 'nothing left waiting once stopped');
+});

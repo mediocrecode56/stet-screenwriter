@@ -39,12 +39,6 @@ export async function signIn() {
   });
 }
 
-export function signOut() {
-  if (token) window.google?.accounts?.oauth2?.revoke(token);
-  token = null;
-  expires = 0;
-}
-
 /** Google's own file picker. Resolves { id, name }, or null if closed. */
 export async function pickDriveFile() {
   await signIn();

@@ -1,7 +1,7 @@
 // Revise > SCOPE: the elements a review checks (every screenplay) and the scenes left out (this one).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildChunks, chunkPrompt, reviewTypes, skippedBlocks, REVIEWABLE, SYSTEM_PROMPT } from '../../src/core/revision.js';
+import { buildChunks, chunkPrompt, reviewTypes, skippedBlocks, reviewableOf, SYSTEM_PROMPT } from '../../src/core/revision.js';
 import { makeBlock, newDocument } from '../../src/core/model.js';
 import { serialize, deserialize } from '../../src/core/serialize.js';
 
@@ -19,8 +19,8 @@ function script() {
 }
 
 test('the usual elements unless the writer chose others, in the screenplay order', () => {
-  assert.deepEqual([...reviewTypes(undefined)], [...REVIEWABLE]);
-  assert.deepEqual([...reviewTypes(null)], [...REVIEWABLE]);
+  assert.deepEqual([...reviewTypes(undefined)], [...reviewableOf('script')]);
+  assert.deepEqual([...reviewTypes(null)], [...reviewableOf('script')]);
   assert.deepEqual([...reviewTypes(['dialogue', 'character', 'bogus'])], ['character', 'dialogue']);
   assert.equal(reviewTypes([]).size, 0);
 });

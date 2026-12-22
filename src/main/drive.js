@@ -74,6 +74,7 @@ export class Drive {
     this.refresh = null;   // the refresh token, once read
     this.access = null;    // { token, until }
     this.jobs = new Map(); // key -> { file, first, timer }
+    this.moves = new Map(); // key -> timer: a move to another folder waiting to be tried again
     this.chain = Promise.resolve(); // uploads, one at a time
     this.states = new Map(); // key -> { state, at, message }
     this.current = null;   // { file, sync } the screenplay open in the window
@@ -184,8 +185,7 @@ export class Drive {
     const token = this.refresh;
     this.refresh = null;
     this.access = null;
-    for (const j of this.jobs.values()) clearTimeout(j.timer);
-    this.jobs.clear();
+    this.stopTimers();
     this.states.clear();
     await fs.rm(this.tokenFile, { force: true }).catch(() => {});
     this.save({ email: '' });
@@ -253,6 +253,10 @@ export class Drive {
 
   async json(method, url, opts) { return (await this.request(method, url, opts)).json(); }
 
+  /** Requests about a file or folder that send only what is known of it (name, folder, bin), never its contents. */
+  post(query, body) { return this.json('POST', `${this.urls.api}/files${query}`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+  patch(id, body, qs = 'fields=id') { return this.json('PATCH', `${this.urls.api}/files/${id}?${qs}`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+
   /** The STET folder in the writer's Drive (made the first time, found again after). */
   async folder() {
     const d = this.data();
@@ -263,9 +267,7 @@ export class Drive {
       } catch (e) { if (!e.missing) throw e; }
     }
     const found = await this.json('GET', `${this.urls.api}/files?` + new URLSearchParams({ q: `name='${FOLDER_NAME}' and mimeType='${FOLDER_MIME}' and trashed=false`, fields: 'files(id)', spaces: 'drive' }));
-    const id = found.files?.[0]?.id || (await this.json('POST', `${this.urls.api}/files?fields=id`, {
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: FOLDER_NAME, mimeType: FOLDER_MIME }),
-    })).id;
+    const id = found.files?.[0]?.id || (await this.post('?fields=id', { name: FOLDER_NAME, mimeType: FOLDER_MIME })).id;
     this.save({ folderId: id });
     return id;
   }
@@ -283,11 +285,11 @@ export class Drive {
         else if (m.name !== name || !(m.parents || []).includes(parent)) {
           const qs = new URLSearchParams({ fields: 'id' });
           if (!(m.parents || []).includes(parent)) { qs.set('addParents', parent); if (m.parents?.length) qs.set('removeParents', m.parents.join(',')); }
-          await this.json('PATCH', `${this.urls.api}/files/${did}?${qs}`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+          await this.patch(did, { name }, qs);
         }
       }
       if (!did) {
-        did = (await this.json('POST', `${this.urls.api}/files?fields=id`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: [parent] }) })).id;
+        did = (await this.post('?fields=id', { name, mimeType: FOLDER_MIME, parents: [parent] })).id;
         this.save({ dirs: { ...(this.data().dirs || {}), [id]: did } });
       }
       parent = did;
@@ -299,27 +301,40 @@ export class Drive {
    *  matching folder (one request to look, one to move). Nothing for one Drive doesn't have yet: its first
    *  upload goes straight there. */
   place(file) {
+    const k = fileKey(file, this.platform);
+    clearTimeout(this.moves.get(k));
+    this.moves.delete(k);
     if (!this.refresh || !this.link(file)) return Promise.resolve();
     return (this.chain = this.chain.then(async () => {
       const link = this.link(file);
       if (!link) return;
       try {
-        const want = await this.dirId(this.dirOf(file));
-        const m = await this.meta(link.id, 'id,parents,trashed');
-        if (!m || m.trashed || ((m.parents || []).length === 1 && m.parents[0] === want)) return;
-        const qs = new URLSearchParams({ addParents: want, fields: 'id' });
-        const old = (m.parents || []).filter((p) => p !== want);
-        if (old.length) qs.set('removeParents', old.join(','));
-        await this.json('PATCH', `${this.urls.api}/files/${link.id}?${qs}`, { headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      } catch (e) { this.failed(file, e, () => this.place(file)); }
+        await this.moveTo(link.id, await this.dirId(this.dirOf(file)));
+        // (offline until now, and nothing else on its way: Drive has it all again)
+        if (this.states.get(k)?.state === 'offline' && !this.jobs.has(k)) this.done(file);
+      } catch (e) {
+        this.failed(file, e, () => { const t = setTimeout(() => this.place(file), this.wait); t.unref?.(); this.moves.set(k, t); });
+      }
     }));
+  }
+
+  /** A file in Drive into folder `want`, out of any other. False when it is no longer there. */
+  async moveTo(id, want) {
+    const m = await this.meta(id, 'id,parents,trashed');
+    if (!m || m.trashed) return false;
+    const parents = m.parents || [], old = parents.filter((p) => p !== want);
+    if (!old.length && parents.length) return true;
+    const qs = new URLSearchParams({ addParents: want, fields: 'id' });
+    if (old.length) qs.set('removeParents', old.join(','));
+    await this.patch(id, {}, qs);
+    return true;
   }
 
   /** A folder renamed in the Project Manager: its folder in Drive too (if Drive has it). */
   renameDir(id, name) {
     const did = (this.data().dirs || {})[id];
     if (!this.refresh || !did) return Promise.resolve();
-    return (this.chain = this.chain.then(() => this.json('PATCH', `${this.urls.api}/files/${did}?fields=id`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }).catch(() => {})));
+    return (this.chain = this.chain.then(() => this.patch(did, { name }).catch(() => {})));
   }
 
   /** How the Project Manager shows a screenplay: 'off' (not connected), 'out' (left out), 'none' (never
@@ -531,21 +546,15 @@ export class Drive {
   // ---- a screenplay only in Drive (the Project Manager works on it there) ------------------------
 
   /** Its name in Drive. */
-  renameRemote(id, name) { return this.remote(() => this.json('PATCH', `${this.urls.api}/files/${id}?fields=id`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name + '.stet' }) })); }
+  renameRemote(id, name) { return this.remote(() => this.patch(id, { name: name + '.stet' })); }
 
   /** To Drive's own bin (the writer can restore it there for 30 days). */
-  trashRemote(id) { return this.remote(() => this.json('PATCH', `${this.urls.api}/files/${id}?fields=id`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) })); }
+  trashRemote(id) { return this.remote(() => this.patch(id, { trashed: true })); }
 
   /** Into the Drive folder of a chain of the Project Manager's folders ([]: the STET folder). */
   moveRemote(id, chain) {
     return this.remote(async () => {
-      const want = await this.dirId(chain), m = await this.meta(id, 'id,parents,trashed');
-      if (!m || m.trashed) throw new DriveError('That screenplay is no longer in Google Drive.');
-      const old = (m.parents || []).filter((p) => p !== want);
-      if (!old.length && (m.parents || []).includes(want)) return;
-      const qs = new URLSearchParams({ addParents: want, fields: 'id' });
-      if (old.length) qs.set('removeParents', old.join(','));
-      await this.json('PATCH', `${this.urls.api}/files/${id}?${qs}`, { headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (!await this.moveTo(id, await this.dirId(chain))) throw new DriveError('That screenplay is no longer in Google Drive.');
     });
   }
 
@@ -554,7 +563,7 @@ export class Drive {
     return this.remote(async () => {
       const m = await this.meta(id, 'id,parents,trashed');
       if (!m || m.trashed) throw new DriveError('That screenplay is no longer in Google Drive.');
-      await this.json('POST', `${this.urls.api}/files/${id}/copy?fields=id`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name + '.stet', parents: m.parents || [] }) });
+      await this.post(`/${id}/copy?fields=id`, { name: name + '.stet', parents: m.parents || [] });
     });
   }
 
@@ -577,6 +586,13 @@ export class Drive {
     this.saved(to);
   }
 
-  stop() { clearInterval(this.poller); for (const j of this.jobs.values()) clearTimeout(j.timer); this.cancelSignIn(); }
+  stopTimers() {
+    for (const j of this.jobs.values()) clearTimeout(j.timer);
+    for (const t of this.moves.values()) clearTimeout(t);
+    this.jobs.clear();
+    this.moves.clear();
+  }
+
+  stop() { clearInterval(this.poller); this.stopTimers(); this.cancelSignIn(); }
 }
 

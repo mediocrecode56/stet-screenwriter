@@ -12,17 +12,17 @@ import { timecodesToJSON, timecodesFromJSON } from './timeline.js';
 
 export const SCHEMA_VERSION = 1;
 
-export class FormatError extends Error {
+class FormatError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 
 // Migrations upgrade a parsed payload from schema N to N+1, in place.
 // Add an entry here whenever SCHEMA_VERSION is bumped.
-export const MIGRATIONS = {};
+const MIGRATIONS = {};
 
 const TITLE_KEYS = ['title', 'credit', 'author', 'source', 'contact', 'draftDate', 'revision'];
 
-export function toPayload(doc, appVersion) {
+function toPayload(doc, appVersion) {
   const s = doc.settings;
   const comments = {};
   const used = referencedComments(doc.blocks);
@@ -45,7 +45,7 @@ export function toPayload(doc, appVersion) {
       sceneSpacing: s.sceneSpacing,
       autoCapitalize: s.autoCapitalize,
       backup: { enabled: s.backup.enabled, intervalMin: s.backup.intervalMin, retentionDays: s.backup.retentionDays, dir: s.backup.dir },
-      // Optional (v0.61+): prose (a novel, a manuscript, an essay) and how its pages are set.
+      // Optional (v0.60+): prose (a novel, a manuscript, an essay) and how its pages are set.
       ...(s.mode === 'prose' ? { mode: 'prose', prose: proseSettings(s.prose) } : {}),
     },
     titlePage: tp,
@@ -58,7 +58,7 @@ export function toPayload(doc, appVersion) {
     ...castPayload(doc),
     // Optional (v0.28+): timecodes pinned on the timeline.
     ...timecodesPayload(doc),
-    // Optional (v0.61+): left out of Google Drive sync (only when it is).
+    // Optional (v0.60+): left out of Google Drive sync (only when it is).
     ...(doc.drive === false ? { drive: false } : {}),
   };
 }
@@ -143,7 +143,7 @@ export function deserialize(json) {
 
   const warnings = [];
   const blocks = [];
-  // Prose (v0.61+) has elements of its own; anything of the other kind opens as the plain paragraph.
+  // Prose (v0.60+) has elements of its own; anything of the other kind opens as the plain paragraph.
   const prose = !!(p.settings && p.settings.mode === 'prose');
   const KINDS = prose ? PROSE_TYPES : TYPES, PLAIN = prose ? 'prose' : 'action';
   for (const raw of p.blocks) {
