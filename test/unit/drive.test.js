@@ -36,6 +36,12 @@ function make(extra = {}) {
   return d;
 }
 
+/** Signed in, or the test stops here with Google's reason. */
+async function connect(d) {
+  const r = await d.signIn();
+  assert.ok(r.ok, 'the sign-in: ' + r.error);
+}
+
 async function screenplay(name, text) {
   const file = path.join(dir, name + '.stet');
   await atomicWrite(file, await doc(text));
@@ -65,7 +71,7 @@ test('connecting: the browser sign-in, the sign-in kept encrypted, the STET fold
   assert.equal(folders.length, 1);
   // A second computer (a new Drive object) finds the same folder instead of making another.
   const d2 = make();
-  await d2.signIn();
+  await connect(d2);
   assert.equal([...g.files.values()].filter((f) => f.name === FOLDER_NAME).length, 1);
   assert.equal(d2.data().folderId, d.data().folderId);
   // A sign-in refused in the browser.
@@ -79,7 +85,7 @@ test('connecting: the browser sign-in, the sign-in kept encrypted, the STET fold
 
 test('a saved screenplay reaches Drive once, a moment after the last of several saves', async () => {
   const d = make({ timing: { quiet: 400, maxWait: 4000, poll: 1e9, focusGap: 0, backoff: 20, backoffMax: 80, signIn: 3000 } }); // (writing a file can take a while here)
-  await d.signIn();
+  await connect(d);
   const file = await screenplay('Night Shift', 'one');
   const before = g.uploads();
   for (let i = 0; i < 5; i++) { await atomicWrite(file, await doc('take ' + i)); d.saved(file); await new Promise((r) => setTimeout(r, 5)); }
@@ -102,7 +108,7 @@ test('a saved screenplay reaches Drive once, a moment after the last of several 
 
 test('left out: a screenplay with syncing off sends nothing, and turning it on sends it at once', async () => {
   const d = make();
-  await d.signIn();
+  await connect(d);
   const file = await screenplay('Private', 'secret');
   const before = g.uploads();
   await d.opened(file, { sync: false });
@@ -118,7 +124,7 @@ test('left out: a screenplay with syncing off sends nothing, and turning it on s
 
 test('opened: a screenplay not yet in Drive is sent at once; one changed elsewhere is offered, never overwritten', async () => {
   const d = make();
-  await d.signIn();
+  await connect(d);
   const file = await screenplay('Two Desks', 'start');
   await d.opened(file);
   await until(() => d.isLinked(file), 'sent on opening');
@@ -148,7 +154,7 @@ test('opened: a screenplay not yet in Drive is sent at once; one changed elsewhe
 
 test('Google says slow down: the upload waits longer and tries again, without a flood', async () => {
   const d = make();
-  await d.signIn();
+  await connect(d);
   const file = await screenplay('Busy', 'x');
   const before = g.log.length;
   g.fail(429, 403, 503);
@@ -162,7 +168,7 @@ test('Google says slow down: the upload waits longer and tries again, without a 
 
 test('the folder in Drive: listed, downloaded to this computer, renamed with the file', async () => {
   const d = make();
-  await d.signIn();
+  await connect(d);
   const file = await screenplay('Harbour', 'boats');
   await d.opened(file);
   await until(() => d.isLinked(file), 'sent');
@@ -173,7 +179,7 @@ test('the folder in Drive: listed, downloaded to this computer, renamed with the
   // The same file is simply opened again; one from elsewhere is downloaded beside the others.
   assert.deepEqual(await d.download(h.id, dir), { ok: true, path: file, existing: true });
   const other = make();
-  await other.signIn();
+  await connect(other);
   const elsewhere = path.join(dir, 'away');
   const got = await other.download(h.id, elsewhere);
   assert.equal(got.ok, true);
@@ -192,7 +198,7 @@ test('the folder in Drive: listed, downloaded to this computer, renamed with the
 
 test('disconnecting forgets the sign-in; a sign-in Google ended disconnects and says so', async () => {
   const d = make();
-  await d.signIn();
+  await connect(d);
   const file = await screenplay('Ends', 'x');
   await d.opened(file);
   await until(() => d.isLinked(file), 'sent');
@@ -203,7 +209,7 @@ test('disconnecting forgets the sign-in; a sign-in Google ended disconnects and 
   await assert.rejects(fs.access(d.tokenFile));
   assert.equal(d.isLinked(file), true, 'which file is which is kept for connecting again');
   const e = make();
-  await e.signIn();
+  await connect(e);
   g.revokeAll();
   e.access = null;
   await atomicWrite(file, await doc('y'));
@@ -216,7 +222,7 @@ test('disconnecting forgets the sign-in; a sign-in Google ended disconnects and 
 test('a move to another folder that fails waits before it is tried again, and the state comes back', async () => {
   let folder = null;
   const d = make({ dirOf: () => (folder ? [folder] : []) });
-  await d.signIn();
+  await connect(d);
   const f = await screenplay('Filed', 'one');
   d.saved(f);
   await until(() => d.stateOf(f).state === 'synced', 'the first copy');
@@ -232,4 +238,85 @@ test('a move to another folder that fails waits before it is tried again, and th
   await d.place(f);
   d.stop();
   assert.equal(d.moves.size, 0, 'nothing left waiting once stopped');
+});
+
+test('an answer cut off midway: tried again, and never a second copy', async () => {
+  const named = (name) => [...g.files.values()].filter((f) => f.name === name);
+  const d = make();
+  await connect(d);
+  // The first upload arrives, but its answer doesn't.
+  const file = await screenplay('Dropped', 'one');
+  let before = g.uploads();
+  g.cut('POST', /^\/upload\//);
+  d.saved(file);
+  await until(() => d.stateOf(file).state === 'synced', 'synced after the first upload', 15000);
+  assert.ok(d.events.some(([ch, p]) => ch === 'drive:state' && p.path === file && p.state === 'offline'), 'it waited and tried again');
+  assert.equal(named('Dropped.stet').length, 1, 'one copy in Drive');
+  assert.equal(d.link(file).id, named('Dropped.stet')[0].id);
+  assert.equal(g.uploads() - before, 1, 'found there, not sent again');
+  assert.deepEqual(d.data().sending, {}, 'nothing left unanswered');
+  // A later version whose answer is lost, with another save before the next try: STET's own upload is not
+  // taken for a change made elsewhere.
+  await atomicWrite(file, await doc('two'));
+  g.cut('PATCH', /^\/upload\//);
+  await d.upload(file);
+  assert.equal(d.stateOf(file).state, 'waiting', 'to be tried again');
+  await atomicWrite(file, await doc('three'));
+  await d.check(file);
+  await until(async () => d.stateOf(file).state === 'synced' && (await textOf(g.files.get(d.link(file).id).bytes)) === 'three', 'synced after the later version', 15000);
+  assert.ok(!d.events.some(([ch]) => ch === 'drive:remote'), 'no conflict offered');
+  d.stop();
+});
+
+test('an answer cut off, then the file saved again, renamed, or STET closed: still one copy', async () => {
+  const named = (re) => [...g.files.values()].filter((f) => re.test(f.name));
+  const store = memStore(), slow = { quiet: 30, maxWait: 200, poll: 1e9, focusGap: 0, backoff: 60000, backoffMax: 60000, signIn: 3000 };
+  const d = make({ store, timing: slow });
+  await connect(d);
+  const file = await screenplay('Closed', 'one');
+  g.cut('POST', /^\/upload\//);
+  await d.upload(file);
+  assert.equal(d.isLinked(file), false);
+  d.stop(); // (closed before it could try again)
+  const to = path.join(dir, 'Closed Again.stet');
+  await fs.rename(file, to);
+  await atomicWrite(to, await doc('two'));
+  const e = make({ store });
+  await connect(e);
+  e.renamed(file, to);
+  await e.opened(to);
+  await until(() => e.stateOf(to).state === 'synced', 'synced after starting again', 15000);
+  assert.equal(named(/^Closed/).length, 1);
+  assert.equal(named(/^Closed/)[0].name, 'Closed Again.stet');
+  assert.equal(await textOf(named(/^Closed/)[0].bytes), 'two');
+  // Moved to Drive's bin before the next try: a new file, not the one in the bin.
+  const binned = await screenplay('Binned', 'x');
+  g.cut('POST', /^\/upload\//);
+  await e.upload(binned);
+  g.trash(named(/^Binned/)[0].id);
+  await e.upload(binned);
+  assert.equal(e.stateOf(binned).state, 'synced');
+  assert.equal(named(/^Binned/).filter((f) => !f.trashed).length, 1);
+  e.stop();
+});
+
+test('a Project Manager folder whose answer is cut off is made once; without ids from Google files still go', async () => {
+  const d = make({ dirOf: () => [{ id: 'cut1', name: 'Cut Folder' }] });
+  await connect(d);
+  const file = await screenplay('Foldered', 'x');
+  g.cut('POST', /^\/drive\/v3\/files$/);
+  d.saved(file);
+  await until(() => d.stateOf(file).state === 'synced', 'synced', 15000);
+  const folders = [...g.files.values()].filter((f) => f.name === 'Cut Folder');
+  assert.equal(folders.length, 1);
+  assert.deepEqual(g.files.get(d.link(file).id).parents, [folders[0].id]);
+  assert.deepEqual(d.data().sending, {});
+  d.stop();
+  const e = make({ fetch: (url, o) => (/generateIds/.test(url) ? Promise.resolve(new Response('{}', { status: 403 })) : fetch(url, o)) });
+  await connect(e);
+  const other = await screenplay('No Ids', 'x');
+  await e.upload(other);
+  assert.equal(e.stateOf(other).state, 'synced');
+  assert.ok(g.files.has(e.link(other).id));
+  e.stop();
 });

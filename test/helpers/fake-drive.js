@@ -9,12 +9,17 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
   const files = new Map(); // id -> { id, name, mimeType, parents, bytes, modifiedTime, trashed, appProperties }
   const tokens = new Set(), refresh = new Set();
   const log = [];
-  let failNext = [], seq = 0, deniedAuth = false;
+  let failNext = [], seq = 0, deniedAuth = false, cutNext = null;
   const md5 = (b) => crypto.createHash('md5').update(b).digest('hex');
   const meta = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, md5Checksum: f.bytes ? md5(f.bytes) : undefined, createdTime: f.createdTime || f.modifiedTime, modifiedTime: f.modifiedTime, trashed: !!f.trashed, parents: f.parents || [] });
   const touch = (f) => { f.modifiedTime = new Date(Date.now() + seq++).toISOString(); };
   const read = (req) => new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
   const send = (res, status, body, type = 'application/json') => {
+    if (res.cut) { // (the answer starts, and the connection drops halfway through it)
+      res.writeHead(status, { 'Content-Type': type, 'Content-Length': 1000 });
+      res.write('{"id":', () => res.destroy());
+      return;
+    }
     res.writeHead(status, { 'Content-Type': type });
     res.end(Buffer.isBuffer(body) ? body : typeof body === 'string' ? body : JSON.stringify(body));
   };
@@ -30,6 +35,7 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     const body = await read(req);
+    if (cutNext && req.method === cutNext[0] && cutNext[1].test(u.pathname)) { cutNext = null; res.cut = true; }
     log.push({ method: req.method, path: u.pathname, query: Object.fromEntries(u.searchParams) });
     if (u.pathname === '/auth') {
       const to = new URL(u.searchParams.get('redirect_uri'));
@@ -72,11 +78,13 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
     }
     if (u.pathname === '/drive/v3/files' && req.method === 'POST') {
       const m = JSON.parse(body.toString());
+      if (files.has(m.id)) return send(res, 409, { error: { message: 'A file already exists with the provided ID.' } });
       const f = { id: 'id' + seq++, ...m, parents: m.parents || [] };
       touch(f);
       files.set(f.id, f);
       return send(res, 200, meta(f));
     }
+    if (u.pathname === '/drive/v3/files/generateIds') return send(res, 200, { ids: Array.from({ length: Number(u.searchParams.get('count') || 10) }, () => 'id' + seq++) });
     let m = /^\/drive\/v3\/files\/([^/]+)$/.exec(u.pathname);
     if (m && req.method === 'GET') {
       const f = files.get(m[1]);
@@ -115,6 +123,7 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
         if (!f) return send(res, 404, { error: { message: 'File not found' } });
         Object.assign(f, { name: p.meta.name || f.name, bytes: p.bytes });
       } else {
+        if (files.has(p.meta.id)) return send(res, 409, { error: { message: 'A file already exists with the provided ID.' } });
         f = { id: 'id' + seq++, ...p.meta, bytes: p.bytes };
         files.set(f.id, f);
       }
@@ -130,6 +139,8 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
     urls: { auth: base + '/auth', token: base + '/token', revoke: base + '/revoke', api: base + '/drive/v3', upload: base + '/upload/drive/v3', folder: base + '/folders/' },
     /** The next requests answer with these statuses (429, 403 rate limit, 503). */
     fail: (...statuses) => { failNext = statuses; },
+    /** The next request of this method whose path matches is carried out, but its answer is cut off midway. */
+    cut: (method, path) => { cutNext = [method, path]; },
     deny: (on = true) => { deniedAuth = on; },
     /** Another computer saves a new version. */
     edit: (id, bytes) => { const f = files.get(id); f.bytes = bytes; touch(f); },

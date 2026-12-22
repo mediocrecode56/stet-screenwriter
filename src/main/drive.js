@@ -63,7 +63,8 @@ const q = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 export class Drive {
   /**
-   * store: a JsonStore for what Drive holds ({ email, folderId, links: { key: { id, md5, name } } });
+   * store: a JsonStore for what Drive holds ({ email, folderId, links: { key: { id, md5, path } } }) and what
+   * was sent without an answer yet (sending: { key: { id, sums } });
    * tokenFile: where the encrypted sign-in is kept; secret: { available(), encrypt(s) -> Buffer, decrypt(Buffer) -> s };
    * fetch; open(url): the system browser; config: { clientId, clientSecret };
    * emit(channel, payload): to the window; write(file, bytes): an atomic write, checked; known(file): after a pull.
@@ -96,8 +97,22 @@ export class Drive {
     const links = { ...(this.data().links || {}) }, k = fileKey(file, this.platform);
     if (link) links[k] = { id: link.id, md5: link.md5, path: file }; else delete links[k];
     this.save({ links });
+    this.note(k, null); // (what Drive holds is known: nothing is unanswered any more)
   }
   isLinked(file) { return !!this.link(file); }
+
+  /** What went to Drive under `key` without an answer yet: { id, sums } (its file there, the md5 of every
+   *  version sent). Noted before each upload, so when Google's answer is lost on the way the next try finds
+   *  what arrived, instead of making a second copy or taking its own upload for someone else's change. */
+  sent(key) { return (this.data().sending || {})[key] || null; }
+  note(key, what) {
+    const was = this.sent(key);
+    if (!what && !was) return;
+    const sending = { ...(this.data().sending || {}) };
+    if (what) sending[key] = { id: what.id || was?.id || null, sums: [...new Set([...(was?.sums || []), ...(what.sums || [])])].slice(-20) };
+    else delete sending[key];
+    this.save({ sending });
+  }
 
   async load() {
     try { this.refresh = this.secret.decrypt(await fs.readFile(this.tokenFile)) || null; } catch { this.refresh = null; }
@@ -204,6 +219,7 @@ export class Drive {
       });
     } catch { throw new DriveError('Google could not be reached.', { retry: true }); }
     const body = await r.json().catch(() => ({}));
+    if (r.ok && !body.access_token) throw new DriveError('Google could not be reached.', { retry: true }); // (the answer was cut off)
     if (!r.ok) {
       if (body.error === 'invalid_grant') throw new DriveError('The Google sign-in has ended. Connect Google Drive again.', { auth: true, status: r.status });
       throw new DriveError(body.error_description || 'Signing in to Google failed.', { status: r.status, retry: r.status >= 500 });
@@ -251,11 +267,34 @@ export class Drive {
     return r;
   }
 
-  async json(method, url, opts) { return (await this.request(method, url, opts)).json(); }
+  /** An answer's contents. The connection can drop halfway through them: the same as not being reached. */
+  async read(method, url, opts, as) {
+    const r = await this.request(method, url, opts);
+    try { return await r[as](); } catch { throw new DriveError('Google Drive could not be reached.', { retry: true }); }
+  }
+  json(method, url, opts) { return this.read(method, url, opts, 'json'); }
 
   /** Requests about a file or folder that send only what is known of it (name, folder, bin), never its contents. */
   post(query, body) { return this.json('POST', `${this.urls.api}/files${query}`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
   patch(id, body, qs = 'fields=id') { return this.json('PATCH', `${this.urls.api}/files/${id}?${qs}`, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+
+  /** Something new in Drive, made once however often it is tried: its id is asked for and noted first, and
+   *  Drive refuses (409) a second one with the same id. make({ id }) sends it; with {} Drive picks the id. */
+  async create(key, make) {
+    let id = this.sent(key)?.id;
+    if (!id) {
+      try { id = (await this.json('GET', `${this.urls.api}/files/generateIds?count=1&space=drive`)).ids?.[0]; } catch (e) { if (e.retry || e.auth) throw e; }
+      if (!id) return make({});
+      this.note(key, { id });
+    }
+    try { return await make({ id }); } catch (e) {
+      if (e.retry || e.auth || !e.status) throw e;
+      const made = e.status === 409 && await this.meta(id);
+      if (made && !made.trashed) return made;
+      this.note(key, null); // (an id Drive won't take: deleted there since, or another account's)
+      return make({});
+    }
+  }
 
   /** The STET folder in the writer's Drive (made the first time, found again after). */
   async folder() {
@@ -289,8 +328,10 @@ export class Drive {
         }
       }
       if (!did) {
-        did = (await this.post('?fields=id', { name, mimeType: FOLDER_MIME, parents: [parent] })).id;
+        const k = 'folder:' + id;
+        did = (await this.create(k, (own) => this.post('?fields=id', { ...own, name, mimeType: FOLDER_MIME, parents: [parent] }))).id;
         this.save({ dirs: { ...(this.data().dirs || {}), [id]: did } });
+        this.note(k, null);
       }
       parent = did;
     }
@@ -347,10 +388,11 @@ export class Drive {
     return this.isLinked(file) ? 'synced' : 'none';
   }
 
-  /** A file's name and contents in one multipart request: a new file (no id) or a new version of one. */
-  async put(id, name, bytes, parent) {
+  /** A file's name and contents in one multipart request: a new version of file `id`, or (null) a new file
+   *  with `own` ({ id, parents }). */
+  put(id, name, bytes, own) {
     const boundary = 'stet' + crypto.randomBytes(8).toString('hex');
-    const meta = id ? { name } : { name, parents: [parent], mimeType: FILE_MIME, appProperties: { stet: '1' } };
+    const meta = id ? { name } : { ...own, name, mimeType: FILE_MIME, appProperties: { stet: '1' } };
     const body = Buffer.concat([
       Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${FILE_MIME}\r\n\r\n`),
       bytes, Buffer.from(`\r\n--${boundary}--`),
@@ -363,7 +405,7 @@ export class Drive {
     try { return await this.json('GET', `${this.urls.api}/files/${id}?fields=${fields}`); } catch (e) { if (e.missing) return null; throw e; }
   }
 
-  async bytes(id) { return Buffer.from(await (await this.request('GET', `${this.urls.api}/files/${id}?alt=media`)).arrayBuffer()); }
+  async bytes(id) { return Buffer.from(await this.read('GET', `${this.urls.api}/files/${id}?alt=media`, {}, 'arrayBuffer')); }
 
   // ---- syncing -------------------------------------------------------------------------------
 
@@ -392,15 +434,26 @@ export class Drive {
   /** Everything not sent yet goes now (quitting). */
   flushAll() { return Promise.all([...this.jobs.keys()].map((k) => this.flush(k))); }
 
+  /** An upload whose answer was lost turns out to have arrived (`remote`, as Drive has it now): it is the
+   *  version last seen. `link`: as it was before Drive was asked. Returns it, or the new one. */
+  settle(file, link, remote) {
+    const sums = this.sent(fileKey(file, this.platform))?.sums || [], arrived = sums.includes(remote.md5Checksum);
+    if (link && (!arrived || remote.md5Checksum === link.md5)) return link;
+    this.setLink(file, { id: remote.id, md5: arrived ? remote.md5Checksum : sums.at(-1) });
+    return this.link(file);
+  }
+
   async upload(file, { force = false } = {}) {
     if (!this.refresh) return;
     this.setState(file, 'syncing');
     try {
       const bytes = await fs.readFile(file);
-      const sum = md5(bytes), name = path.basename(file), link = this.link(file);
-      if (link && link.id) {
-        const remote = await this.meta(link.id);
+      const sum = md5(bytes), name = path.basename(file), k = fileKey(file, this.platform);
+      const linked = this.link(file), id = linked?.id || this.sent(k)?.id;
+      if (id) {
+        const remote = await this.meta(id);
         if (remote && !remote.trashed) {
+          const link = this.settle(file, linked, remote);
           // Changed in Drive from somewhere else since STET last saw it: never overwritten unasked.
           if (!force && remote.md5Checksum && remote.md5Checksum !== link.md5 && remote.md5Checksum !== sum) {
             this.setState(file, 'conflict');
@@ -408,12 +461,20 @@ export class Drive {
             return;
           }
           if (remote.md5Checksum === sum && remote.name === name) this.setLink(file, { id: link.id, md5: sum });
-          else { const r = await this.put(link.id, name, bytes); this.setLink(file, { id: r.id, md5: r.md5Checksum || sum }); }
+          else {
+            this.note(k, { id: link.id, sums: [sum] });
+            const r = await this.put(link.id, name, bytes);
+            this.setLink(file, { id: r.id, md5: r.md5Checksum || sum });
+          }
           return this.done(file);
         }
+        if (linked || remote) this.setLink(file, null); // (gone from Drive: a new file, with an id of its own)
       }
-      const r = await this.put(null, name, bytes, await this.dirId(this.dirOf(file))); // (in its Project Manager folder)
+      const parent = await this.dirId(this.dirOf(file)); // (its Project Manager folder)
+      this.note(k, { sums: [sum] });
+      const r = await this.create(k, (own) => this.put(null, name, bytes, { ...own, parents: [parent] }));
       this.setLink(file, { id: r.id, md5: r.md5Checksum || sum });
+      if (r.md5Checksum && r.md5Checksum !== sum) return this.saved(file); // (an earlier try had arrived: this version goes next)
       this.done(file);
     } catch (e) { this.failed(file, e, () => this.saved(file)); }
   }
@@ -455,12 +516,13 @@ export class Drive {
 
   /** Has the screenplay changed in Drive since STET last saw it? Then the window offers that version. */
   async check(file) {
-    const link = this.link(file);
+    let link = this.link(file);
     if (!link || !this.refresh) return;
     this.lastCheck = Date.now();
     try {
       const remote = await this.meta(link.id);
-      if (!remote || remote.trashed) { this.setLink(file, null); this.saved(file); return this.flush(fileKey(file, this.platform)); } // (gone from Drive: put back)
+      if (remote && !remote.trashed) link = this.settle(file, link, remote);
+      else { this.setLink(file, null); this.saved(file); return this.flush(fileKey(file, this.platform)); } // (gone from Drive: put back)
       if (!remote.md5Checksum || remote.md5Checksum === link.md5) {
         const local = md5(await fs.readFile(file));
         if (local !== link.md5) this.saved(file); // (saved here while away: sent)
@@ -578,10 +640,12 @@ export class Drive {
   /** A screenplay renamed on this computer: the same file in Drive, renamed at its next upload. */
   renamed(from, to) {
     if (this.current && fileKey(this.current.file, this.platform) === fileKey(from, this.platform)) this.current.file = to; // (the open one: the window reports it again too)
-    const link = this.link(from);
-    if (!link) return;
-    this.setLink(from, null);
-    this.setLink(to, link);
+    const link = this.link(from), k = fileKey(from, this.platform), sent = this.sent(k);
+    if (!link && !sent) return;
+    if (link) { this.setLink(from, null); this.setLink(to, link); }
+    this.note(k, null);
+    if (sent) this.note(fileKey(to, this.platform), sent);
+    if (!link && !this.jobs.has(k)) return; // (nothing on its way: it goes when it is opened or saved)
     this.forgetJob(from);
     this.saved(to);
   }

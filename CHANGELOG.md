@@ -2,6 +2,13 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.15 · 22 Dec 2026
+
+### BUGS, PERFORMANCE
+
+- If the connection drops while a project is being sent to Google Drive, STET tries again by itself and never leaves a second copy there.
+- After a dropped connection, STET no longer mistakes its own upload for a change made on another computer.
+
 ## 0.60.14 · 22 Dec 2026
 
 ### BUGS, PERFORMANCE

@@ -24,6 +24,10 @@ Cloud project, with one OAuth client each.
   When Google says to slow down (429, rate-limit 403, 5xx) or can't be reached, every wait doubles, from
   5 s up to 5 minutes, and resets after the next success. Quitting sends what is pending, for at most
   4 seconds.
+- **Answers lost on the way.** A connection can drop after Google has the upload but before its answer is
+  all here. What is sent is noted first (`sending` in `drive.json`: the file's Drive id and the md5 of each
+  version), and a new file or folder gets its id before it is sent (`files.generateIds`), so the next try
+  finds what arrived: never a second copy, and never STET's own upload offered as a change from elsewhere.
 - **Where things are.** File > Open Google Drive Folder opens the folder in the browser; File > Open
   from Google Drive… lists it and downloads a screenplay into the screenplays folder (one already on this
   computer is simply opened). Open Recent and the title show filled clouds for synced screenplays and outlines otherwise. Click the title cloud to connect when signed out.

@@ -4,6 +4,15 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.15 · 22 Dec 2026
+
+Drive sync when Google's answer is cut off midway (found while looking into a red Mac job of 0.60.14).
+- `main/drive.js`: `read` turns an answer that breaks off into a retryable DriveError; it was a plain TypeError, so the state went to 'error', nothing was tried again and the file in Drive stayed unlinked (the next save made a second one). `tokenRequest` treats a cut token answer the same way.
+- `sending` in drive.json (`sent`, `note`): the Drive id and the md5 of each version sent without an answer yet. `create` asks for an id first (`files.generateIds`) for new files and Project Manager folders; a second try gets 409 and takes the one that arrived. If Google refuses the id, Drive picks one as before. `settle` recognises an upload that arrived unanswered, so it isn't offered as a change from elsewhere. A rename carries the note along.
+- Tests: the stand-in for Google can cut an answer (`cut`), hands out ids and refuses a used one. New: a first upload, a later version, a restart with a rename, a file binned meanwhile, a folder, and no ids from Google. The Drive tests now assert the sign-in with Google's reason (`connect`).
+- smoke.app's Ctrl-stepping test: the jump Windows adds after a pointer lock can come one move late, which cost it a second (81 for 82) and failed the two timeline tests after it; it now moves on the spot twice first. The old flake, the same in 0.60.14's code; the app itself was right.
+- Not checked against the real Google (it needs the owner's sign-in).
+
 ## 0.60.14 · 22 Dec 2026
 
 A line-by-line review of the whole app: faults fixed, dead code removed, repeated code shared.

@@ -145,13 +145,14 @@ const hms = (sec) => [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 6
 // and then the cover stands in. Each step waits for the lock where it is sure to come, else a moment
 // for it, and goes on in whichever way stepping got: locked, or under the cover.
 const LOCKS = process.platform === 'linux';
-// Locked, a move on the spot first: on Windows the first move after the lock comes with a jump to
-// where the system put the cursor, which stepping leaves out (and with it, that move's own distance).
+// Locked, two moves on the spot first: on Windows a move after the lock comes with a jump to where the
+// system put the cursor, which stepping leaves out (and with it, that move's own distance). It can be the
+// second one: the first may still be measured from before the lock.
 const locked = async (x, y) => {
   const lock = 'document.pointerLockElement === __stet.timeline.inner';
   await app.until(lock, { what: 'the pointer locked to the bar', ...(LOCKS ? {} : { timeout: 1500 }) }).catch(() => {});
   const on = await app.eval(lock);
-  if (on) await app.move(x, y);
+  if (on) for (let i = 0; i < 2; i++) { await app.move(x, y); await app.frame(); }
   return on;
 };
 // The band's edges every frame while `go` runs: it goes where it goes in one move, never past and back.
