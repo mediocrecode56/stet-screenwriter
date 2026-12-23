@@ -108,7 +108,12 @@ const featuresOf = (f) => {
   const text = f.shownOriginal || f.original || '', edit = editOf(text, f.shownReplacement ?? f.replacement ?? '');
   return { t: canon(text), n: words(text).length, category: f.category, edit, kept: keptOf(edit), speaker: f.type === 'action' ? '' : f.speaker || '' };
 };
-const flagFeatures = (g) => ({ t: canon(g.text), n: words(g.text).length, category: g.category, edit: g.edit, kept: keptOf(g.edit), speaker: g.speaker || '' });
+const flagCache = new WeakMap(); // (a flag never changes: its features are worked out once for a whole review)
+const flagFeatures = (g) => {
+  let x = flagCache.get(g);
+  if (!x) flagCache.set(g, x = { t: canon(g.text), n: words(g.text).length, category: g.category, edit: g.edit, kept: keptOf(g.edit), speaker: g.speaker || '' });
+  return x;
+};
 
 /** How much a flag speaks for leaving a suggestion alone, by the closest thing their features share (0: nothing). */
 function closeness(a, b) {

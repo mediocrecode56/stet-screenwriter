@@ -92,16 +92,13 @@ function getter(fetch) {
   };
 }
 
-/** The text of a downloaded pair, if it is really a Hunspell dictionary (not an error page, not empty). */
+/** Whether a downloaded pair is really a Hunspell dictionary (not an error page, not empty). */
 export function checkPair(affBuf, dicBuf) {
   const enc = /^SET\s+(\S+)/m.exec(affBuf.toString('latin1'))?.[1] || 'utf-8';
   let aff, dic;
-  try { aff = new TextDecoder(enc).decode(affBuf); dic = new TextDecoder(enc).decode(dicBuf); } catch { return null; }
-  if (!/^(SFX|PFX|TRY|SET|FLAG|REP|KEY)\s/m.test(aff) || /<html|<!doctype/i.test(aff.slice(0, 500) + dic.slice(0, 500))) return null;
-  if (!/^\s*\d+\s*$/.test(dic.split(/\r?\n/, 1)[0])) return null;
-  const sp = new Speller(aff, dic);
-  if (sp.words.size < 20) return null;
-  return true;
+  try { aff = new TextDecoder(enc).decode(affBuf); dic = new TextDecoder(enc).decode(dicBuf); } catch { return false; }
+  if (!/^(SFX|PFX|TRY|SET|FLAG|REP|KEY)\s/m.test(aff) || /<html|<!doctype/i.test(aff.slice(0, 500) + dic.slice(0, 500))) return false;
+  return /^\s*\d+\s*$/.test(dic.split(/\r?\n/, 1)[0]) && new Speller(aff, dic).words.size >= 20;
 }
 
 /**

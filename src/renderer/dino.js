@@ -71,7 +71,7 @@
 // 32 days in a row: never more than once every two days) and unlocks a special routine at every second one.
 
 import { W, H, FRAMES, PROPS, GLYPHS, ALPHA, MOUTH, HEAD_TOP, GET_UP, postureOf, spriteEdges } from './dino-art.js';
-import { ACTIVITIES, REACTIONS, CATEGORY, MOODS, ENV_ACTIVITIES, ABSORBED, SPECIALS, QUIET, CRITTERS, BASELINE_0_8, BRIDGES, settles, findPlace } from './dino-acts.js';
+import { ACTIVITIES, REACTIONS, CATEGORY, MOODS, ENV_ACTIVITIES, ABSORBED, SPECIALS, QUIET, DANCING, CRITTERS, BASELINE_0_8, BRIDGES, settles, findPlace } from './dino-acts.js';
 
 const MIN = 60000;
 // Poses that are merely held: one of these can be cut short (never a move, a jump or a lift).
@@ -88,7 +88,6 @@ const LAND_MS = 110;  // the crouch as it lands from a jump
 const WALKING = new Set(['walk', 'patrol', 'zoomies', 'ponder', 'explore', 'cornerBite']);
 // Frames whose legs carry it along the ground (any other move on the ground would slide).
 const STEPPING = /^(walk|run|creep)/;
-const DANCING = new Set(['dance', 'sing', 'celebrate', 'rainDance', 'boogie']);
 const CALM = new Set(['rest', 'look', 'sleep', 'stargaze', 'watchWriter', 'readScript', 'coffeeBreak', 'writeAlong', 'treeShade', 'doze', 'scratch', 'wag', 'yoga', 'daydream']);
 // Things that grow and wither: frames from sprout to full, and how long each stage takes.
 const GROW = { palm: [3, 1100], flower: [3, 900], mushroom: [2, 260], dandelion: [2, 800], cactus: [2, 1400], grass: [2, 900], fern: [3, 900], bloom: [3, 900], reed: [3, 900] };
@@ -296,6 +295,11 @@ const EVENTS = {
   sprout: { cool: 8 * MIN, w: 0.8, ok: (c) => !c.props.some((p) => p.wild) && c.loose < 4 },
 };
 
+/** Random numbers from a to b of their own, always the same ones from the same seed. */
+function seeded(seed) {
+  return (a, b) => { seed = (seed * 1664525 + 1013904223) >>> 0; return a + (seed / 4294967296) * (b - a); };
+}
+
 // ---- the behaviour engine ---------------------------------------------------------------------
 
 export class Critter {
@@ -370,10 +374,11 @@ export class Critter {
     this.blinkAt = null;    // when its next blink starts
     this.landAt = -Infinity; // when it last came down from a jump
     this.hideIn = null;     // what it is hiding behind (hide and seek)
-    this.ownSeed = 0x2545f491;
-    // Stirs and glimpses: random numbers of their own (as the blinks), so they never change its choices.
-    this.stirSeed = 0x6b43a9b5;
-    this.bridgeSeed = 0x2f6e2b1d;
+    // The small touches (blinks, a landing's dust), stirs and glimpses, and bridges each have random numbers
+    // of their own, so they never change what it does: the rest of its life runs exactly as without them.
+    this.ownRnd = seeded(0x2545f491);
+    this.stirRnd = seeded(0x6b43a9b5);
+    this.bridgeRnd = seeded(0x2f6e2b1d);
     this.stirAt = 0;        // when it last did anything to see (a move, a glyph, a turn, a stir)
     this.stirGap = null;    // how long a pose may be held before the next stir
     this.reactEnd = -Infinity; // when the last reaction ended (the breather)
@@ -382,11 +387,6 @@ export class Critter {
   }
 
   // -- randomness --
-  /** The small touches' own random numbers (blinks, a landing's dust), so they never change what
-   *  it does: the rest of its life runs exactly as it would without them. */
-  ownRnd(a, b) { this.ownSeed = (this.ownSeed * 1664525 + 1013904223) >>> 0; return a + (this.ownSeed / 4294967296) * (b - a); }
-  stirRnd(a, b) { this.stirSeed = (this.stirSeed * 1664525 + 1013904223) >>> 0; return a + (this.stirSeed / 4294967296) * (b - a); }
-  bridgeRnd(a, b) { this.bridgeSeed = (this.bridgeSeed * 1664525 + 1013904223) >>> 0; return a + (this.bridgeSeed / 4294967296) * (b - a); }
   rnd(a, b) { return a + this.rng() * (b - a); }
   rint(a, b) { return Math.floor(this.rnd(a, b + 1)); }
   chance(p) { return this.rng() < p; }
@@ -570,7 +570,7 @@ export class Critter {
 
   /** The state of its world as a choice of what to do sees it (CHOICES). */
   world(now = this.now) {
-    const h = new Date(this.clock()).getHours(), cloud = this.find('cloud');
+    const h = new Date(this.clock()).getHours(), night = this.night(), cloud = this.find('cloud');
     const { today = 0, goal = 0 } = this.getProgress() || {};
     const tree = this.grownTree();
     const leaves = this.groundLeaves().length + (tree && tree.withering ? 1 : 0), floating = this.floating();
@@ -578,7 +578,7 @@ export class Critter {
       e: this.energy,
       idle: (now - this.lastWrite) / 1000,
       writing: this.heat > 6,
-      night: h >= 21 || h < 6, late: h >= 22 || h < 5, morning: h >= 6 && h < 11, // (as night() has it)
+      night, late: h >= 22 || h < 5, morning: h >= 6 && h < 11,
       focused: this.focused,
       free: this.loose < 2,
       // Back at work after a while away, and writing again: the grass that grew meanwhile.
@@ -1738,6 +1738,8 @@ export class Critter {
 // sight beyond the ends. HEADROOM rows above the dinosaur hold jumps, glyphs,
 // clouds and fireworks.
 const HOME_MAX = 560, MARGIN = 24, HEADROOM = 30;
+// Drawn the other way round when they face left.
+const TURNS = new Set(['baby', 'snail', 'plane', 'frog', 'cricket', 'dragonfly', 'bee', 'beetle', ...Object.keys(CRITTERS)]);
 // Drawn behind everything else.
 const BACKDROP = ['sun', 'moon', 'rainbow', 'palm', 'cactus', 'grass', 'cloud', 'puddle', 'rock', 'pile'];
 
@@ -1961,7 +1963,7 @@ export class Dino {
       const art = q.art || PROPS[q.kind][q.frame] || PROPS[q.kind][0];
       const jitter = q.wobble ? (Math.round(now / 90) % 2 ? p : -p) : 0;
       g.globalAlpha = (ALPHA[q.kind] ?? 1) * (q.alpha ?? 1);
-      const mirror = (q.kind === 'baby' && q.vx < 0) || (q.kind === 'snail' && q.face < 0) || (q.kind === 'bird' && q.vx < 0) || ((q.kind === 'plane' || q.kind === 'frog' || q.kind === 'cricket' || q.kind === 'dragonfly' || q.kind === 'bee' || q.kind === 'beetle' || q.kind in CRITTERS) && q.face < 0);
+      const mirror = q.kind === 'bird' ? q.vx < 0 : TURNS.has(q.kind) && q.face < 0;
       grid(art, snap(q.x) + jitter, ground - Math.round(q.y) * p, p, mirror);
       if (q.kind === 'ufo' && q.beam) {
         const bx = snap(q.x) + 4 * p;

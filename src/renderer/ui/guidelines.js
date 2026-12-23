@@ -15,11 +15,12 @@
 
 import { CATEGORY_LABEL } from '../../core/revision.js';
 import { guidelinesOf, patternsOf, noteFlag, addFlag, removeGuideline } from '../../core/guidelines.js';
+import { dateText } from '../../core/when.js';
 import { arm } from './arm.js';
+import { crossIcon } from './icons.js';
 import * as dlg from './dialog.js';
 
 const esc = dlg.esc;
-const X = '<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
 // The kinds of entry: the tag on its row, and what it does to a review (the tag's tooltip).
 const KINDS = [
   ['firm', 'FIRM', 'Set aside more than once: held back from now on. A clear error is still shown.'],
@@ -31,7 +32,7 @@ const TAG = Object.fromEntries(KINDS.map(([k, tag]) => [k, tag]));
 const TIP = Object.fromEntries(KINDS.map(([k, , tip]) => [k, tip]));
 const cat = (c) => CATEGORY_LABEL[c] || '';
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
-const day = (t) => (t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
+const day = (t) => (t ? dateText(t, false) : '');
 
 // What the window shows, kept while STET runs: the tab, the kind picked (or none) and the words looked for.
 const state = { tab: 'guides', kind: null, q: '' };
@@ -54,7 +55,7 @@ export async function guidelinesDialog(rev) {
   const ignored = () => rev.lists().ignored;
   const w = () => rev.words; // (the open document's form: its guidelines are its own)
   const found = (r) => !state.q || [r.main, ...r.meta].join(' ').toLowerCase().includes(state.q.toLowerCase());
-  const row = (r, i, act) => `<li class="gl-row${r.kind ? '' : ' notag'}">${r.kind ? `<span class="gl-lv" title="${esc(TIP[r.kind])}">${TAG[r.kind]}</span>` : ''}<div class="gl-txt"><div class="gl-main" dir="auto">${esc(r.main)}</div>${r.meta.length ? `<div class="gl-meta" dir="auto">${r.meta.map(esc).join(' · ')}</div>` : ''}</div>${act ? `<button class="gl-x" data-x="${act}" data-i="${i}" title="Remove" aria-label="Remove">${X}</button>` : '<span class="gl-x-none"></span>'}</li>`;
+  const row = (r, i, act) => `<li class="gl-row${r.kind ? '' : ' notag'}">${r.kind ? `<span class="gl-lv" title="${esc(TIP[r.kind])}">${TAG[r.kind]}</span>` : ''}<div class="gl-txt"><div class="gl-main" dir="auto">${esc(r.main)}</div>${r.meta.length ? `<div class="gl-meta" dir="auto">${r.meta.map(esc).join(' · ')}</div>` : ''}</div>${act ? `<button class="gl-x" data-x="${act}" data-i="${i}" title="Remove" aria-label="Remove">${crossIcon(10)}</button>` : '<span class="gl-x-none"></span>'}</li>`;
 
   const head = dlg.h('div', { class: 'gl-dir' }), bar = dlg.h('div', { class: 'gl-bar' }), tools = dlg.h('div', { class: 'gl-tools' });
   const list = dlg.h('div', { class: 'gl-scroll' }), foot = dlg.h('div', { class: 'gl-add' });
@@ -123,7 +124,7 @@ export async function guidelinesDialog(rev) {
           else if (rev.doc.revision) { rev.doc.revision.ignored = rev.doc.revision.ignored.filter((x) => x.category === 'spelling'); rev.session.touch(); }
           state.kind = null;
           render();
-        }, { label: 'CONFIRM' });
+        });
       case 'g': {
         const g = guidelineRows(rev.flags).filter((r) => r.g)[i]?.g;
         if (g) await rev.saveFlags(removeGuideline(rev.flags, g));

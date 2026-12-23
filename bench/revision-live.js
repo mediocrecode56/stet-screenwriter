@@ -1,7 +1,8 @@
-// Live check of the English revision against the real Claude.
+// Live check of Revise against the real Claude.
 // With no API key it runs through Claude Code on your Claude sign-in (no setup);
 // with ANTHROPIC_API_KEY set, or STET_USE_APP_PROFILE=1 and a key saved in the app,
-// it uses the API instead. `node bench/revision-live.js`
+// it uses the API instead. `node bench/revision-live.js` (it opens a window: on Windows it runs only in
+// WinTest's guest, `node scripts/wintest.js script bench/revision-live.js`, which has no Claude sign-in)
 import path from 'node:path';
 import os from 'node:os';
 import { App, sleep } from '../test/app/harness.js';

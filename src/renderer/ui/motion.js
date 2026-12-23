@@ -68,6 +68,17 @@ export function arrive(el, { dist = 6, dur = DUR_PANEL, scale = 1 } = {}) {
   el.animate([{ opacity: 0, translate: `0 ${-dist}px`, scale: String(scale) }, { opacity: 1, translate: '0 0', scale: '1' }], { duration: dur, easing: EASE_OUT });
 }
 
+/** A row folds shut where it is, then `done` runs (once; at once with no row, or with reduced motion). */
+export function foldAway(row, done) {
+  if (!row || reducedMotion()) return done();
+  row.style.pointerEvents = 'none';
+  const a = row.animate([{ height: row.offsetHeight + 'px', opacity: 1 }, { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }], { duration: DUR_PANEL, easing: EASE_IN_OUT, fill: 'forwards' });
+  let over = false;
+  const finish = () => { if (!over) { over = true; done(); } };
+  a.onfinish = finish;
+  setTimeout(finish, DUR_PANEL + 80); // (a background window runs no animations)
+}
+
 /**
  * A floating surface leaves: it stops taking input at once and fades out
  * while drifting back up, then `done` runs. Returns a cancel function (for a

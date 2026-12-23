@@ -39,7 +39,6 @@ const PLAN = {
 };
 if (!PLAN[mode]) { console.error(`unknown mode ${mode}: ${Object.keys(PLAN).join(', ')}`); process.exit(2); }
 
-
 // The parts run side by side (the unit tests are CPU work, the app tests mostly wait on the app),
 // each printed whole once it ends, so their reports never interleave.
 async function runHere() {

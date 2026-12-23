@@ -67,7 +67,7 @@ function showDrop(b, ids, icons) {
   for (const id of ids) {
     const c = cmd.get(id);
     if (!c) continue;
-    const label = typeof c.label === 'function' ? c.label() : c.label, keys = cmd.keyLabel(c);
+    const label = cmd.labelOf(c), keys = cmd.keyLabel(c);
     const row = icons
       ? h('div', { class: 'mi ic' + (c.checked && c.checked() ? ' cur' : ''), role: 'menuitem', 'data-id': id, title: label + (keys ? ` (${keys})` : ''), 'aria-label': label, html: toolIcon(id) })
       : h('div', { class: 'mi' + (c.checked && c.checked() ? ' cur' : ''), role: 'menuitem', 'data-id': id }, h('span', {}, label), h('span', { class: 'k' }, keys));

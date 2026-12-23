@@ -2,8 +2,10 @@
 
 import { h, open, esc, alertBox } from './dialog.js';
 import { arm } from './arm.js';
-import { reducedMotion, DUR_PANEL, EASE_IN_OUT } from './motion.js';
-import { dayLabel, ago } from '../../core/when.js';
+import { foldAway } from './motion.js';
+import { labelOf } from './commands.js';
+import { fileName } from '../../core/filename.js';
+import { dayLabel, ago, dateText, timeText } from '../../core/when.js';
 import { CROSS, FOLDER, TRASH } from './icons.js';
 import { MAC, BIN, macKeys, comboOf, showKeys, unusable, MAX_STEPS, SEQ_MS } from '../../core/keys.js';
 import { sceneStartsByPage, buildPrintPages, pagesOf, rangeOf, hasTitlePage } from '../../core/printmodel.js';
@@ -18,24 +20,38 @@ import { parseTime, formatTime, toAmPm, fromAmPm, label as timeLabel } from '../
 import { fmtWords, weekScale } from '../../core/chart.js';
 
 const api = window.stet;
-/** When a project was last opened, short enough for its column: today 10:23 · Oct 20, 10:23 · Oct 20, 2025. */
+/** When a project was last opened, short enough for its column: today 10:23 · 20 Oct, 10:23 · 20 Oct 2025. */
 function fmtWhen(t) {
   const d = new Date(t), now = new Date();
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  if (d.toDateString() === now.toDateString()) return 'today ' + time;
-  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + time;
-  return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+  if (d.toDateString() === now.toDateString()) return 'today ' + timeText(t);
+  return d.getFullYear() === now.getFullYear() ? `${dateText(t, false)}, ${timeText(t)}` : dateText(t);
 }
-const fmtTime = (t) => new Date(t).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const fmtTime = (t) => `${dateText(t)}, ${timeText(t, true)}`;
 const fmtSize = (b) => (b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(1) + ' MB');
 
 function field(label, control, hint) {
   return h('div', { class: 'field' }, h('label', {}, label), h('div', {}, control, hint ? h('div', { class: 'hint' }, hint) : null));
 }
 
-/** The backup settings from their number fields, whatever was typed in them. */
+/** A number field's value, whatever was typed in it. */
 const within = (input, lo, hi, usual) => Math.max(lo, Math.min(hi, Math.round(+input.value) || usual));
-const backupTimes = (every, keep) => ({ intervalMin: within(every, 1, 120, 5), retentionDays: within(keep, 1, 3650, 30) });
+
+/** The Auto backups row (a new document, Preferences): { node, value() }. */
+function backupRow(backup) {
+  const on = h('input', { type: 'checkbox', checked: backup.enabled });
+  const every = h('input', { type: 'number', min: 1, max: 120, value: backup.intervalMin, style: 'width:70px' });
+  const keep = h('input', { type: 'number', min: 1, max: 3650, value: backup.retentionDays, style: 'width:70px' });
+  return {
+    node: field('Auto backups', h('div', { class: 'inline' }, h('label', { class: 'chk' }, on, 'on'), h('span', {}, 'every'), every, h('span', {}, 'min · keep'), keep, h('span', {}, 'days'))),
+    value: () => ({ enabled: on.checked, intervalMin: within(every, 1, 120, 5), retentionDays: within(keep, 1, 3650, 30) }),
+  };
+}
+
+/** A Browse button for a folder's field: `from` is where it opens, `then` runs once one is chosen. */
+const browseFor = (input, { from = () => input.value, then = () => {} } = {}) => h('button', { class: 'btn', onclick: async () => {
+  const d = await api.invoke('dialog:folder', from());
+  if (d) { input.value = d; then(); }
+} }, 'Browse');
 
 /**
  * New document / first save setup. Returns
@@ -69,18 +85,17 @@ export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled S
     kindRow = field('Write', h('div', { class: 'inline' }, seg, presetSel), hint);
   }
   const dirIn = h('input', { type: 'text', value: dir, spellcheck: false });
-  const browse = h('button', { class: 'btn', onclick: async () => { const d = await api.invoke('dialog:folder', dirIn.value); if (d) { dirIn.value = d; upd(); } } }, 'Browse');
-  const bkOn = h('input', { type: 'checkbox', checked: backup.enabled });
-  const every = h('input', { type: 'number', min: 1, max: 120, value: backup.intervalMin, style: 'width:70px' });
-  const keep = h('input', { type: 'number', min: 1, max: 3650, value: backup.retentionDays, style: 'width:70px' });
+  const browse = browseFor(dirIn, { then: () => upd() });
+  const auto = backupRow(backup);
   const custom = h('input', { type: 'checkbox', checked: !!backup.dir });
   const bkDir = h('input', { type: 'text', value: backup.dir || '', placeholder: 'folder for backups', spellcheck: false });
-  const bkBrowse = h('button', { class: 'btn', onclick: async () => { const d = await api.invoke('dialog:folder', bkDir.value || dirIn.value); if (d) { bkDir.value = d; custom.checked = true; upd(); } } }, 'Browse');
+  const bkBrowse = browseFor(bkDir, { from: () => bkDir.value || dirIn.value, then: () => { custom.checked = true; upd(); } });
   const where = h('div', { class: 'hint' });
   const upd = () => {
     const n = nameIn.value.trim() || 'Untitled';
     const sep = api.platform === 'win32' ? '\\' : '/';
-    where.textContent = custom.checked && bkDir.value ? `Backups → ${bkDir.value}${sep}${n} Backups${sep}` : `Backups → ${dirIn.value}${sep}${n} Backups${sep}  (next to the script)`;
+    const own = custom.checked && bkDir.value;
+    where.textContent = `Backups → ${own || dirIn.value}${sep}${n} Backups${sep}${own ? '' : '  (next to the script)'}`;
     bkDir.disabled = bkBrowse.disabled = !custom.checked;
   };
   for (const x of [nameIn, dirIn, bkDir]) x.addEventListener('input', upd);
@@ -91,28 +106,25 @@ export async function setupDialog({ title = 'NEW SCREENPLAY', name = 'Untitled S
     field('Name', nameIn),
     field('Save in', h('div', { class: 'inline' }, dirIn, browse)),
     h('div', { style: 'height:8px' }),
-    field('Auto backups', h('div', { class: 'inline' }, h('label', { class: 'chk' }, bkOn, 'on'), h('span', {}, 'every'), every, h('span', {}, 'min · keep'), keep, h('span', {}, 'days'))),
+    auto.node,
     field('Backup folder', h('div', { class: 'inline' }, h('label', { class: 'chk' }, custom, 'custom'), bkDir, bkBrowse), where),
   );
   const buttons = [{ label: 'Cancel', value: null }];
   if (allowUntitled) buttons.push({ label: 'Not now', value: 'untitled' });
   buttons.push({ label: ok, value: 'ok', primary: true });
-  const v = await open({ title, sub: kind ? (keepName ? 'script or prose · preset · name · location · backups' : 'script or prose · name · location · backups') : 'name · location · backups', body, buttons, foot: allowUntitled ? 'Not now: write without a file — protected by crash recovery' : '' });
+  const v = await open({ title, sub: kind ? (keepName ? 'script or prose · preset · name · location · backups' : 'script or prose · name · location · backups') : 'name · location · backups', body, buttons, foot: allowUntitled ? 'Not now: write without a file, protected by crash recovery' : '' });
   if (!v) return null;
-  const cfg = {
-    // Characters no file name may hold are left out (and Windows drops trailing dots and spaces).
-    name: nameIn.value.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim().replace(/[. ]+$/, '') || 'Untitled',
+  return {
+    name: fileName(nameIn.value) || 'Untitled',
     dir: dirIn.value.trim() || dir, // an emptied "Save in" means where it was, never STET's own folder
     backup: {
-      enabled: bkOn.checked,
-      ...backupTimes(every, keep),
-      dir: custom.checked && bkDir.value.trim() ? bkDir.value.trim() : null,
+      ...auto.value(),
+      dir: (custom.checked && bkDir.value.trim()) || null,
     },
     untitled: v === 'untitled',
     mode,
     preset: pre,
   };
-  return cfg;
 }
 
 /** Hour / minute / AM-PM picker for "HH:MM". Returns { node, value() }. */
@@ -158,11 +170,10 @@ export async function scheduleDialog(sched) {
   return v ? f.value() : null;
 }
 
-export async function preferencesDialog(settings, doc, focusOn = false) {
+export async function preferencesDialog(settings, doc, { focusOn = false, usualDir = '' } = {}) {
   const sched = scheduleFields({ enabled: false, darkAt: '19:00', lightAt: '07:00', ...(settings.schedule || {}) }, { explain: false });
   const theme = h('select', {}, ...['dark', 'light', 'system'].map((t) => h('option', { value: t, selected: settings.theme === t }, t)));
-  const dirIn = h('input', { type: 'text', value: settings.defaultDir || '', spellcheck: false });
-  const browse = h('button', { class: 'btn', onclick: async () => { const d = await api.invoke('dialog:folder', dirIn.value); if (d) dirIn.value = d; } }, 'Browse');
+  const dirIn = h('input', { type: 'text', value: settings.defaultDir || '', placeholder: usualDir, title: 'Where new documents are saved. Empty: the usual folder', spellcheck: false });
   const auto = h('input', { type: 'checkbox', checked: settings.autosave });
   const delay = h('input', { type: 'number', min: 300, max: 60000, step: 100, value: settings.autosaveDelayMs, style: 'width:90px' });
   const daily = h('input', { type: 'number', min: 0, max: 100000, value: settings.goals.daily, style: 'width:90px' });
@@ -174,16 +185,14 @@ export async function preferencesDialog(settings, doc, focusOn = false) {
   const keysBtn = h('button', { class: 'btn', id: 'pref-keys', onclick: () => { keys = true; apply(true); } }, 'Keyboard Shortcuts');
   const cap = h('input', { type: 'checkbox', checked: doc.settings.autoCapitalize });
   const dbl = h('input', { type: 'checkbox', checked: doc.settings.sceneSpacing === 2 });
-  const bkOn = h('input', { type: 'checkbox', checked: doc.settings.backup.enabled });
-  const every = h('input', { type: 'number', min: 1, max: 120, value: doc.settings.backup.intervalMin, style: 'width:70px' });
-  const keep = h('input', { type: 'number', min: 1, max: 3650, value: doc.settings.backup.retentionDays, style: 'width:70px' });
+  const backups = backupRow(doc.settings.backup);
   const body = h('div', { class: 'body' },
     h('div', { class: 'pref-sec' }, 'APPLICATION'),
     field('Theme', theme),
     ...sched.nodes,
     field('Focus mode', h('label', { class: 'chk' }, foc, 'full screen, the page alone')),
     field('Shortcuts', keysBtn),
-    field('Default save folder', h('div', { class: 'inline' }, dirIn, browse)),
+    field('Default save folder', h('div', { class: 'inline' }, dirIn, browseFor(dirIn))),
     field('Autosave', h('div', { class: 'inline' }, h('label', { class: 'chk' }, auto, 'on'), h('span', {}, 'after'), delay, h('span', {}, 'ms idle'))),
     field('Daily goal', h('div', { class: 'inline' }, daily, h('span', {}, 'words'))),
     field('Weekly goal', h('div', { class: 'inline' }, weekly, h('span', {}, 'words'))),
@@ -192,7 +201,7 @@ export async function preferencesDialog(settings, doc, focusOn = false) {
     h('div', { class: 'pref-sec' }, isProse() ? 'THIS MANUSCRIPT' : 'THIS SCREENPLAY'),
     isProse() ? null : field('Character names', h('label', { class: 'chk' }, cap, 'capitalize on first appearance in action')),
     isProse() ? null : field('Scene headings', h('label', { class: 'chk' }, dbl, 'two blank lines before')),
-    field('Auto backups', h('div', { class: 'inline' }, h('label', { class: 'chk' }, bkOn, 'on'), h('span', {}, 'every'), every, h('span', {}, 'min · keep'), keep, h('span', {}, 'days'))),
+    backups.node,
   );
   const v = await open({ title: 'PREFERENCES', body, buttons: [{ label: 'Cancel', value: null }, { label: 'Apply', value: true, primary: true }], init: (_, close) => { apply = close; } });
   if (!v) return null;
@@ -211,7 +220,7 @@ export async function preferencesDialog(settings, doc, focusOn = false) {
     doc: {
       autoCapitalize: cap.checked,
       sceneSpacing: dbl.checked ? 2 : 1,
-      backup: { ...doc.settings.backup, enabled: bkOn.checked, ...backupTimes(every, keep) },
+      backup: { ...doc.settings.backup, ...backups.value() },
     },
   };
 }
@@ -237,7 +246,7 @@ export async function backupsDialog(ref, currentName, io) {
 
   const render = () => {
     count.textContent = !list.length ? 'No backups yet' : list.length === 1 ? '1 backup' : `${list.length} backups, newest first`;
-    if (!list.length) { listEl.innerHTML = '<div class="empty">No backups of this screenplay yet.<span class="hint">STET makes one every few minutes while you write; BACKUP NOW makes one at once.</span></div>'; return; }
+    if (!list.length) { listEl.innerHTML = '<div class="empty">STET makes one every few minutes while you write; BACKUP NOW makes one at once.</div>'; return; }
     if (!list.some((b) => b.file === chosen)) chosen = list[0].file;
     let html = '', day = '';
     for (const b of list) {
@@ -245,7 +254,7 @@ export async function backupsDialog(ref, currentName, io) {
       if (d !== day) { day = d; html += `<div class="bk-day">${esc(d)}</div>`; }
       const bad = words.has(b.file) && words.get(b.file) == null;
       html += `<div class="bk-row${b.file === chosen ? ' on' : ''}${bad ? ' bad' : ''}" role="option" aria-selected="${b.file === chosen}" data-file="${esc(b.file)}" title="${esc(b.name)}">`
-        + `<span class="bk-time">${esc(new Date(b.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>`
+        + `<span class="bk-time">${esc(timeText(b.time))}</span>`
         + `<span class="bk-ago">${esc(ago(b.time))}</span>`
         + `<span class="bk-words">${wordsHTML(b.file)}</span>`
         + `<span class="bk-size">${esc(fmtSize(b.size))}</span>`
@@ -281,14 +290,7 @@ export async function backupsDialog(ref, currentName, io) {
   const remove = async (f) => {
     if (!(await io.remove(f))) return alertBox('NOT DELETED', 'This backup could not be deleted. It may be open in another program.');
     const r = rowOf(f);
-    const go = () => { list = list.filter((b) => b.file !== f); render(); listEl.focus({ preventScroll: true }); };
-    if (!r || reducedMotion()) return go();
-    r.style.pointerEvents = 'none';
-    const a = r.animate([{ height: r.offsetHeight + 'px', opacity: 1 }, { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }], { duration: DUR_PANEL, easing: EASE_IN_OUT, fill: 'forwards' });
-    let over = false;
-    const fin = () => { if (!over) { over = true; go(); } };
-    a.onfinish = fin;
-    setTimeout(fin, DUR_PANEL + 80); // (a background window runs no animations)
+    foldAway(r, () => { list = list.filter((b) => b.file !== f); render(); listEl.focus({ preventScroll: true }); });
   };
   listEl.addEventListener('mousedown', (e) => {
     const row = e.target.closest('.bk-row');
@@ -405,7 +407,7 @@ export async function statsDialog(api) {
       if (await confirmReset(s)) {
         const r = await api.reset();
         if (r.ok) { offset = 0; flash = 'Statistics reset. Recording starts again from now.'; }
-        else await alertBox('RESET FAILED', 'Nothing was cleared — your writing statistics are exactly as they were.', r.error);
+        else await alertBox('RESET FAILED', 'Nothing was cleared: your writing statistics are exactly as they were.', r.error);
       }
       continue;
     }
@@ -417,15 +419,14 @@ export async function statsDialog(api) {
 function confirmReset(s) {
   const body = h('div', { class: 'body', style: 'max-width:520px' },
     h('p', { class: 'wk-q' }, 'Reset all writing statistics?'),
-    h('p', {}, `This clears every word recorded as written — each day and week, the totals for each screenplay, and the all-time total of ${s.total.toLocaleString()} words since ${fmtDate(s.since, true)}. Recording starts again from zero.`),
+    h('p', {}, `This clears every word recorded as written: each day and week, the totals for each screenplay, and the all-time total of ${s.total.toLocaleString()} words since ${fmtDate(s.since, true)}. Recording starts again from zero.`),
     h('p', {}, h('b', {}, 'Not affected: '), 'your screenplays and their word counts, your daily and weekly goals, and your writing streak.'),
     h('p', { class: 'hint' }, 'A copy of the cleared statistics is kept in STET’s data folder, but STET will not show them again.'));
   return open({ title: 'RESET STATISTICS', body, cls: 'wk-confirm', buttons: [{ label: 'Cancel', value: false }, { label: 'Reset statistics', value: true, cls: 'danger' }] }).then((v) => v === true);
 }
 
 const DOW = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function fmtDate(k, year = false) { const [y, m, d] = k.split('-').map(Number); return `${d} ${MONTHS[m - 1]}${year ? ' ' + y : ''}`; }
+const fmtDate = (k, year = false) => dateText(k + 'T12:00', year); // (k: a day, 2026-10-22; noon, which no clock change skips)
 function weekLabel(w) { return `${fmtDate(w.start)} – ${fmtDate(w.end, true)}`; }
 
 /** The count and its target: the count large, the target small and quieter. */
@@ -776,7 +777,6 @@ export async function changelogDialog(md, version) {
  * `keymap` is the app's (core/keys.js); `save(over)` stores the changes.
  */
 export async function shortcutsDialog({ cmds, keymap, save }) {
-  const name = (c) => (typeof c.label === 'function' ? c.label() : c.label);
   const byId = new Map(cmds.map((c) => [c.id, c]));
   const list = cmds.filter((c) => c.label && !c.display && (keymap.defaults.get(c.id) || []).length);
   const extra = [
@@ -802,18 +802,18 @@ export async function shortcutsDialog({ cmds, keymap, save }) {
         const td = h('td', { class: 'kc' }, keysText(keymap.keysOf(c.id)));
         if (!keymap.isDefault(c.id)) {
           td.append(h('button', { class: 'klink', title: 'Back to ' + keysText(keymap.defaults.get(c.id)), onclick: (e) => {
-            e.stopPropagation(); keymap.reset(c.id); save(keymap.over); render(); say(`${name(c)}: ${keysText(keymap.keysOf(c.id))} again.`);
+            e.stopPropagation(); keymap.reset(c.id); save(keymap.over); render(); say(`${labelOf(c)}: ${keysText(keymap.keysOf(c.id))} again.`);
           } }, 'reset'));
         }
-        const tr = h('tr', { class: 'pick', tabindex: '-1', 'data-id': c.id }, h('td', {}, c.cat || ''), h('td', {}, name(c)), td);
-        tr.addEventListener('click', (e) => { if (!e.target.closest('button')) record(c, tr, td); });
+        const tr = h('tr', { class: 'pick', tabindex: '-1', 'data-id': c.id }, h('td', {}, c.cat || ''), h('td', {}, labelOf(c)), td);
+        tr.addEventListener('click', (e) => { if (!e.target.closest('button')) record(c); });
         return tr;
       }));
     // A redrawn row took the focus with it: keep it in the dialog, so Escape and Enter still work there.
     if (body.isConnected && !body.contains(document.activeElement) && !body.closest('.dlg').contains(document.activeElement)) body.focus({ preventScroll: true });
   };
 
-  const record = (c, tr, td) => {
+  const record = (c) => {
     if (rec) clearTimeout(rec.timer);
     render();
     const row = tbody.querySelector(`tr[data-id="${CSS.escape(c.id)}"]`);
@@ -838,12 +838,12 @@ export async function shortcutsDialog({ cmds, keymap, save }) {
     keymap.assign(c.id, seq);
     save(keymap.over);
     render();
-    say(seq ? `${name(c)}: ${showKeys(seq)}.` : `${name(c)} has no shortcut now.`);
+    say(seq ? `${labelOf(c)}: ${showKeys(seq)}.` : `${labelOf(c)} has no shortcut now.`);
   };
 
   // A clash: named in the row, replaced only if asked.
   const ask = (c, seq, clash) => {
-    const others = clash.map((x) => `${name(byId.get(x.id))} (${showKeys(x.keys)})`).join(', ');
+    const others = clash.map((x) => `${labelOf(byId.get(x.id))} (${showKeys(x.keys)})`).join(', ');
     const row = tbody.querySelector(`tr[data-id="${CSS.escape(c.id)}"]`);
     row.classList.add('on');
     const td = row.lastChild;
@@ -852,7 +852,7 @@ export async function shortcutsDialog({ cmds, keymap, save }) {
       keymap.assign(c.id, seq);
       save(keymap.over);
       render();
-      say(`${name(c)}: ${showKeys(seq)}. ${clash.map((x) => name(byId.get(x.id))).join(', ')}: ${clash.map((x) => keysText(keymap.keysOf(x.id))).join(', ')}.`);
+      say(`${labelOf(c)}: ${showKeys(seq)}. ${clash.map((x) => labelOf(byId.get(x.id))).join(', ')}: ${clash.map((x) => keysText(keymap.keysOf(x.id))).join(', ')}.`);
     } }, 'replace');
     const keep = h('button', { class: 'klink', onclick: (e) => { e.stopPropagation(); render(); say(HINT); } }, 'keep');
     td.replaceChildren(showKeys(seq), ' ', replace, ' ', keep);

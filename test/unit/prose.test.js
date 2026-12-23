@@ -373,3 +373,13 @@ test('the editor in prose: quotes, Dialogue opening, Enter and Tab through prose
   assert.equal(s.blocks[0].text, '"hi"', 'no curly quotes in a screenplay');
   void pos;
 });
+
+test('no parenthetical is lost turning a screenplay into prose', () => {
+  const types = (...b) => scriptToProse(b).map((x) => [x.type, x.text]);
+  assert.deepEqual(types(makeBlock('character', 'MARY'), makeBlock('paren', '(quietly)'), makeBlock('paren', '(to Bob)'), makeBlock('dialogue', 'Go.')),
+    [['speech', '“Go,” Mary said (quietly, to Bob).']], 'two in a row');
+  assert.deepEqual(types(makeBlock('character', 'MARY'), makeBlock('dialogue', 'Go.'), makeBlock('paren', '(beat)'), makeBlock('dialogue', 'Now.')),
+    [['speech', '“Go,” Mary said.'], ['prose', '(beat)'], ['speech', '“Now.”']], 'in the middle of a speech');
+  assert.deepEqual(types(makeBlock('character', 'MARY'), makeBlock('paren', '(nods)'), makeBlock('action', 'Silence.')),
+    [['prose', 'Mary'], ['prose', '(nods)'], ['prose', 'Silence.']], 'with no dialogue');
+});

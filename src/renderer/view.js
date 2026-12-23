@@ -181,16 +181,14 @@ export class View {
     if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; } // (drawn now: not again for the same change)
     this.relayout();
     if (this.layoutDirty) {
-      const h = this.pageTop(this.viewCount) + PAD - this.gap;
-      const w = Math.max(this.scroller.clientWidth, this.PW + PAD * 2);
-      this.content.style.height = h + 'px';
-      this.content.style.width = `max(100%, ${this.PW + PAD * 2}px)`; // (follows a narrowing window at once: no scrollbar flashes while a panel slides in)
+      this.sizeContent();
       this.layoutDirty = false;
       // Narrower than a page (side panels, high zoom): centre the text column once per width change.
       const cw = this.scroller.clientWidth;
       if (cw !== this._lastWidth) {
         this._lastWidth = cw;
-        if (w > cw) this.scroller.scrollLeft = (w - cw) / 2;
+        const over = this.PW + PAD * 2 - cw;
+        if (over > 0) this.scroller.scrollLeft = over / 2;
       }
     }
     const top = this.scroller.scrollTop, bottom = top + this.scroller.clientHeight + (this.slide?.reach || 0);
@@ -206,6 +204,15 @@ export class View {
     this.lastFrameMs = performance.now() - t0;
     if (this.onFrame) this.onFrame();
   }
+
+  /** The scrolled area as large as its pages. */
+  sizeContent() {
+    this.content.style.height = this.pageTop(this.viewCount) + PAD - this.gap + 'px';
+    this.content.style.width = `max(100%, ${this.PW + PAD * 2}px)`; // (follows a narrowing window at once: no scrollbar flashes while a panel slides in)
+  }
+
+  /** Scroll position `y` as far as the ends of the script allow. */
+  inReach(y) { return Math.max(0, Math.min(this.scroller.scrollHeight - this.scroller.clientHeight, y)); }
 
   /** Force a full repaint (zoom, theme, settings). */
   invalidate() {
@@ -230,7 +237,7 @@ export class View {
     if (ghost) { this.els.delete(0); this.titleEl = null; }
     this.showTitle = on;
     this.invalidate();
-    this.content.style.height = this.pageTop(this.viewCount) + PAD - this.gap + 'px';
+    this.sizeContent();
     const { top, from } = titleSlide(s, span, on, Math.max(0, sc.scrollHeight - sc.clientHeight));
     sc.scrollTop = top;
     const start = from + was;
@@ -378,10 +385,8 @@ export class View {
     const tickX = this.xAt(PAGE.rightCol + 3, 0);
     const top = PAGE.topRows;
     let h = '';
-    { // every script page is numbered, the first after the title page too
-      const label = `${pi + 1}.`;
-      h += `<div class="pn" style="left:${this.xAt(PAGE.numberCol, -label.length)}px;top:${PAGE.numberRow * row}px">${label}</div>`;
-    }
+    const number = `${pi + 1}.`; // (every script page is numbered, the first after the title page too)
+    h += `<div class="pn" style="left:${this.xAt(PAGE.numberCol, -number.length)}px;top:${PAGE.numberRow * row}px">${number}</div>`;
     if (page.cont) h += `<div class="l" style="left:${this.xAt(ELEMENT.character.left, 0)}px;top:${top * row}px">${esc(page.cont)}</div>`;
     const ticks = new Set();
     for (const it of page.items) {
@@ -454,7 +459,7 @@ export class View {
     const node = el('div', 'page title-page');
     node._vi = 0;
     const tag = el('div', 'tp-tag');
-    tag.textContent = 'TITLE PAGE — EMPTY FIELDS ARE NOT PRINTED';
+    tag.textContent = 'TITLE PAGE · EMPTY FIELDS ARE NOT PRINTED';
     node.appendChild(tag);
     for (const spec of TITLE_FIELDS_SPEC) {
       const f = document.createElement(spec.rows ? 'textarea' : 'input');
@@ -484,34 +489,30 @@ export class View {
 
   // ---- overlays ------------------------------------------------------------------
 
+  /** The selection, and the boxes of the marks over the text: found passages, Revise's, misspellings. */
   paintOverlays(first, last, left) {
-    const ed = this.editor;
-    const blocks = ed.blocks;
-    let selHTML = '';
-    let findHTML = '';
-    let revHTML = '';
-    let spHTML = '';
-    const rm = this.revision && this.revision.marks;
-    const sm = this.spelling && this.spelling.marks;
-    const [s, e] = ed.ordered();
+    const blocks = this.editor.blocks;
+    const [s, e] = this.editor.ordered();
     const hasSel = cmp(s, e) !== 0;
-    const fm = this.find && this.find.matches;
+    let selHTML = '';
+    // Each layer's marks ({ b, s, e }, in script order), the class (and attributes) of a box, and whether a
+    // mark over the space a line breaks at shows it.
+    const layers = [
+      { el: this.findLayer, marks: this.find?.matches, space: true, open: (m, k) => `class="findr${k === this.find.cur ? ' cur' : ''}"` },
+      { el: this.revLayer, marks: this.revision?.marks, space: true, open: (m) => `class="revr r-${m.cat}${m.cur ? ' cur' : ''}${m.hov ? ' hov' : ''}"${m.id ? ` data-f="${esc(m.id)}"` : ''}` },
+      { el: this.spellLayer, marks: this.spelling?.marks, space: false, open: () => 'class="spr"' },
+    ];
+    for (const L of layers) L.html = '';
+    const live = layers.filter((L) => L.marks?.length);
     for (let vi = Math.max(first, this.offset); vi <= last; vi++) {
-      const pi = vi - this.offset;
-      const page = this.pages[pi];
+      const page = this.pages[vi - this.offset];
       const ptop = this.pageTop(vi) + topRows() * this.row + this.band.off;
       const bh = this.band.h;
       for (const it of page.items) {
         const inSel = hasSel && it.bi >= s.b && it.bi <= e.b;
-        let fk = -1;
-        if (fm && fm.length) fk = firstMatch(fm, it.bi);
-        const hasFind = fk !== -1 && fm[fk].b === it.bi;
-        let rk = -1;
-        if (rm && rm.length) rk = firstMatch(rm, it.bi);
-        const hasRev = rk !== -1 && rm[rk].b === it.bi;
-        const sk = sm && sm.length ? firstMatch(sm, it.bi) : -1;
-        const hasSp = sk !== -1 && sm[sk].b === it.bi;
-        if (!inSel && !hasFind && !hasRev && !hasSp) continue;
+        let any = inSel;
+        for (const L of live) { L.at = firstMark(L.marks, it.bi); if (L.at >= 0) any = true; }
+        if (!any) continue;
         const b = blocks[it.bi];
         const starts = linesOf(b);
         const flush = this.S && flushAt(blocks, it.bi);
@@ -528,47 +529,26 @@ export class View {
             cx = (k) => this.xAt(x0, colIn(gaps, k - ls));
           }
           const y = ptop + (it.y + l - it.l0) * this.row;
+          const box = (open, a, z, more = 0) => `<div ${open} style="left:${left + cx(a)}px;top:${y}px;width:${Math.max(0, cx(z) - cx(a)) + more}px;height:${bh}px"></div>`;
           if (inSel) {
             const a = it.bi === s.b ? Math.max(ls, s.o) : ls;
             const z = it.bi === e.b ? Math.min(le, e.o) : le;
             const extend = (it.bi < e.b && (l === starts.length - 1 || z === le)) || (it.bi === e.b && e.o > le);
-            if (z > a || (extend && a <= le && (it.bi > s.b || s.o <= le))) {
-              const w = Math.max(0, cx(z) - cx(a)) + (extend ? this.cw * 0.6 : 0);
-              selHTML += `<div class="selr" style="left:${left + cx(a)}px;top:${y}px;width:${w}px;height:${bh}px"></div>`;
-            }
+            if (z > a || (extend && a <= le && (it.bi > s.b || s.o <= le))) selHTML += box('class="selr"', a, z, extend ? this.cw * 0.6 : 0);
           }
-          if (hasFind) {
-            for (let k = fk; k < fm.length && fm[k].b === it.bi; k++) {
-              const m = fm[k];
-              const a = Math.max(m.s, ls), z = Math.min(m.e, le === b.text.length ? le : le + 1);
-              if (z <= a) continue;
-              const cur = k === this.find.cur ? ' cur' : '';
-              findHTML += `<div class="findr${cur}" style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${bh}px"></div>`;
-            }
-          }
-          if (hasRev) {
-            for (let k = rk; k < rm.length && rm[k].b === it.bi; k++) {
-              const m = rm[k];
-              const a = Math.max(m.s, ls), z = Math.min(m.e, le === b.text.length ? le : le + 1);
-              if (z <= a) continue;
-              revHTML += `<div class="revr r-${m.cat}${m.cur ? ' cur' : ''}${m.hov ? ' hov' : ''}"${m.id ? ` data-f="${esc(m.id)}"` : ''} style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${bh}px"></div>`;
-            }
-          }
-          if (hasSp) {
-            for (let k = sk; k < sm.length && sm[k].b === it.bi; k++) {
-              const m = sm[k];
-              const a = Math.max(m.s, ls), z = Math.min(m.e, le);
-              if (z > a) spHTML += `<div class="spr" style="left:${left + cx(a)}px;top:${y}px;width:${cx(z) - cx(a)}px;height:${bh}px"></div>`;
+          for (const L of live) {
+            if (L.at < 0) continue;
+            const end = L.space && le < b.text.length ? le + 1 : le;
+            for (let k = L.at; k < L.marks.length && L.marks[k].b === it.bi; k++) {
+              const m = L.marks[k], a = Math.max(m.s, ls), z = Math.min(m.e, end);
+              if (z > a) L.html += box(L.open(m, k), a, z);
             }
           }
         }
       }
     }
-    if (this.selLayer._h !== selHTML) { this.selLayer.innerHTML = selHTML; this.selLayer._h = selHTML; }
-    if (this.findLayer._h !== findHTML) { this.findLayer.innerHTML = findHTML; this.findLayer._h = findHTML; }
-    if (this.revLayer._h !== revHTML) { this.revLayer.innerHTML = revHTML; this.revLayer._h = revHTML; }
-    if (this.spellLayer._h !== spHTML) { this.spellLayer.innerHTML = spHTML; this.spellLayer._h = spHTML; }
-    this.paintCaret(left);
+    for (const { el: layer, html } of [{ el: this.selLayer, html: selHTML }, ...layers]) if (layer._h !== html) { layer.innerHTML = html; layer._h = html; }
+    this.paintCaret();
   }
 
   caretRect(p = this.editor.caret) {
@@ -691,8 +671,13 @@ export class View {
     if (center) { sc.scrollTop = r.y - sc.clientHeight / 2; return; }
     if (r.y < sc.scrollTop + margin) sc.scrollTop = r.y - margin;
     else if (r.y + r.h > sc.scrollTop + sc.clientHeight - margin) sc.scrollTop = r.y + r.h - sc.clientHeight + margin;
-    const lx = r.x - sc.scrollLeft;
-    if (lx < 20 || lx > sc.clientWidth - 20) sc.scrollLeft = r.x - sc.clientWidth / 2;
+    this.revealAcross(r);
+  }
+
+  /** Scrolled sideways when place `r` is out of sight that way (a page wider than the view). */
+  revealAcross(r) {
+    const sc = this.scroller, x = r.x - sc.scrollLeft;
+    if (x < 20 || x > sc.clientWidth - 20) sc.scrollLeft = r.x - sc.clientWidth / 2;
   }
 
   /**
@@ -711,44 +696,40 @@ export class View {
     const sc = this.scroller;
     this.stopGlide();
     const goal = () => {
-      if (y) return Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, Math.round(y())));
+      if (y) return this.inReach(Math.round(y()));
       if (top) return this.topOf(a) ?? sc.scrollTop;
       if (key) return this.keyOf(a) ?? sc.scrollTop;
       const r0 = this.caretRect(a), r1 = this.caretRect(b);
       if (!r0) return sc.scrollTop;
       const mid = r1 && r1.y >= r0.y ? (r0.y + r1.y + r1.h) / 2 : r0.y + r0.h / 2;
-      return Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, Math.round(mid - sc.clientHeight / 2)));
+      return this.inReach(Math.round(mid - sc.clientHeight / 2));
     };
     const r = this.caretRect(a);
-    if (r) { const lx = r.x - sc.scrollLeft; if (lx < 20 || lx > sc.clientWidth - 20) sc.scrollLeft = r.x - sc.clientWidth / 2; }
+    if (r) this.revealAcross(r);
+    const still = reducedMotion();
+    if (still) sc.scrollTop = goal();
+    const from = sc.scrollTop, off = new AbortController();
+    const g = this.glide = { from, goal, off: () => off.abort() }; // (the timeline's band travels along with it)
     // A wheel or a press on the script takes over at once, from a glide or from the settling below.
-    const takeOver = () => this.stopGlide();
-    const own = (g) => {
-      sc.addEventListener('wheel', takeOver, { passive: true });
-      sc.addEventListener('pointerdown', takeOver);
-      g.off = () => { sc.removeEventListener('wheel', takeOver); sc.removeEventListener('pointerdown', takeOver); };
-      return g;
-    };
+    for (const ev of ['wheel', 'pointerdown']) sc.addEventListener(ev, () => this.stopGlide(), { passive: true, signal: off.signal });
+    const finish = () => { if (this.glide === g) { sc.scrollTop = goal(); this.stopGlide(); } };
     // Reduced motion goes straight there, and again once the pages that jump brought into view are drawn
     // (drawing them can move the passage a few pixels; a glide recomputes its goal every frame instead).
-    if (reducedMotion()) {
-      sc.scrollTop = goal();
-      const g = this.glide = own({ from: sc.scrollTop, goal });
-      g.raf = requestAnimationFrame(() => { if (this.glide !== g) return; sc.scrollTop = goal(); g.raf = requestAnimationFrame(() => { if (this.glide === g) { sc.scrollTop = goal(); this.stopGlide(); } }); });
-      g.timer = setTimeout(() => { if (this.glide === g) { sc.scrollTop = goal(); this.stopGlide(); } }, 200);
+    if (still) {
+      g.raf = requestAnimationFrame(() => { sc.scrollTop = goal(); g.raf = requestAnimationFrame(finish); });
+      g.timer = setTimeout(finish, 200);
       return;
     }
-    const from = sc.scrollTop, t0 = performance.now();
+    const t0 = performance.now();
     const dur = 0.873 * Math.min(700, 280 + Math.abs(goal() - from) / 10); // (3% quicker than 0.9 in 0.52)
     const ease = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
-    const g = this.glide = own({ from, goal }); // (the timeline's band travels along with it)
     const step = () => {
-      if (this.glide !== g) return;
       const k = Math.min(1, (performance.now() - t0) / dur);
+      if (k >= 1) return finish();
       sc.scrollTop = from + (goal() - from) * ease(k);
-      if (k < 1) g.raf = requestAnimationFrame(step); else this.stopGlide();
+      g.raf = requestAnimationFrame(step);
     };
-    g.timer = setTimeout(() => { if (this.glide === g) { sc.scrollTop = goal(); this.stopGlide(); } }, dur + 200);
+    g.timer = setTimeout(finish, dur + 200);
     g.raf = requestAnimationFrame(step);
   }
 
@@ -766,11 +747,11 @@ export class View {
    *  on a row's edge so no part of a line shows there, and no more than one row of its page's top margin.
    *  `free`: where that would be without the ends. */
   topOf(p, free = false) {
-    const r = this.caretRect(p), sc = this.scroller;
+    const r = this.caretRect(p);
     if (!r) return null;
     const first = this.pageTop(r.page + this.offset) + (topRows() - 1) * this.row; // (one row above the page's first line)
     const want = Math.ceil(Math.max(first, r.y - this.roomAbove(p) * this.row));
-    return free ? want : Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, want));
+    return free ? want : this.inReach(want);
   }
 
   /**
@@ -827,9 +808,7 @@ export class View {
     this.z = z;
     this.measure();
     this.invalidate();
-    const h = this.pageTop(this.viewCount) + PAD;
-    this.content.style.height = h + 'px';
-    this.content.style.width = `max(100%, ${this.PW + PAD * 2}px)`;
+    this.sizeContent();
     sc.scrollTop = docY * z + PAD - anchorY;
     this.frame();
   }
@@ -840,10 +819,11 @@ export class View {
   }
 }
 
-function firstMatch(ms, bi) {
-  let lo = 0, hi = ms.length;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (ms[mid].b < bi) lo = mid + 1; else hi = mid; }
-  return lo < ms.length ? lo : -1;
+/** The first of `marks` (in script order) on block bi, or -1. */
+function firstMark(marks, bi) {
+  let lo = 0, hi = marks.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (marks[mid].b < bi) lo = mid + 1; else hi = mid; }
+  return marks[lo]?.b === bi ? lo : -1;
 }
 
 function el(tag, cls) {

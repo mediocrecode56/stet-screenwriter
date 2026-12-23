@@ -1,5 +1,5 @@
 // Google Drive's files, through its REST API. Only the plain calls live here, with fetch and the token
-// handed in, so all of it is tested without Google (test/drive.test.js); google.js does the sign-in and
+// handed in, so all of it is tested without Google (test/saving.test.js); google.js does the sign-in and
 // the picker. The scope is drive.file: STET sees only the files the writer opens or makes with it.
 
 const API = 'https://www.googleapis.com/drive/v3/files';

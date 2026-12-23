@@ -132,14 +132,10 @@ export class Keymap {
 
   /** Commands (other than `id`) whose shortcuts clash with `seq`: the same keys, or one beginning the other. */
   conflicts(id, seq) {
-    const n = normSeq(seq);
     const out = [];
     for (const other of this.defaults.keys()) {
-      if (other === id) continue;
-      for (const k of this.keysOf(other)) {
-        const m = normSeq(k);
-        if (m === n || m.startsWith(n + ' ') || n.startsWith(m + ' ')) { out.push({ id: other, keys: k }); break; }
-      }
+      const keys = other !== id && this.keysOf(other).find((k) => clash(k, seq));
+      if (keys) out.push({ id: other, keys });
     }
     return out;
   }
@@ -147,12 +143,7 @@ export class Keymap {
   /** Give command `id` the shortcut `seq` (null: none), taking it from any command it clashes with. */
   assign(id, seq) {
     const over = { ...this.over };
-    if (seq) {
-      for (const c of this.conflicts(id, seq)) {
-        const n = normSeq(seq);
-        over[c.id] = this.keysOf(c.id).filter((k) => { const m = normSeq(k); return !(m === n || m.startsWith(n + ' ') || n.startsWith(m + ' ')); });
-      }
-    }
+    if (seq) for (const c of this.conflicts(id, seq)) over[c.id] = this.keysOf(c.id).filter((k) => !clash(k, seq));
     over[id] = seq ? [seq] : [];
     this.over = {};
     for (const [k, v] of Object.entries(over)) if (!sameKeys(v, this.defaults.get(k) || [])) this.over[k] = v;
@@ -163,7 +154,7 @@ export class Keymap {
   /** Back to the default shortcuts, for one command or (no id) all of them. */
   reset(id) {
     if (id) delete this.over[id]; else this.over = {};
-    this.setOverrides({ ...this.over });
+    this.rebuild();
     return this.over;
   }
 
@@ -191,6 +182,12 @@ export class Keymap {
   peek(combo) { return this.map.get(normCombo(combo)) || null; }
 
   get waiting() { return !!this.pending && Date.now() - this.pending.t < SEQ_MS; }
+}
+
+/** Whether two shortcuts can't both be given: the same keys, or one beginning the other. */
+function clash(a, b) {
+  const n = normSeq(a) + ' ', m = normSeq(b) + ' ';
+  return n.startsWith(m) || m.startsWith(n);
 }
 
 function sameKeys(a, b) {

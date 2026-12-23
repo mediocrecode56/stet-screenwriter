@@ -46,7 +46,7 @@ is still nothing extra to install.
 ### Releases and the installer
 
 Releases are built and published on GitHub by `.github/workflows/release.yml`,
-on a Windows runner, then a Mac runner. **Releasing is automatic:** push a commit to `main` that
+on a Windows and a Mac runner side by side. **Releasing is automatic:** push a commit to `main` that
 raises `version` in `package.json` and adds its `## X.Y.Z · date` section to
 `CHANGELOG.md`. The workflow then:
 
@@ -156,7 +156,7 @@ workflow would remove that warning.
 
 | command | what it does |
 |---|---|
-| `npm test` | the unit tests (`test/unit/*.test.js`, about 275, eleven seconds, all in one process: on Windows a test runner child process now and then failed to exit, spinning at full CPU, after its tests had passed): formatting and pagination, editing and undo, file format round-trips and repair, safe saving, backups and crash recovery, PDF output, word counting and writing statistics, the streak, updates and patches, packaging, file links, the writing companion. Each file says what it covers |
+| `npm test` | the unit tests (`test/unit/*.test.js`, about 490, in seconds, all in one process: on Windows a test runner child process now and then failed to exit, spinning at full CPU, after its tests had passed): formatting and pagination, editing and undo, file format round-trips and repair, safe saving, backups and crash recovery, PDF output, word counting and writing statistics, the streak, updates and patches, packaging, file links, the writing companion. Each file says what it covers |
 | `npm run quick` | the routine check, in WinTest's hidden Sandbox (`scripts/wintest.js`, never on the desktop), about 25 seconds warm: every unit test and, beside them, the smoke test (`test/app/smoke.app.js`: one start of the real app, then writing, the Tab cycle, element and alignment changes, scene navigation, the timeline with Ctrl held, timecodes and a scene's own, a changed shortcut, saving, reopening and the PDF). Run it before every push |
 | `npm run smoke` | the smoke test alone, about six seconds |
 | `npm run e2e` | the real app, every area, in WinTest's Sandbox, about 60 seconds warm (the unit tests; the app files four at a time with windows that never take the focus; beside them the smoke test; then `window.app.js`, which presses a real Alt+Tab): the smoke test, writing (completion, styles, alignment, shortcuts, notes, the caret at every scale, zoom, the word count), files (saving, autosave, backups, Final Draft, renaming, Open Recent, the performance probe, reopening on launch, crash recovery), statistics and the streak, the companion, the look (header, status bar, themes and their schedule, slides and easing), the English review (a mock API and a fake Claude Code), updates and patches, file links. Run it before a release or after a change to an area the smoke test doesn't reach. `STET_E2E_EXE=path\to\STET.exe npm run e2e` runs it against a packaged build |
@@ -473,7 +473,7 @@ one only looked at since doesn't take its place.
 - **Dual dialogue, scene numbers, revision marks / colored pages, Final Draft
   (.fdx) export and Fountain import/export** are not implemented (.fdx import is).
   Plain-text paste does recover element types (Fountain-like heuristics).
-- Pages are **A4 only**, set to the screenplay standard (docs/DESIGN_DIRECTION.md, Page format): 54 lines of body from 1in down, the page number 0.5in down ending 1.25in from the right edge.
+- Screenplay pages are **A4 only** (prose has its own sizes), set to the screenplay standard (docs/DESIGN_DIRECTION.md, Page format): 54 lines of body from 1in down, the page number 0.5in down ending 1.25in from the right edge.
 - A speech of several paragraphs breaks between them, without (MORE) / (CONT'D), as
   Final Draft does; a paragraph too long to move whole, and action, split at line
   boundaries (with 2-line widow/orphan control), not preferentially at sentence ends.
@@ -490,6 +490,5 @@ one only looked at since doesn't take its place.
   from a release does (a task, ticked by default). Windows keeps a program someone
   chose earlier with "Always use this app" (UserChoice), which no program may change:
   STET then says how to change it.
-- Spell-checking is off (it would fight the custom renderer).
 - Writing statistics can't tell retyping from new writing: if you delete an old
   passage and type it again from memory, the retyped words count as written.

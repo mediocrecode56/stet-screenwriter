@@ -27,6 +27,13 @@ export function h(tag, attrs = {}, ...kids) {
   return n;
 }
 
+/** A button beside the script: pressed with the mouse (the left button only, at once) it leaves the
+ *  keyboard in the script; pressed from the keyboard, a click with no mouse behind it, it works too. */
+export function pressed(el, run) {
+  el.addEventListener('mousedown', (e) => { e.preventDefault(); if (e.button === 0) run(e); });
+  el.addEventListener('click', (e) => { if (!e.detail) run(e); });
+}
+
 export { escapeHtml as esc } from '../../core/text.js';
 
 /**

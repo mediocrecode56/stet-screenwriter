@@ -57,7 +57,7 @@ function readRpr(rPr) {
   const b = onOff(child(rPr, 'w:b')); if (b !== undefined) o.b = b;
   const i = onOff(child(rPr, 'w:i')); if (i !== undefined) o.i = i;
   const u = child(rPr, 'w:u'); if (u) o.u = !/^none$/i.test(val(u) || 'single');
-  const s = onOff(child(rPr, 'w:strike')) || onOff(child(rPr, 'w:dstrike')); if (s !== undefined) o.s = s;
+  const strike = onOff(child(rPr, 'w:strike')), s = strike || (onOff(child(rPr, 'w:dstrike')) ?? strike); if (s !== undefined) o.s = s;
   const caps = onOff(child(rPr, 'w:caps')); if (caps !== undefined) o.caps = caps;
   const sz = num(val(child(rPr, 'w:sz'))); if (sz) o.sz = sz;
   const hl = val(child(rPr, 'w:highlight')); if (hl) o.hl = hl;
@@ -322,7 +322,7 @@ function readBody(body, ctx) {
           case 'w:commentReference': {
             // A comment with no range (or one already closed) still belongs here: on the word before.
             const id = ctx.commentId(c.attrs['w:id']);
-            if (!para.chars.some((x) => x.cm && x.cm.includes(id)) && !ctx.anchored.has(id)) {
+            if (id && !para.chars.some((x) => x.cm && x.cm.includes(id)) && !ctx.anchored.has(id)) {
               const ch = para.chars;
               let z = ch.length; while (z > 0 && !ch[z - 1].c.trim()) z--;
               let a = z; while (a > 0 && ch[a - 1].c.trim()) a--;
@@ -579,13 +579,15 @@ function toTextMarks(chars, drop = {}) {
   while (out.length && /\s/.test(out[out.length - 1].c)) out.pop();
   while (out.length && /\s/.test(out[0].c)) out.shift();
   const text = out.map((x) => x.c).join('');
+  const at = [0]; // where each character starts in the text (an emoji, or "ß" in capitals, is two long)
+  for (const x of out) at.push(at.at(-1) + x.c.length);
   const marks = [];
   const span = (k, test, v = 1) => {
     let s = -1;
     for (let n = 0; n <= out.length; n++) {
       const on = n < out.length && test(out[n]);
       if (on && s < 0) s = n;
-      else if (!on && s >= 0) { marks.push({ s, e: n, k, v }); s = -1; }
+      else if (!on && s >= 0) { marks.push({ s: at[s], e: at[n], k, v }); s = -1; }
     }
   };
   for (const k of ['b', 'i', 'u', 's']) if (!drop[k]) span(k, (x) => x[k]);
@@ -723,7 +725,7 @@ export function parseDocx(parts) {
       epigraphOpen = false;
       continue;
     }
-    if (gapBreaks && breakGap(gap) && prevType && prevType !== 'scene' && prevType !== 'break' && prevType !== 'section' && !(p.newPage && !breakGap(gap))) add('break', [], i);
+    if (gapBreaks && breakGap(gap) && prevType && prevType !== 'scene' && prevType !== 'break' && prevType !== 'section') add('break', [], i);
     // An epigraph: italic, indented or right-aligned lines opening a chapter, ending with their source.
     if (epigraphOpen && (prevType === 'scene' || prevType === 'section' || prevType === 'epigraph' || prevType == null)) {
       const run = [];

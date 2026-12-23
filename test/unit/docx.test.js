@@ -203,3 +203,16 @@ test('an imported document saves, opens again, and turns into a screenplay', () 
   const script = convertDocument(back.doc, 'script');
   assert.deepEqual(script.blocks.map((b) => b.type), ['scene', 'action', 'character', 'dialogue', 'scene', 'action']);
 });
+
+test('styles after an emoji, or after a letter capitals make longer, stay on their own words', () => {
+  const at = (r) => { const b = r.blocks.find((x) => x.marks.length); return b.marks.map((m) => [m.k, b.text.slice(m.s, m.e)]); };
+  assert.deepEqual(at(parse(doc(para([run('A 😀 smile and then the word '), run('bold', { b: true }), run(' and the rest of a line that runs on.')])))), [['b', 'bold']]);
+  assert.deepEqual(at(parse(doc(para([run('The big straße sign ', { caps: true }), run('here', { i: true }), run(' was the last thing on the road out of town.')])))), [['i', 'here']]);
+});
+
+test('struck text switched off by its own run, and a comment mark whose comment is missing, bring nothing in', () => {
+  const styles = STYLES.replace('<w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:rPr><w:i/></w:rPr>', '<w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:rPr><w:strike/></w:rPr>');
+  const text = '<w:p><w:pPr><w:pStyle w:val="Quote"/></w:pPr><w:r><w:rPr><w:strike w:val="0"/></w:rPr><w:t>Nothing here is struck out at all, whatever its style says.</w:t></w:r><w:r><w:commentReference w:id="9"/></w:r></w:p>';
+  const r = parseDocx({ document: doc(text), styles });
+  assert.deepEqual(r.blocks.flatMap((b) => b.marks), []);
+});

@@ -87,16 +87,10 @@ export function restUsed(s, today) {
   return [...(s.spared || []), ...gap].filter((k) => weekStart(k) === w).length;
 }
 
-/** The streak booked by writing on these days, one by one in order, rest days included. */
-function replayStreak(keys) {
-  const s = emptyStreak();
-  for (const k of [...keys].sort()) bookDay(s, k);
-  return s;
-}
-
-/** The streak as the per-day word totals show it (for statistics saved before streaks existed). */
+/** The streak as the per-day word totals show it (for statistics saved before streaks existed): booked day by day, rest days included. */
 export function streakFromDays(days, today) {
-  const s = replayStreak(Object.keys(days).filter((k) => k <= today && days[k] && days[k].w > 0));
+  const s = emptyStreak();
+  for (const k of Object.keys(days).filter((d) => d <= today && days[d]?.w > 0).sort()) bookDay(s, k);
   s.prev = null;
   return s;
 }

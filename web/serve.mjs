@@ -12,7 +12,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 http.createServer(async (req, res) => {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const file = path.join(DIST, url === '/' ? 'index.html' : url);
-  if (!file.startsWith(DIST)) { res.writeHead(403).end(); return; }
+  if (!file.startsWith(DIST + path.sep)) { res.writeHead(403).end(); return; }
   try {
     const body = await fs.readFile(file);
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(body);

@@ -14,7 +14,7 @@ import { StatsStore } from './statsstore.js';
 import { effectiveTheme, DEFAULT_SCHEDULE } from '../core/schedule.js';
 import { ClaudeService } from './claude.js';
 import {
-  SaveQueue, Recovery, readDocument, isValidDocument, atomicWrite, cleanTemps,
+  SaveQueue, Recovery, readDocument, isValidDocument, atomicWrite, cleanTemps, exists,
   backupDirFor, createBackup, listBackups, pruneBackups, deleteBackup, docBase,
 } from './files.js';
 import { Updater, installKind, cleanupPortable, UpdateError, urlFor } from './update.js';
@@ -74,6 +74,14 @@ const queue = new SaveQueue();
 const spell = new SpellService();
 
 const defaultDir = () => path.join(app.getPath('documents'), 'STET');
+/** The screenplays folder: the writer's (Preferences), or Documents/STET. */
+const homeDir = () => settings.get().defaultDir || defaultDir();
+
+/** Something for the window to hear about, while there is one. */
+function send(channel, payload) { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); }
+
+// A development run or a test may stand in another server for Google's or GitHub's; a released STET never.
+const standIn = (name) => ((E2E || !app.isPackaged) && process.env[name]) || undefined;
 
 const THEME_BAR = {
   dark: { color: '#161616', symbolColor: '#f0f0ed', bg: '#0f0f0f' },
@@ -127,7 +135,7 @@ function createWindow() {
     else win.show();
   };
   win.once('ready-to-show', () => setTimeout(revealWin, 2500));
-  for (const [ev, on] of [['enter-full-screen', true], ['leave-full-screen', false]]) win.on(ev, () => win.webContents.send('app:fullscreen', on));
+  for (const [ev, on] of [['enter-full-screen', true], ['leave-full-screen', false]]) win.on(ev, () => send('app:fullscreen', on));
   win.on('focus', () => drive?.focused());
   win.on('close', (e) => {
     saveBounds();
@@ -136,7 +144,7 @@ function createWindow() {
     // If the renderer doesn't answer (hung), a second close request within 4s forces it.
     if (closeAsked && Date.now() - closeAsked > 4000) { allowClose = true; win.close(); return; }
     closeAsked = Date.now();
-    win.webContents.send('app:before-close');
+    send('app:before-close');
   });
   win.on('closed', () => { win = null; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -183,7 +191,7 @@ function backupDirOf({ path: file, id, dir }) {
 
 /** Google's addresses, or the stand-in's (tests). */
 function driveUrls() {
-  const base = (E2E || !app.isPackaged) && process.env.STET_DRIVE_URL;
+  const base = standIn('STET_DRIVE_URL');
   if (!base) return DRIVE_URLS;
   return { auth: base + '/auth', token: base + '/token', revoke: base + '/revoke', api: base + '/drive/v3', upload: base + '/upload/drive/v3', folder: base + '/folders/' };
 }
@@ -219,7 +227,7 @@ function registerIpc() {
       const now = Date.now();
       if (received < total && now - last < 100) return;
       last = now;
-      if (win && !win.isDestroyed()) win.webContents.send('update:progress', { received, total });
+      send('update:progress', { received, total });
     };
     try { await updater.download(progress); return { ok: true }; } catch (e) {
       return { ok: false, cancelled: !!e.cancelled, error: e instanceof UpdateError ? e.message : 'The update could not be downloaded. Try again.' };
@@ -283,32 +291,22 @@ function registerIpc() {
   });
   handle('spell:off', () => { spell.stop(); win.webContents.session.setSpellCheckerEnabled(false); });
 
-  handle('path:default-dir', () => settings.get().defaultDir || defaultDir());
+  handle('path:default-dir', () => homeDir());
   handle('path:join', (...parts) => path.join(...parts));
-  handle('dialog:folder', async (defaultPath) => {
-    const r = await dialog.showOpenDialog(win, { defaultPath, properties: ['openDirectory', 'createDirectory'] });
-    return r.canceled ? null : r.filePaths[0];
-  });
 
-  handle('doc:open-dialog', async () => {
-    const r = await dialog.showOpenDialog(win, {
-      defaultPath: settings.get().defaultDir || defaultDir(),
-      filters: [{ name: 'STET Screenplay', extensions: ['stet'] }, { name: 'Final Draft', extensions: ['fdx'] }, { name: 'Word Document', extensions: ['docx'] }, { name: 'All files', extensions: ['*'] }],
-      properties: ['openFile'],
-    });
-    return r.canceled ? null : r.filePaths[0];
-  });
+  // The system's own pickers: the path chosen, or null.
+  const pick = async (options) => { const r = await dialog.showOpenDialog(win, options); return (!r.canceled && r.filePaths[0]) || null; };
+  const pickFile = (filters, title) => pick({ title, defaultPath: homeDir(), filters, properties: ['openFile'] });
+  const testPick = E2E && process.env.STET_TEST_PICK_DIR; // tests only: stands in for the folder picker
+  const pickFolder = (title, defaultPath) => testPick || pick({ title, defaultPath, properties: ['openDirectory', 'createDirectory'] });
+  const STET_FILES = { name: 'STET Screenplay', extensions: ['stet'] }, ALL_FILES = { name: 'All files', extensions: ['*'] };
+  handle('dialog:folder', (defaultPath) => pick({ defaultPath, properties: ['openDirectory', 'createDirectory'] }));
+
+  handle('doc:open-dialog', () => pickFile([STET_FILES, { name: 'Final Draft', extensions: ['fdx'] }, { name: 'Word Document', extensions: ['docx'] }, ALL_FILES]));
   // File > Import: a file picked here (unless one was dropped or opened), read for the window to convert.
   const importer = ({ name, ext, maxMB, read, damaged }) => async (file) => {
-    if (!file) {
-      const r = await dialog.showOpenDialog(win, {
-        defaultPath: settings.get().defaultDir || defaultDir(),
-        filters: [{ name, extensions: [ext] }, { name: 'All files', extensions: ['*'] }],
-        properties: ['openFile'],
-      });
-      if (r.canceled || !r.filePaths[0]) return null;
-      file = r.filePaths[0];
-    }
+    file = file || await pickFile([{ name, extensions: [ext] }, ALL_FILES]);
+    if (!file) return null;
     try {
       if ((await fs.stat(file)).size > maxMB * 1024 * 1024) return { ok: false, file, error: 'The file is too large to import.' };
       const base = path.basename(file), title = path.extname(base).toLowerCase() === '.' + ext ? base.slice(0, -ext.length - 1) : base;
@@ -322,8 +320,8 @@ function registerIpc() {
   handle('doc:import-docx', importer({ name: 'Word Document', ext: 'docx', maxMB: 128, read: (buf) => ({ parts: readDocxParts(buf) }), damaged: 'This is not a Word (.docx) document, or it is damaged.' }));
   handle('doc:save-dialog', async ({ name, dir }) => {
     const r = await dialog.showSaveDialog(win, {
-      defaultPath: path.join(dir || settings.get().defaultDir || defaultDir(), (name || 'Untitled') + '.stet'),
-      filters: [{ name: 'STET Screenplay', extensions: ['stet'] }],
+      defaultPath: path.join(dir || homeDir(), (name || 'Untitled') + '.stet'),
+      filters: [STET_FILES],
     });
     if (r.canceled || !r.filePath) return null;
     return /\.stet$/i.test(r.filePath) ? r.filePath : r.filePath + '.stet';
@@ -349,7 +347,7 @@ function registerIpc() {
     return r;
   });
   handle('doc:forget', (file) => queue.forget(file));
-  handle('doc:exists', async (file) => { try { await fs.access(file); return true; } catch { return false; } });
+  handle('doc:exists', (file) => exists(file));
   handle('doc:rename', ({ path: file, name, backupDir }) => (typeof file === 'string' && /\.stet$/i.test(file) ? projects.rename(file, String(name || ''), backupDir || null) : { ok: false, error: 'Invalid file.' }));
 
   handle('recovery:write', ({ id, info, json }) => recovery.write(id, info, json).then(() => ({ ok: true }), (e) => ({ ok: false, error: e.message })));
@@ -386,13 +384,12 @@ function registerIpc() {
 
   // Open Recent: dismissing only edits the list; trashing moves the file to the
   // system Recycle Bin / Trash (never a permanent delete) and then drops it from the list.
-  const dropRecent = (file) => { const s = settings.get(); settings.set({ recent: (s.recent || []).filter((r) => r.path !== file) }); return settings.get().recent; };
   handle('recent:list', async () => {
     const list = settings.get().recent || [];
     const inDrive = (await drive.status()).signedIn;
     return Promise.all(list.map(async (r) => ({ ...r, exists: await fs.stat(r.path).then((st) => st.isFile(), () => false), driveState: inDrive ? drive.stateOf(r.path).state : 'off' })));
   });
-  handle('recent:dismiss', (file) => ({ ok: true, recent: dropRecent(file) }));
+  handle('recent:dismiss', (file) => { projects.dropRecent(file); return { ok: true, recent: settings.get().recent }; });
   handle('recent:trash', async (file) => {
     if (!(settings.get().recent || []).some((r) => r.path === file)) return { ok: false, error: 'That project is not in the recent list.' };
     return { ...(await projects.toBin(file)), recent: settings.get().recent };
@@ -401,8 +398,6 @@ function registerIpc() {
   // File > Project Manager (projects.js): every project here and in Google Drive, and the work on them.
   // Only a project the last list showed can be changed (projects.listed).
   const listed = (fn) => async (file, ...rest) => (projects.listed(file) ? fn(file, ...rest) : { ok: false, error: 'That project is not on the list any more.' });
-  const testPick = E2E && process.env.STET_TEST_PICK_DIR; // tests only: stands in for the folder picker
-  const pickFolder = async (title, defaultPath) => { if (testPick) return testPick; const r = await dialog.showOpenDialog(win, { title, defaultPath, properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; };
   handle('projects:list', (opts) => projects.list({ remote: opts?.remote !== false }));
   handle('projects:rename', listed((file, name) => projects.rename(file, String(name || ''))));
   handle('projects:move', listed(async (file) => {
@@ -411,8 +406,8 @@ function registerIpc() {
   }));
   handle('projects:duplicate', listed((file) => projects.duplicate(file)));
   handle('projects:locate', listed(async (file) => {
-    const r = await dialog.showOpenDialog(win, { title: `Where is “${docBase(file)}”?`, defaultPath: settings.get().defaultDir || defaultDir(), filters: [{ name: 'STET Screenplay', extensions: ['stet'] }], properties: ['openFile'] });
-    return r.canceled || !r.filePaths[0] ? { ok: false, cancelled: true } : projects.locate(file, r.filePaths[0]);
+    const found = await pickFile([STET_FILES], `Where is “${docBase(file)}”?`);
+    return found ? projects.locate(file, found) : { ok: false, cancelled: true };
   }));
   handle('projects:forget', listed((file) => projects.forget(file)));
   handle('projects:trash', listed((file) => projects.toBin(file)));
@@ -471,7 +466,7 @@ function registerIpc() {
     let target = typeof file === 'string' && /\.pdf$/i.test(file) ? file : null; // (a file named by the window: a PDF, nothing else)
     if (!target) {
       const r = await dialog.showSaveDialog(win, {
-        defaultPath: path.join(settings.get().lastExportDir || settings.get().defaultDir || defaultDir(), (name || 'Screenplay') + '.pdf'),
+        defaultPath: path.join(settings.get().lastExportDir || homeDir(), (name || 'Screenplay') + '.pdf'),
         filters: [{ name: 'PDF', extensions: ['pdf'] }],
       });
       if (r.canceled || !r.filePath) return { ok: false, canceled: true };
@@ -562,13 +557,13 @@ async function removeStaleProbeDirs() {
   }
 }
 
-/** Generate a PDF on a worker thread so neither window nor main loop stalls. */
 let pdfFonts = null; // the script font's four faces, read once (src/fonts)
 async function scriptFonts() {
   if (!pdfFonts) pdfFonts = await Promise.all(['Regular', 'Bold', 'Italic', 'BoldItalic'].map((f) => fs.readFile(path.join(SRC, 'fonts', `STETCourier-${f}.ttf`))));
   return pdfFonts.map((b) => new Uint8Array(b));
 }
 
+/** Generate a PDF on a worker thread so neither window nor main loop stalls. */
 async function renderPdf(json, options) {
   const fonts = await scriptFonts();
   const serif = /"mode":\s*"prose"/.test(json) || options.book ? await serifFonts() : null; // (prose's Times: core/pdf.js)
@@ -586,12 +581,12 @@ app.on('second-instance', (_e, args) => {
   if (win.isMinimized()) win.restore();
   win.focus();
   const f = fileArg(args);
-  if (f) win.webContents.send('app:open-file', f);
+  if (f) send('app:open-file', f);
 });
 
 app.on('open-file', (e, file) => { // macOS
   e.preventDefault();
-  if (win) win.webContents.send('app:open-file', file);
+  if (win) send('app:open-file', file);
   else pendingOpen = file;
 });
 let pendingOpen = fileArg(argv);
@@ -610,14 +605,14 @@ app.whenReady().then(async () => {
   if (!settings.get().timelineDefault) settings.set({ timeline: true, timelineDefault: true });
   // The day turns over with the computer's own clock (core/stats.js, "the day"): asked of the system before
   // the statistics are read, again every few minutes and whenever the computer wakes, and the window told.
-  const checkClock = await followSystemClock((off) => { if (setDayOffset(off) && win && !win.isDestroyed()) win.webContents.send('clock:offset', getDayOffset()); }, { first: firstClock });
+  const checkClock = await followSystemClock((off) => { if (setDayOffset(off)) send('clock:offset', getDayOffset()); }, { first: firstClock });
   powerMonitor.on('resume', checkClock);
   trace('system clock read');
   stats = new StatsStore(ud);
   recovery = new Recovery(path.join(ud, 'recovery'));
   // Google Drive: nothing is sent until the writer connects (File menu). Tests and development runs can
   // stand in another Google (STET_DRIVE_URL, test/helpers/fake-drive.js), whose "browser" is a fetch.
-  const fakeGoogle = (E2E || !app.isPackaged) && process.env.STET_DRIVE_URL;
+  const fakeGoogle = standIn('STET_DRIVE_URL');
   drive = new Drive({
     store: new JsonStore(path.join(ud, 'drive.json'), { links: {} }),
     tokenFile: path.join(ud, 'drive-token.bin'),
@@ -625,7 +620,7 @@ app.whenReady().then(async () => {
     fetch: (url, opts) => net.fetch(url, opts),
     open: fakeGoogle ? (url) => net.fetch(url).then((r) => r.text()) : (url) => shell.openExternal(url),
     config: fakeGoogle ? { clientId: 'test-client', clientSecret: '' } : { clientId: process.env.STET_DRIVE_CLIENT || GOOGLE_DESKTOP.clientId, clientSecret: process.env.STET_DRIVE_SECRET || GOOGLE_DESKTOP.clientSecret },
-    emit: (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); },
+    emit: send,
     write: atomicWrite, verify: checkContainer,
     known: async (file) => { const st = await fs.stat(file); queue.known(file, st.mtimeMs); },
     dirOf: (file) => projects?.dirOf(file) || [], // (the Project Manager's folders, mirrored in Drive)
@@ -634,22 +629,20 @@ app.whenReady().then(async () => {
   });
   projects = new Projects({
     store: new JsonStore(path.join(ud, 'projects.json'), {}), settings, drive, queue, recoveryDir: recovery.dir,
-    defaultDir: () => settings.get().defaultDir || defaultDir(),
+    defaultDir: homeDir,
     current: () => drive.current?.file || null,
     trash: (file) => {
       const testBin = E2E && process.env.STET_TEST_TRASH_DIR; // tests only: stands in for the Recycle Bin
       return testBin ? fs.rename(file, path.join(testBin, path.basename(file))) : shell.trashItem(file);
     },
   });
-  claude = new ClaudeService(ud, (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); });
+  claude = new ClaudeService(ud, send);
   // E2E tests can stand in a portable STET.exe (STET_UPDATE_TARGET) to run the whole update short of quitting.
   const kind = E2E && process.env.STET_UPDATE_TARGET ? { kind: 'portable', target: process.env.STET_UPDATE_TARGET }
     : installKind({ platform: process.platform, packaged: app.isPackaged, execPath: process.execPath, env: process.env, exists: existsSync });
   // Most updates are a small patch of STET's code (src/main/patch.js); a new Electron needs the full download.
   const patches = (app.isPackaged || process.env.STET_PATCH_DIR) ? patchRoot() : null;
-  // (another update source only for the tests or a development run: a released STET updates from GitHub alone)
-  const testUrl = (E2E || !app.isPackaged) && process.env.STET_UPDATE_URL || undefined;
-  updater = new Updater({ current: pkg.version, fetch: (url, opts) => net.fetch(url, opts), kind, patches, electron: process.versions.electron, dir: path.join(app.getPath('temp'), 'STET-update'), url: testUrl });
+  updater = new Updater({ current: pkg.version, fetch: (url, opts) => net.fetch(url, opts), kind, patches, electron: process.versions.electron, dir: path.join(app.getPath('temp'), 'STET-update'), url: standIn('STET_UPDATE_URL') });
   if (kind.kind === 'portable') cleanupPortable(kind.target);
   cleanupPatches({ root: patches, running: pkg.version, keep: process.env.STET_PATCH });
   await fs.mkdir(recovery.dir, { recursive: true });
@@ -665,7 +658,7 @@ app.whenReady().then(async () => {
     // Undo, Redo and Select All go to the window, which decides: in a text field they are the field's,
     // anywhere else the script's (and never twice for one press: renderer input.js history()). The
     // built-in roles would run the hidden text field's own undo instead of the script's.
-    const edit = (what) => () => { if (win && !win.isDestroyed()) win.webContents.send('menu:edit', what); };
+    const edit = (what) => () => send('menu:edit', what);
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, {
       label: 'Edit',
       submenu: [
@@ -689,17 +682,17 @@ app.whenReady().then(async () => {
     win.webContents.once('dom-ready', () => trace('page parsed'));
     win.webContents.once('did-finish-load', () => trace('page loaded'));
   }
-  if (PERF) win.webContents.once('did-finish-load', () => setTimeout(() => win.webContents.send('perf:start'), 800));
+  if (PERF) win.webContents.once('did-finish-load', () => setTimeout(() => send('perf:start'), 800));
   if (PERF) setTimeout(() => { allowClose = true; app.quit(); }, 120000).unref(); // (npm run perf always ends)
   setTimeout(removeStaleProbeDirs, 60000).unref(); // (well after starting: nothing here is urgent)
   // Temporary files a settings or statistics write left when STET was stopped in the middle of one.
   setTimeout(() => cleanTemps(ud), 60000).unref();
 });
 
-app.on('before-quit', () => { settings?.flush(); stats?.flush(); projects?.store.flush(); });
+const flushStores = () => [settings, stats, projects?.store, drive?.store].map((s) => s?.flush());
+app.on('before-quit', flushStores);
 app.on('window-all-closed', async () => {
-  await Promise.all([settings?.flush(), stats?.flush(), projects?.store.flush(), drive && Promise.race([drive.flushAll(), new Promise((r) => setTimeout(r, 4000))])]);
-  drive?.stop();
+  await Promise.all([...flushStores(), drive?.close(4000)]);
   app.quit();
 });
 

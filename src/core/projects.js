@@ -11,6 +11,8 @@
 // A key is a file's path as the system compares it (main/drive.js fileKey), or 'drive:<id>' for a
 // project only in Google Drive. A view is 'all' (All Projects) or a folder id: each pins its own.
 
+import { fileName } from './filename.js';
+
 export const MAX_NAME = 60;
 export const MAX_DEPTH = 6;
 
@@ -51,7 +53,7 @@ export function cleanState(raw) {
 
 /** A folder or project name as kept: one line, no characters a file name can't hold, at most MAX_NAME. */
 export function cleanName(s) {
-  return String(s ?? '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, MAX_NAME).trim();
+  return fileName(s).replace(/\s+/g, ' ').slice(0, MAX_NAME).trim();
 }
 
 /** `name`, or "name 2", "name 3"… the first one not in `taken` (compared without case). */

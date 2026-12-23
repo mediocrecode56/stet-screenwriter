@@ -70,3 +70,9 @@ test('a parenthetical without brackets gets them, its styles staying on their wo
   const m = blocks[0].marks[0];
   assert.equal(blocks[0].text.slice(m.s, m.e), 'to Teo');
 });
+
+test('a heading or cue keeps the case it was written in under its capitals', () => {
+  const { blocks } = parseFdx('<FinalDraft><Content><Paragraph Type="Character"><Text>Mara</Text></Paragraph><Paragraph Type="Dialogue"><Text>Hi.</Text></Paragraph></Content></FinalDraft>');
+  assert.equal(blocks[0].text, 'MARA');
+  assert.equal(blocks[0].cased, 'Mara');
+});

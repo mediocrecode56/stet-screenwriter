@@ -93,6 +93,17 @@ test('a review sends a structured request with a progress indicator; one list in
   assert.equal((await texts())[1], 'Mara enter in the kitchen and sits.', 'reviewing changes nothing');
 });
 
+test('only the left button presses ACCEPT and the others', async () => {
+  const before = await texts();
+  await app.until('!document.getElementById("rev").getAnimations().length', { what: 'the panel in place' });
+  for (const act of ['accept', 'discard', 'ignore']) {
+    const r = await app.rect(`#rev .rv-item [data-act="${act}"]`);
+    await app.click(r.x, r.y, { button: 'right' });
+  }
+  assert.ok((await findings()).every((x) => x.decision === null), 'nothing decided by a right-click');
+  assert.deepEqual(await texts(), before);
+});
+
 test('hovering a suggestion highlights exactly its passage; leaving removes it', async () => {
   const nn = (await findings()).find((f) => f.cat === 'non_native');
   const hov = (ev) => app.eval(`(() => { const n = document.querySelector('#rev .rv-item[data-id="${nn.id}"] .rv-why'); n.dispatchEvent(new MouseEvent('${ev}', { bubbles: true })); if ('${ev}' === 'mouseleave') document.getElementById('rev').dispatchEvent(new MouseEvent('mouseleave')); __stet.view.frame(); return { marks: (__stet.view.revision.marks || []).filter((m) => m.hov), dom: document.querySelectorAll('.revr.hov').length, item: document.querySelector('#rev .rv-item.hov')?.dataset.id || null }; })()`);
@@ -114,6 +125,12 @@ test('the pointer resting on an underline shows the suggestion as the panel does
   assert.deepEqual(card, { kind: 'Non-Native Construction', why: 'mock: non_native', fix: true, acts: ['DISCARD', 'IGNORE', '+GUIDELINE'], lit: nn.id }, 'its kind, explanation, the change and the other answers; its card in the panel lit');
   await app.key('Escape');
   await app.until(`!document.querySelector('.rv-card')`, { what: 'closed by Escape' });
+  // Closing the panel closes a card left open over the script.
+  await app.eval(`__stet.revision.openCard('${nn.id}')`);
+  assert.ok(await app.eval(`!!document.querySelector('.rv-card')`));
+  await app.eval('__stet.revision.show(false)');
+  await app.until(`!document.querySelector('.rv-card')`, { what: 'the card gone with the panel' });
+  await app.eval('__stet.revision.show(true)');
   // Accepted from the card: the text changed in one undo step.
   const before = await texts();
   await app.eval(`__stet.revision.openCard('${nn.id}')`);

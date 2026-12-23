@@ -258,3 +258,10 @@ test('the band through a glide: one move from where it was to where it will be, 
   assert.deepEqual(bandTravel(from, to, 100, 900, 50), from);
   assert.deepEqual(bandTravel(from, to, 300, 300.4, 300.2), to);
 });
+
+test('a first scene pinned at 0:00 further on leaves the pace at a minute a page', () => {
+  const time = timeScale([{ x: 2, t: 0 }]);
+  assert.equal(time.pace, SEC_PER_PAGE);
+  assert.equal(time.at(3), 60);
+  assert.equal(time.pos(60), 3);
+});

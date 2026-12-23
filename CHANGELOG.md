@@ -2,6 +2,22 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.16 · 23 Dec 2026
+
+### BUGS, PERFORMANCE
+
+- A right-click on Accept, Discard, Ignore or a toolbar button no longer presses it.
+- Enter on the find bar's arrows and close button does what the button says, and the toolbar's and the panels' buttons work from the keyboard.
+- Turning a screenplay into prose keeps every parenthetical.
+- Word files: bold, italic and highlights stay on their own words after an emoji or a German ß in capitals.
+- Final Draft files: headings and character names keep the way they were typed underneath their capitals.
+- Enter in the middle of a line leaves no stray spaces behind.
+- Google Drive: a folder with hundreds of scripts is listed whole, and closing STET right after a save no longer loses track of what was sent.
+- Exporting a PDF says when it is done.
+- Closing Revise also closes a suggestion left open over the script.
+- Dates read the same way everywhere, in English like the rest of STET.
+- Preferences shows the folder new scripts are saved in, and the windows' labels, hints and titles line up.
+
 ## 0.60.15 · 22 Dec 2026
 
 ### BUGS, PERFORMANCE

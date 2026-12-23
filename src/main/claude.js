@@ -33,6 +33,8 @@ const NO_KEY = 'Claude is not set up. Install Claude (the desktop app or Claude 
 const NO_API_KEY = 'No Anthropic API key is set up. Add one under Tools → Claude Connection….';
 const USE_KEY = ' Or choose the API key under Tools → Claude Connection….';
 const PROVIDERS = ['auto', 'cli', 'api'];
+/** The words of an answer. */
+const textOf = (msg) => msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
 
 export class ClaudeService {
   constructor(userData, send) {
@@ -204,7 +206,7 @@ export class ClaudeService {
       const msg = await stream.finalMessage();
       if (msg.stop_reason === 'refusal') return { ok: false, error: { code: 'refusal', message: 'Claude declined to review this section.' } };
       if (msg.stop_reason === 'max_tokens') return { ok: false, error: { code: 'incomplete', message: 'The response was cut off before it was complete.' } };
-      const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+      const text = textOf(msg);
       let parsed;
       try { parsed = JSON.parse(text); } catch { return { ok: false, error: { code: 'bad_output', message: 'The response could not be read.' } }; }
       if (!parsed || !Array.isArray(parsed.findings)) return { ok: false, error: { code: 'bad_output', message: 'The response had no findings list.' } };
@@ -253,7 +255,7 @@ export class ClaudeService {
         }, { signal }).finalMessage();
         if (msg.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: msg.content }); continue; }
         if (msg.stop_reason === 'refusal') return { ok: false, error: { code: 'refusal', message: 'Claude declined to check this claim.' } };
-        return { ok: true, text: msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('') };
+        return { ok: true, text: textOf(msg) };
       }
       return { ok: false, error: { code: 'incomplete', message: 'The check did not finish.' } };
     } catch (e) { return { ok: false, error: describeError(e) }; }
@@ -281,7 +283,7 @@ export class ClaudeService {
         const client = await this.client();
         // (streamed like a review, so one stand-in serves the tests; Haiku takes no refusal fallback)
         const msg = await client.messages.stream({ model: SUMMARY_MODEL, max_tokens: 2000, output_config: { effort: 'low' }, system, messages: [{ role: 'user', content: prompt }] }).finalMessage();
-        const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+        const text = textOf(msg);
         res = msg.stop_reason === 'refusal' || !text.trim() ? { ok: false, error: { code: 'bad_output', message: 'Claude gave no answer.' } } : { ok: true, text };
       }
     } catch (e) { res = { ok: false, error: describeError(e) }; }

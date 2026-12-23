@@ -432,7 +432,7 @@ function resolveOverlaps(findings) {
     const clash = keep.some((k) => k.blockId === f.blockId && f.s < Math.max(k.e, k.s + 1) && Math.max(f.e, f.s + 1) > k.s);
     if (!clash) keep.push(f);
   }
-  return keep.sort((a, b) => (a.chunk - b.chunk) || 0);
+  return keep;
 }
 
 // ---- decisions and locating suggestions ------------------------------------------------

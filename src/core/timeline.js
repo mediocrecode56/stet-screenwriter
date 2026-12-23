@@ -9,6 +9,7 @@ import { PAGE } from './format.js';
 import { linesOf, pageOf, KEY_AT } from './layout.js';
 import { HIGHLIGHT_COLORS } from './model.js';
 import { blockWords } from './text.js';
+import { lineIndexOf } from './nav.js';
 
 export const SEC_PER_PAGE = 60;
 
@@ -124,12 +125,7 @@ export function flowAt(pages, pi, row, span) {
 }
 
 /** Line of block b that offset o is on. */
-function lineOf(b, o) {
-  const starts = linesOf(b);
-  let l = 0;
-  while (l + 1 < starts.length && starts[l + 1] <= o) l++;
-  return l;
-}
+const lineOf = (b, o) => lineIndexOf(linesOf(b), o);
 
 /**
  * What the timeline shows: the scenes (where each starts), the highlights (from and
@@ -254,7 +250,7 @@ export function sceneTimecodes(timecodes, blocks, pages) {
 export function timeScale(anchors) {
   const pts = [{ x: 0, t: 0 }, ...anchors.filter((a) => a.x > 0)]; // (one pinned at the start is the start itself)
   const last = pts[pts.length - 1];
-  const pace = last.x > 0 ? last.t / last.x : SEC_PER_PAGE; // seconds a page after the last timecode
+  const pace = last.x > 0 && last.t > 0 ? last.t / last.x : SEC_PER_PAGE; // seconds a page after the last timecode (at 0:00, it says nothing yet)
   const seg = (v, k) => { // the segment a value of key k falls in: the last point at or before v (both keys rise)
     let lo = 0, hi = pts.length - 1;
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (pts[mid][k] <= v) lo = mid; else hi = mid - 1; }

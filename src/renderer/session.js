@@ -8,6 +8,7 @@
 import { serialize, deserialize } from '../core/serialize.js';
 import { newDocument } from '../core/model.js';
 import { useSheet, sheetOf } from '../core/sheet.js';
+import { stetName } from '../core/filename.js';
 
 const api = window.stet;
 
@@ -34,13 +35,12 @@ export class Session {
     this.recoveryRev = -1;
     this.ownsRecovery = false; // only clear recovery copies this session wrote or restored
     this.backupTimer = setInterval(() => this.maybeBackup(), 20000);
-    this.lastSerializeMs = 0;
     this.quiet = false; // the performance probe: no autosave, recovery copy or backup of what it types
   }
 
   get rev() { return this.editor.rev + this.metaRev; }
   get dirty() { return this.rev !== this.savedRev; }
-  get name() { return this.path ? this.path.split(/[\\/]/).pop().replace(/\.stet$/i, '') : 'Untitled'; }
+  get name() { return this.path ? stetName(this.path) : 'Untitled'; }
   ref() { return { path: this.path, id: this.doc.meta.id, dir: this.doc.settings.backup.dir }; }
 
   /** Load a document object into the editor. */
@@ -64,9 +64,7 @@ export class Session {
     if (dirty) this.changed();
   }
 
-  newUntitled(title = '') {
-    this.load(newDocument(title), null);
-  }
+  newUntitled() { this.load(newDocument(), null); }
 
   /** Mark a non-editor change (title page, settings, comment text). */
   touch() {
@@ -86,12 +84,9 @@ export class Session {
   emit() { if (this.onState) this.onState(this); }
 
   serialize() {
-    const t0 = performance.now();
     this.doc.blocks = this.editor.blocks;
     this.doc.meta.modified = new Date().toISOString();
-    const json = serialize(this.doc, this.appVersion);
-    this.lastSerializeMs = performance.now() - t0;
-    return json;
+    return serialize(this.doc, this.appVersion);
   }
 
   /** Autosave tick: save to the file if possible, otherwise to recovery. */

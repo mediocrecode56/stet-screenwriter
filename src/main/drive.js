@@ -21,6 +21,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { exists } from './files.js';
+import { fileName } from '../core/filename.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const FOLDER_NAME = 'STET';
@@ -434,6 +435,14 @@ export class Drive {
   /** Everything not sent yet goes now (quitting). */
   flushAll() { return Promise.all([...this.jobs.keys()].map((k) => this.flush(k))); }
 
+  /** STET is closing: what waits is sent (for `ms` at most), and what Drive answered is on the disk before
+   *  the app goes, or the next start would take this computer's own upload for a change made elsewhere. */
+  async close(ms) {
+    await Promise.race([this.flushAll(), new Promise((r) => setTimeout(r, ms))]);
+    this.stop();
+    await this.store.flush();
+  }
+
   /** An upload whose answer was lost turns out to have arrived (`remote`, as Drive has it now): it is the
    *  version last seen. `link`: as it was before Drive was asked. Returns it, or the new one. */
   settle(file, link, remote) {
@@ -523,13 +532,12 @@ export class Drive {
       const remote = await this.meta(link.id);
       if (remote && !remote.trashed) link = this.settle(file, link, remote);
       else { this.setLink(file, null); this.saved(file); return this.flush(fileKey(file, this.platform)); } // (gone from Drive: put back)
+      const local = md5(await fs.readFile(file));
       if (!remote.md5Checksum || remote.md5Checksum === link.md5) {
-        const local = md5(await fs.readFile(file));
         if (local !== link.md5) this.saved(file); // (saved here while away: sent)
         else this.done(file);
         return;
       }
-      const local = md5(await fs.readFile(file));
       if (local === remote.md5Checksum) { this.setLink(file, { id: link.id, md5: local }); return this.done(file); }
       const conflict = local !== link.md5;
       this.setState(file, 'conflict');
@@ -572,12 +580,19 @@ export class Drive {
     try {
       // (the STET folder and the Project Manager's folders inside it)
       const dirs = [await this.folder(), ...Object.values(this.data().dirs || {})];
-      const r = await this.json('GET', `${this.urls.api}/files?` + new URLSearchParams({
-        q: `(${dirs.map((d) => `'${q(d)}' in parents`).join(' or ')}) and trashed=false and mimeType!='${FOLDER_MIME}'`, fields: 'files(id,name,createdTime,modifiedTime,parents)', orderBy: 'modifiedTime desc', pageSize: '200', spaces: 'drive',
-      }));
+      const files = [];
+      let pageToken = '';
+      do { // (Google answers a page at a time)
+        const r = await this.json('GET', `${this.urls.api}/files?` + new URLSearchParams({
+          q: `(${dirs.map((d) => `'${q(d)}' in parents`).join(' or ')}) and trashed=false and mimeType!='${FOLDER_MIME}'`, fields: 'nextPageToken,files(id,name,createdTime,modifiedTime,parents)', orderBy: 'modifiedTime desc', pageSize: '200', spaces: 'drive',
+          ...(pageToken && { pageToken }),
+        }));
+        files.push(...(r.files || []));
+        pageToken = r.nextPageToken;
+      } while (pageToken);
       const byId = new Map(Object.entries(this.data().links || {}).map(([k, v]) => [v.id, k]));
       const dirOf = new Map(Object.entries(this.data().dirs || {}).map(([fid, did]) => [did, fid]));
-      return { ok: true, files: (r.files || []).filter((f) => /\.stet$/i.test(f.name)).map((f) => ({
+      return { ok: true, files: files.filter((f) => /\.stet$/i.test(f.name)).map((f) => ({
         id: f.id, name: f.name.replace(/\.stet$/i, ''), created: f.createdTime, modified: f.modifiedTime, here: byId.has(f.id),
         path: (this.data().links || {})[byId.get(f.id)]?.path || null, dir: (f.parents || []).map((p) => dirOf.get(p)).find(Boolean) || null,
       })) };
@@ -594,7 +609,7 @@ export class Drive {
       if (!m || m.trashed) return { ok: false, error: 'That screenplay is no longer in Google Drive.' };
       const bytes = await this.bytes(id);
       this.verify(bytes);
-      const base = m.name.replace(/\.stet$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'Untitled';
+      const base = fileName(m.name.replace(/\.stet$/i, '')) || 'Untitled';
       let target = path.join(dir, base + '.stet');
       for (let n = 2; await exists(target); n++) target = path.join(dir, `${base} (${n}).stet`);
       await this.write(target, bytes);

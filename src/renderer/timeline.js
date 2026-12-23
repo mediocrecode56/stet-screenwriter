@@ -14,6 +14,9 @@ import { readingTimes, READING_WPM, timelineOf, anchorsOf, timeScale, scriptPos,
 import { HIGHLIGHT_COLORS } from '../core/model.js';
 import { h, esc } from './ui/dialog.js';
 import { menuAt } from './ui/commands.js';
+import { reducedMotion } from './ui/motion.js';
+import { binIcon } from './ui/icons.js';
+import { lineIndexOf } from '../core/nav.js';
 import { MAC } from '../core/keys.js';
 
 const PADX = 14; // room at either end of the strip (style.css .tl-inner)
@@ -56,7 +59,6 @@ function sync(host, items, s, prune = true) {
 /** An element's width, measured once for what it says (muted, a label has none). */
 const widthOf = (el) => { if (el.w == null) { const m = el.classList.contains('mute'); el.classList.remove('mute'); el.w = el.offsetWidth; if (m) el.classList.add('mute'); } return el.w; };
 const RESET_ICON = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 3v8M12.5 3v8M4 7h6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.6 5.2L3.8 7l1.8 1.8M8.4 5.2L10.2 7 8.4 8.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="miter"/></svg>'; // the whole script: out to both ends
-const TRASH_ICON = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3h8M4.5 3V1.8h3V3M3 3l.6 7.2h4.8L9 3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
 const CHECK_ICON = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.4l2.6 2.6L10 3.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 // Stepping is held with Ctrl, or Cmd on a Mac (where Ctrl + click is a right-click).
 const mod = (e) => (MAC ? e.metaKey : e.ctrlKey);
@@ -238,7 +240,7 @@ export class Timeline {
   /** Scroll the bar to `left`, gliding there unless a zoom is under way. */
   glideBar(left) {
     const sc = this.scroll;
-    if (this.zoomRaf || matchMedia('(prefers-reduced-motion: reduce)').matches) sc.scrollLeft = left;
+    if (this.zoomRaf || reducedMotion()) sc.scrollLeft = left;
     else sc.scrollTo({ left, behavior: 'smooth' });
   }
 
@@ -276,7 +278,7 @@ export class Timeline {
    */
   zoomTo(ppp, at, px, { tau = 70, ptr = null } = {}) {
     ppp = Math.max(this.fit, Math.min(this.maxPpp, ppp));
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.stopZoom(); return this.setScale(ppp, at, px); }
+    if (reducedMotion()) { this.stopZoom(); return this.setScale(ppp, at, px); }
     const from = { s: this.drawn, px: this.inner.getBoundingClientRect().left + at * this.drawn - this.scroll.getBoundingClientRect().left }; // where `at` is now, to the part of a pixel
     this.zoomGoal = { ppp, at, px, tau, from, ptr };
     if (this.zoomRaf) return;
@@ -323,7 +325,7 @@ export class Timeline {
 
   /** Play the strip in from `frames` to as it is now, briefly, on the compositor (none with reduced motion). */
   ease(frames, ms = 200) {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reducedMotion()) return;
     const now = this.inner.style.transform || 'none';
     this.inner.animate(frames.map((f) => ({ transform: now, ...f })), { duration: ms, easing: 'cubic-bezier(.2,.7,.2,1)' });
   }
@@ -693,9 +695,7 @@ export class Timeline {
       this.key = key;
     }
     const c = this.ed.caret;
-    const lines = linesOf(this.ed.blocks[c.b] || { text: '', type: 'action' });
-    let l = 0;
-    while (l + 1 < lines.length && lines[l + 1] <= c.o) l++;
+    const l = this.lineOf(c.b, c.o);
     // On the caret's line's own second, as the marks are: on a mark clicked, exactly over it.
     const line = scriptPos(pages, c.b, l), x = (this.time ? onSecond(this.time, line, this.length) : line) * this.drawn;
     this.head.classList.toggle('glide', !redraw && !this.dragging); // a jump glides; a zoom or a new script doesn't
@@ -709,6 +709,12 @@ export class Timeline {
       this.caretSeen = at;
       this.reveal(x + PADX);
     }
+  }
+
+  /** The line of element b its character o is on. */
+  lineOf(b, o) {
+    const block = this.ed.blocks[b];
+    return block ? lineIndexOf(linesOf(block), o) : 0;
   }
 
   /** Mark the find bar's match m ({ b, s, e }) on the bar: where the phrase starts. */
@@ -731,10 +737,7 @@ export class Timeline {
       this.foundOff = setTimeout(() => { if (!this.found) el.hidden = true; }, 400);
       return;
     }
-    const lines = linesOf(this.ed.blocks[f.b] || { text: '', type: 'action' });
-    let l = 0;
-    while (l + 1 < lines.length && lines[l + 1] <= f.s) l++;
-    const x = scriptPos(this.view.pages, f.b, l);
+    const x = scriptPos(this.view.pages, f.b, this.lineOf(f.b, f.s));
     el.style.left = (this.time ? onSecond(this.time, x, this.length) : x) * this.drawn + 'px';
     el.hidden = false;
   }
@@ -1039,7 +1042,7 @@ export class Timeline {
     const doc = this.session.doc; // another script opened meanwhile: nothing is kept
     const button = (cls, label, html, run) => h('button', { class: cls, title: label, 'aria-label': label, html, onmousedown: (e) => e.preventDefault(), onclick: run });
     const ok = button('tc-ok', old ? 'Keep (Enter)' : 'Add timecode (Enter)', CHECK_ICON, () => commit());
-    const del = button('tc-del', old ? 'Remove timecode' : 'Discard (Esc)', TRASH_ICON, () => {
+    const del = button('tc-del', old ? 'Remove timecode' : 'Discard (Esc)', binIcon(12), () => {
       this.closeEditor();
       if (old && this.session.doc === doc) this.setTimecodes(this.tcs().filter((tc) => tc !== old));
     });

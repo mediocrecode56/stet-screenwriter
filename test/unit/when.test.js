@@ -1,7 +1,7 @@
 // How File > Restore Backup says when a backup was made (core/when.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayLabel, ago, daysAgo, restoredName } from '../../src/core/when.js';
+import { dayLabel, ago, daysAgo, dateText, restoredName } from '../../src/core/when.js';
 
 const now = new Date(2026, 9, 24, 18, 30).getTime();
 const at = (d, h, m = 0) => new Date(2026, 9, d, h, m).getTime();
@@ -9,8 +9,11 @@ const at = (d, h, m = 0) => new Date(2026, 9, d, h, m).getTime();
 test('the day a backup belongs to: today, yesterday, then the date (with the year once it is another)', () => {
   assert.equal(dayLabel(at(24, 0, 1), now), 'Today');
   assert.equal(dayLabel(at(23, 23, 59), now), 'Yesterday');
-  assert.equal(dayLabel(at(22, 12), now), new Date(at(22, 12)).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }));
-  assert.match(dayLabel(new Date(2025, 5, 1).getTime(), now), /2025/);
+  // In English whatever language the computer is in, as the rest of STET is.
+  assert.equal(dayLabel(at(22, 12), now), 'Thu 22 Oct');
+  assert.equal(dayLabel(new Date(2025, 5, 1).getTime(), now), 'Sun 1 Jun 2025');
+  assert.equal(dateText(at(22, 12)), '22 Oct 2026');
+  assert.equal(dateText(at(22, 12), false), '22 Oct');
   // A day with a clock change (25 October 2026 in Europe) is still one day.
   assert.equal(daysAgo(new Date(2026, 9, 25, 12).getTime(), new Date(2026, 9, 26, 12).getTime()), 1);
 });

@@ -300,29 +300,31 @@ export class Projects {
     for (const [k, fid] of Object.entries(s.place)) if (ids.has(fid) && s.known[k]) this.drive.place(s.known[k]);
   }
 
-  addFolder(name, parent = null) {
-    const r = P.addFolder(this.state, name, parent);
+  /** The outcome of a change to the state (core/projects.js: { state } or { error }), kept when it worked. */
+  apply(r) {
     if (r.error) return { ok: false, error: r.error };
     this.commit(r.state);
-    return { ok: true, id: r.id };
+    return { ok: true };
+  }
+
+  addFolder(name, parent = null) {
+    const r = P.addFolder(this.state, name, parent);
+    return { ...this.apply(r), id: r.id };
   }
 
   renameFolder(id, name) {
-    const r = P.renameFolder(this.state, id, name);
-    if (r.error) return { ok: false, error: r.error };
-    this.commit(r.state);
-    this.drive.renameDir(id, r.state.folders[id].name);
-    return { ok: true };
+    const r = P.renameFolder(this.state, id, name), done = this.apply(r);
+    if (done.ok) this.drive.renameDir(id, r.state.folders[id].name);
+    return done;
   }
 
   moveFolder(id, parent = null) {
-    const r = P.moveFolder(this.state, id, parent);
-    if (r.error) return { ok: false, error: r.error };
-    this.commit(r.state);
+    const r = P.moveFolder(this.state, id, parent), done = this.apply(r);
+    if (!done.ok) return done;
     this.replace(P.within(r.state, id));
     // (its folder in Drive moves too, with the ones only there inside it, even when nothing here is filed in it)
     if ((this.drive.data().dirs || {})[id]) this.drive.remote(() => this.drive.dirId(P.chainOf(r.state, id)));
-    return { ok: true };
+    return done;
   }
 
   removeFolder(id) {
@@ -360,26 +362,13 @@ export class Projects {
   /** Project `key` pinned to the top of `view` ('all' or a folder id), or unpinned. */
   pin(key, view, on) {
     if (!this.seen.has(key)) return { ok: false, error: 'That project is not on the list any more.' };
-    const r = P.pin(this.state, view, key, on);
-    if (r.error) return { ok: false, error: r.error };
-    this.commit(r.state);
-    return { ok: true };
+    return this.apply(P.pin(this.state, view, key, on));
   }
 
-  sort(by, reverse) {
-    const r = P.setSort(this.state, by, reverse);
-    if (r.error) return { ok: false, error: r.error };
-    this.commit(r.state);
-    return { ok: true };
-  }
+  sort(by, reverse) { return this.apply(P.setSort(this.state, by, reverse)); }
 
   /** A column as wide as the writer dragged it (null: its own width again). */
-  width(col, px) {
-    const r = P.setWidth(this.state, col, px);
-    if (r.error) return { ok: false, error: r.error };
-    this.commit(r.state);
-    return { ok: true };
-  }
+  width(col, px) { return this.apply(P.setWidth(this.state, col, px)); }
 
   // ---- a project only in Google Drive ------------------------------------------------------------
 
@@ -437,7 +426,6 @@ export class Projects {
     return r;
   }
 }
-
 
 /** A project's backups folder `from` moved to `to`: the whole folder when `to` isn't there yet, otherwise
  *  each backup into it (one already there by that name is kept, the moved one beside it skipped) and the

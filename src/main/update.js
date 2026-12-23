@@ -195,16 +195,18 @@ export class Updater {
     return this.kind.kind;
   }
 
+  /** The file of release `rel` that `mode` installs. */
+  asset(rel, mode) { return rel.assets[mode === 'patch' ? patchAsset(this.electron) : ASSETS[mode]]; }
+
   async check() {
     const r = await checkForUpdate({ current: this.current, fetch: this.fetch, url: this.url });
-    if (r.status === 'available') this.latest = r;
+    if (r.status !== 'available') return r;
+    this.latest = r;
     const { assets, ...rest } = r;
-    if (r.status !== 'available') return rest;
     const mode = this.mode(r);
-    const asset = assets[mode === 'patch' ? patchAsset(this.electron) : ASSETS[mode]];
-    const ready = (this.ready && this.ready.version === r.version) || (mode === 'patch' && patchReady(this.patches, r.version, this.electron));
-    if (ready && !this.ready) this.ready = { version: r.version, mode };
-    return { ...rest, kind: mode, size: asset ? asset.size : 0, ready: !!ready };
+    // A patch unpacked earlier is ready as it is (even with an older version downloaded meanwhile).
+    if (this.ready?.version !== r.version && mode === 'patch' && patchReady(this.patches, r.version, this.electron)) this.ready = { version: r.version, mode };
+    return { ...rest, kind: mode, size: this.asset(r, mode)?.size || 0, ready: this.ready?.version === r.version };
   }
 
   async download(onProgress) {
@@ -213,7 +215,7 @@ export class Updater {
     if (this.ready && this.ready.version === rel.version) return this.ready;
     if (this.abort) throw new UpdateError('The update is already downloading.');
     const mode = this.mode(rel);
-    const asset = rel.assets[mode === 'patch' ? patchAsset(this.electron) : ASSETS[mode]];
+    const asset = this.asset(rel, mode);
     if (!asset || !asset.url) throw new UpdateError('This version has no download for your copy of STET. Download it from the website instead.');
     if (!trustedAsset(asset, this.url)) throw new UpdateError("This update couldn't be checked against GitHub, so it was not downloaded. Download it from the website instead.");
     this.abort = new AbortController();

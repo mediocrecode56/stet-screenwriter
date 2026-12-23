@@ -7,7 +7,7 @@
 // The XML reader is a small one of its own so the same code runs in the window
 // and in the unit tests.
 
-import { makeBlock, emptyTitlePage, normalizeMarks, concatMarks, cueName, UPPER_TYPES } from './model.js';
+import { makeBlock, emptyTitlePage, normalizeMarks, concatMarks, inCapitals, cueName, UPPER_TYPES } from './model.js';
 import { CAST_MAX } from './cast.js';
 
 export class FdxError extends Error {}
@@ -119,18 +119,13 @@ function toBlock(p, warnings) {
   // and parentheticals are one line of their own. An empty Action paragraph stays an empty line.
   let { text, marks } = tidy(runs.text, runs.marks, type === 'action' || type === 'dialogue');
   if (!text) return type === 'action' ? makeBlock('action', '') : null;
-  if (UPPER_TYPES.has(type)) {
-    const up = text.toUpperCase();
-    // Uppercasing can change length (e.g. "ß" -> "SS"); drop marks rather than misplace them.
-    if (up.length !== text.length) marks = [];
-    text = up;
-  }
   if (type === 'paren' && !/^\(.*\)$/s.test(text)) {
     // Wrapped in brackets as STET writes it; an added "(" moves the styles along by one.
     if (!text.startsWith('(')) marks = marks.map((m) => ({ ...m, s: m.s + 1, e: m.e + 1 }));
     text = '(' + text.replace(/^\(|\)$/g, '') + ')';
   }
-  return makeBlock(type, text, marks);
+  const b = makeBlock(type, text, marks);
+  return UPPER_TYPES.has(type) ? inCapitals(b) : b;
 }
 
 /** Paragraphs in reading order; dual dialogue comes in as one speech after the other. */

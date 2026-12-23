@@ -156,7 +156,7 @@ async function exportPdf() {
     const { pages } = buildPrintPages(snapshot, {});
     const fonts = await Promise.all(['Regular', 'Bold', 'Italic', 'BoldItalic'].map(async (f) => new Uint8Array(await (await fetch(new URL(`../../src/fonts/STETCourier-${f}.ttf`, import.meta.url))).arrayBuffer())));
     const bytes = buildPdf(pages, { title: doc.titlePage.title || '', author: doc.titlePage.author || '', creator: `STET ${VERSION}`, fonts });
-    await handOver(bytes, `${name}.pdf`, { type: 'application/pdf' });
+    await handOver(bytes, fileName(name, 'pdf'), { type: 'application/pdf' });
   } catch (e) { dlg.alertBox('EXPORT FAILED', 'The PDF could not be made.', e.message); }
 }
 
@@ -307,7 +307,7 @@ function renderStatus() {
   if (key === statusKey) return;
   statusKey = key;
   $('st-el').textContent = TYPE_LABEL[b.type].toUpperCase();
-  $('st-page').textContent = `${view.pages.length} PAGES`;
+  $('st-page').textContent = `PAGE ${page} / ${view.pages.length}`;
   $('st-words').textContent = `${editor.words.toLocaleString()} WORDS`;
   for (const btn of $('eltypes').children) btn.classList.toggle('on', btn.dataset.t === b.type);
   for (const btn of $('stbar').children) btn.classList.toggle('on', styles.includes(btn.dataset.s));

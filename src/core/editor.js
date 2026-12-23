@@ -6,7 +6,7 @@
 // used by incremental pagination. Undo/redo replays those steps.
 
 import {
-  makeBlock, withText, withType, withTyped, withAlign, withWritten, writtenText, writtenOf, sliceBlock, upper, typesOf, isProse, cueName,
+  makeBlock, withText, withType, withTyped, withAlign, withWritten, writtenOf, sliceBlock, upper, typesOf, isProse, cueName,
   marksAfterInsert, marksAfterDelete, sliceMarks, concatMarks, setHighlight, removeCommentMarks, STYLES, setStyle, hasStyle,
 } from './model.js';
 import { blockWords, documentWords, isWordChar, wordLeft, wordRight, escapeRegExp } from './text.js';
@@ -33,8 +33,6 @@ export function smartQuote(ch, before) {
 
 const SCENE_PREFIX = /^(int|ext|est|i\/e|int\.?\s?\/\s?ext|ext\.?\s?\/\s?int)\.(\s|$)/i;
 const MERGE_WINDOW_MS = 1500;
-/** A block's text as written, offset for offset with its text (its text where capitals changed the length). */
-const asWritten = (b) => { const w = writtenText(b); return w.length === b.text.length ? w : b.text; };
 
 export const pos = (b, o) => ({ b, o });
 export const cmp = (p, q) => (p.b - q.b) || (p.o - q.o);
@@ -94,13 +92,16 @@ export class Editor {
   // ---- transaction core ------------------------------------------------------
 
   _splice(from, count, added) {
-    const removed = this.blocks.slice(from, from + count);
-    if (count === 1 && added.length === 1) this.blocks[from] = added[0];
-    else this.blocks.splice(from, count, ...added);
+    const removed = this._applyRaw(from, count, added);
+    if (this.txn) this.txn.steps.push({ from, removed, added });
+  }
+
+  /** Put `added` in the place of `count` blocks, the word count and the dirty range with them. Returns those taken out. */
+  _applyRaw(from, count, added) {
+    const removed = this.blocks.splice(from, count, ...added);
     for (const b of removed) this.words -= blockWords(b);
     for (const b of added) this.words += blockWords(b);
     this.dirty = mergeDirty(this.dirty, from, count, added.length);
-    if (this.txn) this.txn.steps.push({ from, removed, added });
     return removed;
   }
 
@@ -177,13 +178,6 @@ export class Editor {
     for (const fn of this.history) fn('redo', t);
     this._emit();
     return true;
-  }
-
-  _applyRaw(from, count, added) {
-    const removed = this.blocks.splice(from, count, ...added);
-    for (const b of removed) this.words -= blockWords(b);
-    for (const b of added) this.words += blockWords(b);
-    this.dirty = mergeDirty(this.dirty, from, count, added.length);
   }
 
   /** Replace the whole document (open/restore). Clears history. */
@@ -311,7 +305,7 @@ export class Editor {
       const z = i === e.b ? e.o : b.text.length;
       const f = { type: b.type, text: b.text.slice(a, z), marks: sliceMarks(b.marks, a, z) };
       if (b.align) f.align = b.align;
-      const w = asWritten(b);
+      const w = writtenOf(b);
       if (w !== b.text) f.cased = w.slice(a, z); // (pasted, it keeps the case it was written in)
       out.push(f);
     }
@@ -338,8 +332,8 @@ export class Editor {
     // The two lines join as written: in a capitalised element the joined text shows in capitals and
     // keeps its own case for a later change of element; in any other, a capitalised line's text
     // comes back as it was written.
-    const head = asWritten(first).slice(0, s.o);
-    const tail = asWritten(last).slice(e.o);
+    const head = writtenOf(first).slice(0, s.o);
+    const tail = writtenOf(last).slice(e.o);
     const nb = withWritten(first, head + tail, concatMarks(sliceMarks(first.marks, 0, s.o), head.length, sliceMarks(last.marks, e.o, last.text.length)));
     this._splice(s.b, e.b - s.b + 1, [nb]);
     return s;
@@ -417,7 +411,7 @@ export class Editor {
       // Every piece is kept as it was written: in a capitalised element it shows in capitals and keeps
       // its own case, so a change of element brings that case back.
       const piece = (f, type) => (upper(type) ? writtenOf(f) : f.text).replace(/\r\n?/g, '\n');
-      const w = asWritten(cur);
+      const w = writtenOf(cur);
       const head = w.slice(0, p.o), tail = w.slice(p.o);
       const headMarks = sliceMarks(cur.marks, 0, p.o), tailMarks = sliceMarks(cur.marks, p.o, cur.text.length);
       if (fragment.length === 1) {
@@ -437,7 +431,7 @@ export class Editor {
       });
       const lastBlock = out[out.length - 1];
       const caretO = lastBlock.text.length;
-      out[out.length - 1] = withWritten(lastBlock, asWritten(lastBlock) + tail, concatMarks(lastBlock.marks, lastBlock.text.length, tailMarks));
+      out[out.length - 1] = withWritten(lastBlock, writtenOf(lastBlock) + tail, concatMarks(lastBlock.marks, lastBlock.text.length, tailMarks));
       this._splice(p.b, 1, out);
       const np = pos(p.b + out.length - 1, caretO);
       this.sel = { a: np, f: np };
@@ -516,10 +510,7 @@ export class Editor {
         // timecode, its place in a review's scope: everything kept by its id).
         this._splice(p.b, 0, [withAlign(makeBlock(b.type, ''), b.align)]);
       } else {
-        const left = withText(b, b.text.slice(0, p.o).replace(/ +$/, ''), sliceMarks(b.marks, 0, p.o));
-        const rightText = b.text.slice(p.o);
-        const cut = rightText.length - rightText.replace(/^ +/, '').length;
-        this._splice(p.b, 1, [left, sliceBlock(b, p.o + cut, b.text.length)]);
+        this._splitAt(p.b, p.o);
       }
       this.sel = { a: pos(p.b + 1, 0), f: pos(p.b + 1, 0) };
     }, { close: true });
@@ -613,8 +604,7 @@ export class Editor {
 
   /**
    * Split block i at offset o into two blocks of its kind. The text on each side loses the
-   * spaces and line breaks at the cut, as with Enter: a paragraph of a speech becomes a
-   * paragraph of its own.
+   * spaces and line breaks at the cut: a paragraph of a speech becomes a paragraph of its own.
    */
   _splitAt(i, o) {
     const b = this.blocks[i];
@@ -624,10 +614,15 @@ export class Editor {
     this._splice(i, 1, [sliceBlock(b, 0, head, b.id), sliceBlock(b, from, b.text.length)]);
   }
 
-  /** The selection's ends, leaving out a paragraph it only touches at its very start (or end). */
+  /** The selection's ends; one ending at a paragraph's very start doesn't take that paragraph in. */
+  _lines() {
+    const [s, e] = this.ordered();
+    return [s, e.b > s.b && e.o === 0 ? pos(e.b - 1, this.blocks[e.b - 1].text.length) : e];
+  }
+
+  /** The same, leaving out as well a paragraph it only touches at its very end. */
   _span() {
-    let [s, e] = this.ordered();
-    if (e.b > s.b && e.o === 0) e = pos(e.b - 1, this.blocks[e.b - 1].text.length);
+    let [s, e] = this._lines();
     if (s.b < e.b && s.o === this.blocks[s.b].text.length) s = pos(s.b + 1, 0);
     return [s, e];
   }
@@ -670,8 +665,7 @@ export class Editor {
 
   /** Change the element type of every block touched by the selection. */
   setType(type) {
-    let [s, e] = this.ordered();
-    if (e.b > s.b && e.o === 0) e = pos(e.b - 1, this.blocks[e.b - 1].text.length); // a selection ending at a paragraph's start doesn't take it in
+    const [s, e] = this._lines();
     this.edit('type-change', () => {
       for (let i = s.b; i <= e.b; i++) {
         const b = this.blocks[i];
@@ -700,8 +694,7 @@ export class Editor {
    * 'justify'. The element's own alignment is stored as none, so the paragraph follows its element.
    */
   setAlign(align) {
-    let [s, e] = this.ordered();
-    if (e.b > s.b && e.o === 0) e = pos(e.b - 1, this.blocks[e.b - 1].text.length);
+    const [s, e] = this._lines();
     this.edit('mark', () => {
       for (let i = s.b; i <= e.b; i++) {
         const b = this.blocks[i];
@@ -713,19 +706,30 @@ export class Editor {
 
   // ---- marks -------------------------------------------------------------------
 
+  /** Each paragraph's part of [s, e): [its index, from, to], those with nothing in them left out. */
+  *_parts(s, e) {
+    for (let i = s.b; i <= e.b; i++) {
+      const a = i === s.b ? s.o : 0, z = i === e.b ? e.o : this.blocks[i].text.length;
+      if (z > a) yield [i, a, z];
+    }
+  }
+
+  /** Change the marks across [s, e): change(marks, from, to) for each paragraph's part (the same marks back: nothing to do). */
+  _remark(s, e, change) {
+    for (const [i, a, z] of this._parts(s, e)) this._setMarks(i, change(this.blocks[i].marks, a, z));
+  }
+
+  _setMarks(i, marks) {
+    const b = this.blocks[i];
+    if (marks !== b.marks) this._replace(i, withText(b, b.text, marks));
+  }
+
   /** Apply (or with null, clear) a highlight across the selection (or the range [s, e]). */
   highlight(color, range = null) {
     if (!range && !this.hasSelection()) return false;
     const [s, e] = range || this.ordered();
     if (cmp(s, e) >= 0) return false;
-    this.edit('mark', () => {
-      for (let i = s.b; i <= e.b; i++) {
-        const b = this.blocks[i];
-        const a = i === s.b ? s.o : 0, z = i === e.b ? e.o : b.text.length;
-        if (z <= a) continue;
-        this._replace(i, withText(b, b.text, setHighlight(b.marks, a, z, color)));
-      }
-    }, { close: true });
+    this.edit('mark', () => this._remark(s, e, (marks, a, z) => setHighlight(marks, a, z, color)), { close: true });
     return true;
   }
 
@@ -747,15 +751,8 @@ export class Editor {
       return this.blocks[p.b].marks.some((m) => m.k === k && m.s < p.o && m.e >= p.o);
     }
     const [s, e] = this.ordered();
-    let any = false;
-    for (let i = s.b; i <= e.b; i++) {
-      const b = this.blocks[i];
-      const a = i === s.b ? s.o : 0, z = i === e.b ? e.o : b.text.length;
-      if (z <= a) continue;
-      if (!hasStyle(b.marks, a, z, k)) return false;
-      any = true;
-    }
-    return any;
+    const parts = [...this._parts(s, e)];
+    return parts.length > 0 && parts.every(([i, a, z]) => hasStyle(this.blocks[i].marks, a, z, k));
   }
 
   /**
@@ -772,14 +769,7 @@ export class Editor {
       return true;
     }
     const [s, e] = this.ordered();
-    this.edit('mark', () => {
-      for (let i = s.b; i <= e.b; i++) {
-        const b = this.blocks[i];
-        const a = i === s.b ? s.o : 0, z = i === e.b ? e.o : b.text.length;
-        if (z <= a) continue;
-        this._replace(i, withText(b, b.text, setStyle(b.marks, a, z, k, on)));
-      }
-    }, { close: true });
+    this.edit('mark', () => this._remark(s, e, (marks, a, z) => setStyle(marks, a, z, k, on)), { close: true });
     return true;
   }
 
@@ -793,16 +783,7 @@ export class Editor {
       return true;
     }
     const [s, e] = this.ordered();
-    this.edit('mark', () => {
-      for (let i = s.b; i <= e.b; i++) {
-        const b = this.blocks[i];
-        const a = i === s.b ? s.o : 0, z = i === e.b ? e.o : b.text.length;
-        if (z <= a) continue;
-        let marks = b.marks;
-        for (const k of STYLES) marks = setStyle(marks, a, z, k, false);
-        if (marks !== b.marks) this._replace(i, withText(b, b.text, marks));
-      }
-    }, { close: true });
+    this.edit('mark', () => this._remark(s, e, (marks, a, z) => STYLES.reduce((m, k) => setStyle(m, a, z, k, false), marks)), { close: true });
     return true;
   }
 
@@ -811,14 +792,7 @@ export class Editor {
     let [s, e] = this.ordered();
     if (cmp(s, e) === 0) { s = pos(s.b, 0); e = pos(s.b, this.blocks[s.b].text.length); }
     if (s.b === e.b && s.o === e.o) return false; // empty block: nothing to anchor to
-    this.edit('mark', () => {
-      for (let i = s.b; i <= e.b; i++) {
-        const b = this.blocks[i];
-        const a = i === s.b ? s.o : 0, z = i === e.b ? e.o : b.text.length;
-        if (z <= a) continue;
-        this._replace(i, withText(b, b.text, b.marks.concat([{ s: a, e: z, k: 'cm', v: id }])));
-      }
-    }, { close: true });
+    this.edit('mark', () => this._remark(s, e, (marks, a, z) => marks.concat([{ s: a, e: z, k: 'cm', v: id }])), { close: true });
     return true;
   }
 
@@ -828,19 +802,8 @@ export class Editor {
     const list = Array.isArray(ids) ? ids : [ids];
     const colored = list.filter((id) => this.noteColors().has(id)).map((id) => this.noteRange(id)).filter(Boolean);
     this.edit('mark', () => {
-      for (const [s, e] of colored) {
-        for (let i = s.b; i <= e.b; i++) {
-          const b = this.blocks[i];
-          const a = i === s.b ? s.o : 0, z = i === e.b ? e.o : b.text.length;
-          if (z > a) this._replace(i, withText(b, b.text, setHighlight(b.marks, a, z, null)));
-        }
-      }
-      for (let i = 0; i < this.blocks.length; i++) {
-        const b = this.blocks[i];
-        let m = b.marks;
-        for (const id of list) m = removeCommentMarks(m, id);
-        if (m !== b.marks) this._replace(i, withText(b, b.text, m));
-      }
+      for (const [s, e] of colored) this._remark(s, e, (marks, a, z) => setHighlight(marks, a, z, null));
+      for (let i = 0; i < this.blocks.length; i++) this._setMarks(i, list.reduce(removeCommentMarks, this.blocks[i].marks));
     }, { close: true });
   }
 
@@ -930,7 +893,7 @@ export class Editor {
         // A replaced word keeps the styles it had throughout.
         for (const k of STYLES) if (m.e > m.s && hasStyle(b.marks, m.s, m.e, k)) marks = setStyle(marks, m.s, m.s + r.length, k, true);
         // (in capitals, the replacement keeps its own case as written, for a change of element)
-        const w = asWritten(b);
+        const w = writtenOf(b);
         this._replace(m.b, upper(b.type) ? withWritten(b, w.slice(0, m.s) + replacement + w.slice(m.e), marks) : withText(b, b.text.slice(0, m.s) + r + b.text.slice(m.e), marks));
       }
       const first = matches[0];

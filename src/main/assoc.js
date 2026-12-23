@@ -110,6 +110,14 @@ const run = (file, args) => new Promise((resolve, reject) => {
   execFile(file, args, { windowsHide: true, timeout: 30000 }, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
 });
 
+const DONE = { ok: true, message: 'Done. Double-clicking a .stet screenplay now opens it in STET, and screenplays show the STET icon.' };
+/** A screenplay to ask the system about when none is open: an empty one in the temporary folder. */
+async function sample(join) {
+  const file = join(os.tmpdir(), 'Screenplay.stet');
+  await fs.writeFile(file, '').catch(() => {});
+  return file;
+}
+
 /**
  * Link .stet files to this STET. Resolves { ok, message } or { ok: false, error }.
  * `file`: a screenplay to show Windows' "Open with" window for, when one is needed.
@@ -126,15 +134,10 @@ export async function linkFiles({ platform = process.platform, exe, file = null,
       const opener = await exec(path.win32.join(sys, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', NOTIFY_AND_ASK]).catch(() => null);
       if (opener !== null && !opensWith(opener, exe)) {
         // Windows kept a choice no program may change: its own window lets the person pick STET.
-        let target = file;
-        if (!target) {
-          target = path.join(os.tmpdir(), 'Screenplay.stet');
-          await fs.writeFile(target, '').catch(() => {});
-        }
-        (spawnDetached || openAs)(path.win32.join(sys, 'rundll32.exe'), ['shell32.dll,OpenAs_RunDLL', target]);
+        (spawnDetached || openAs)(path.win32.join(sys, 'rundll32.exe'), ['shell32.dll,OpenAs_RunDLL', file || await sample(path.join)]);
         return { ok: true, message: 'Windows wants you to confirm this yourself, once. In the window Windows opened, choose STET and click "Always".' };
       }
-      return { ok: true, message: 'Done. Double-clicking a .stet screenplay now opens it in STET, and screenplays show the STET icon.' };
+      return DONE;
     }
     if (platform === 'darwin') {
       exe = exe || process.execPath;
@@ -143,17 +146,13 @@ export async function linkFiles({ platform = process.platform, exe, file = null,
       await exec(LSREGISTER, ['-f', bundle]);
       await exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e', macSetDefault(bundle)]).catch(() => '');
       // What the Finder now does with a screenplay: the test that counts.
-      let target = file;
-      if (!target) {
-        target = path.posix.join(os.tmpdir(), 'Screenplay.stet');
-        await fs.writeFile(target, '').catch(() => {});
-      }
+      const target = file || await sample(path.posix.join);
       const by = (await exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e', macOpener(target)]).catch(() => '')).trim();
       const real = (p) => fs.realpath(p).catch(() => p);
       if (!by || (await real(by)) !== (await real(bundle))) {
         return { ok: true, message: 'STET is registered for .stet screenplays, but macOS kept another app as their default. Select a .stet file in the Finder, choose File > Get Info, pick STET under "Open with" and click Change All.' };
       }
-      return { ok: true, message: 'Done. Double-clicking a .stet screenplay now opens it in STET, and screenplays show the STET icon.' };
+      return DONE;
     }
     return { ok: false, error: 'On this system your desktop decides which app opens .stet files.' };
   } catch {

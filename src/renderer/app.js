@@ -45,6 +45,7 @@ import { parseFdx } from '../core/fdx.js';
 import { parseDocx } from '../core/docx.js';
 import { restoredName } from '../core/when.js';
 import { documentWords } from '../core/text.js';
+import { fileName, baseName, stetName, folderOf } from '../core/filename.js';
 import { cleanWpm, READING_SPEEDS, WPM_MIN, WPM_MAX } from '../core/timeline.js';
 
 const api = window.stet;
@@ -60,8 +61,10 @@ const info = await api.invoke('app:info');
 const trace = info.trace ? (what) => { api.invoke('app:trace', `${what} at ${performance.now().toFixed(0)} ms`); } : () => {};
 trace('modules loaded, info in');
 let settings = await api.invoke('settings:get');
+/** Settings changed and kept; `settings` is what they all are from then on. */
+const saveSettings = async (patch) => (settings = await api.invoke('settings:set', patch));
 $('ver').textContent = `${info.version} β`;
-$('brand').title = `STET ${info.version} β — click for the changelog`;
+$('brand').title = `STET ${info.version} β: click for the changelog`;
 
 // ---- core objects -------------------------------------------------------------
 
@@ -94,7 +97,7 @@ input.onEscape = () => {
   if (focus.on) { focus.exit(); return true; } // Esc leaves focus mode
   return false;
 };
-input.onZoom = () => { renderZoom(); persistZoom(); };
+input.onZoom = zoomed;
 // Character cues complete from the script's cast, most recently used first (core/cast.js).
 input.names = () => castOrder(session.doc.cast, editor.characterNames());
 input.onCue = (name) => { session.doc.cast = touchCast(session.doc.cast, name); };
@@ -128,7 +131,7 @@ const scenes = new ScenePanel($('left'), $('scenes'), $('scene-count'), {
 // with STET's settings. Tools > Reading Speed… and the chapters panel's WPM both change it.
 const readingWpm = () => cleanWpm(settings.readingWpm);
 async function setReadingWpm(n) {
-  settings = await api.invoke('settings:set', { readingWpm: cleanWpm(n) });
+  await saveSettings({ readingWpm: cleanWpm(n) });
   timeline.update(true);
   scenes.lastKey = '';
   scenes.refresh(true);
@@ -162,7 +165,7 @@ const find = new FindBar({ editor, view, jump, focusEditor: () => input.focus(),
 const revision = new Revision({
   host: $('rev'), editor, view, session, jump,
   getSettings: () => settings,
-  setSettings: async (patch) => { settings = await api.invoke('settings:set', patch); },
+  setSettings: saveSettings,
   onShow: (on) => { $('btn-rev').classList.toggle('on', on); view.layoutDirty = true; view.schedule(); },
 });
 
@@ -170,8 +173,8 @@ const revision = new Revision({
 const spelling = new Spelling({
   api, editor, view, session,
   getSettings: () => settings,
-  setSettings: async (patch) => { settings = await api.invoke('settings:set', patch); },
-  after: (reveal) => { input.after(reveal); input.focus(); },
+  setSettings: saveSettings,
+  after: edited,
   onState: () => renderSpelling(),
   notify: (text) => toast(text, 5000),
 });
@@ -345,7 +348,6 @@ function renderStatus() {
   const p = editor.caret;
   const b = editor.block;
   const page = view.currentPage() + 1;
-  let scene = 0;
   // Scene index of the caret: count scene blocks up to caret (cheap: cached per rev+block).
   if (renderStatus._k !== editor.rev + ':' + p.b) {
     renderStatus._k = editor.rev + ':' + p.b;
@@ -353,7 +355,7 @@ function renderStatus() {
     for (let i = 0; i <= p.b && i < editor.blocks.length; i++) if (editor.blocks[i].type === 'scene') n++;
     renderStatus._scene = n;
   }
-  scene = renderStatus._scene;
+  const scene = renderStatus._scene;
   const styles = STYLES.map((k) => (editor.styleActive(k) ? k : '')).join('');
   const align = alignOf(b);
   const key = `${b.type}|${page}|${view.pages.length}|${scene}|${editor.words}|${styles}|${align}|${isProse()}`;
@@ -403,9 +405,9 @@ function renderGoal() {
   const aim = goal ? `reach your daily goal (${goal.toLocaleString()} words)` : 'write at least one new word';
   const missed = goal ? 'misses the daily goal' : 'goes by without writing';
   const streakTip = k.days
-    ? `Streak: ${k.days} day${k.days === 1 ? '' : 's'}${k.best > k.days ? ` (best ${k.best})` : ''}${k.today ? '' : ` — ${aim} today to add today`}.`
+    ? `Streak: ${k.days} day${k.days === 1 ? '' : 's'}${k.best > k.days ? ` (best ${k.best})` : ''}${k.today ? '' : `: ${aim} today to add today`}.`
       + ` The dinosaur has grown ${k.growth} px${k.next ? `; it grows again at ${k.next} days` : ', its full size'}.${k.unlocked ? ` Special routines unlocked: ${k.unlocked} of 3.` : ''}`
-    : `Streak: none yet — ${aim} to start one; up to two days a week that miss it don’t break it (the dinosaur grows at 2, 4, 6, 8, 16 and 32 days).`;
+    : `Streak: none yet. To start one, ${aim}; up to two days a week that miss it don’t break it (the dinosaur grows at 2, 4, 6, 8, 16 and 32 days).`;
   // Beside the flame, a shield with this week's rest days left: two days a week may miss the goal.
   const restTip = `Rest days left this week: ${k.rest.left} of 2. Each day that ${missed} uses one, and the streak carries on; a third in the same week ends it. Today counts once it is over. Two new ones every Monday.`;
   // (written only when it changed: the readout is redrawn after every pause in writing, and once a minute)
@@ -413,7 +415,7 @@ function renderGoal() {
     + `<span id="st-streak" class="streak${k.days ? '' : ' none'}${k.today ? ' lit' : ''}" title="${streakTip}">${FLAME}${k.days}</span>`
     + `<span id="st-rest" class="rest${k.rest.left ? '' : ' none'}" title="${restTip}">${SHIELD}${k.rest.left}</span>`;
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
-  const title = `Today: ${today.toLocaleString()} words written${goal ? (today >= goal ? ' — goal met' : ` — ${(goal - today).toLocaleString()} to go`) : ''}. This week: ${s.week.total.toLocaleString()}${s.goals.weekly ? ' of ' + s.goals.weekly.toLocaleString() : ''}. Click for your week.`;
+  const title = `Today: ${today.toLocaleString()} words written${goal ? (today >= goal ? ', goal met' : `, ${(goal - today).toLocaleString()} to go`) : ''}. This week: ${s.week.total.toLocaleString()}${s.goals.weekly ? ' of ' + s.goals.weekly.toLocaleString() : ''}. Click for your week.`;
   if (el.title !== title) el.title = title;
   // The dinosaur's size and special routines follow the streak: restored as they were at
   // start-up, a milestone reached while writing shown with a little ceremony.
@@ -481,6 +483,9 @@ function renderZoom() {
   root.setProperty('--pz-scenes', panelScale(view.z, 0.1));
 }
 let zoomTimer = 0;
+/** The zoom changed: shown, and kept once it settles. */
+function zoomed() { renderZoom(); persistZoom(); }
+function zoomTo(z) { view.setZoom(z); zoomed(); }
 function persistZoom() { clearTimeout(zoomTimer); zoomTimer = setTimeout(() => api.invoke('settings:set', { zoom: view.z }), 500); }
 
 // ---- theme: manual choice or AM/PM schedule ----------------------------------------
@@ -543,7 +548,7 @@ function renderThemeSeg(t) {
   $('th-dark').classList.toggle('cur', auto && t === 'dark');
   $('th-auto').classList.toggle('on', auto);
   const s = schedule();
-  const title = `${auto ? 'Automatic: ' : 'Switch automatically — '}dark from ${timeLabel(s.darkAt)}, light from ${timeLabel(s.lightAt)}. Right-click to change the times.`;
+  const title = `${auto ? 'Automatic: ' : 'Switch automatically: '}dark from ${timeLabel(s.darkAt)}, light from ${timeLabel(s.lightAt)}. Right-click to change the times.`;
   if ($('th-auto').title !== title) $('th-auto').title = title; // (the theme poll runs every 15 s: no change, no DOM write)
 }
 
@@ -602,7 +607,7 @@ const slotOf = (t) => 'type-' + TYPES[Math.max(0, typesOf().indexOf(t))];
 
 // One button: it names the document's form, and a click turns it into the other.
 const modeBtn = dlg.h('button', { class: 'tb', id: 'btn-mode', 'data-m': 'script' }, 'SCRIPT');
-modeBtn.addEventListener('mousedown', (e) => { e.preventDefault(); if (e.button === 0) cmd.run(isProse() ? 'mode-script' : 'mode-prose'); });
+dlg.pressed(modeBtn, () => cmd.run(isProse() ? 'mode-script' : 'mode-prose'));
 $('modebar').appendChild(modeBtn);
 
 /** The toolbar, panel and status for the document's mode. */
@@ -619,7 +624,7 @@ function renderMode() {
   $('btn-scenes').textContent = prose ? 'CHAPTERS' : 'SCENES';
   $('btn-scenes').title = prose ? 'Chapter navigator (Ctrl+\\)' : 'Scene navigator (Ctrl+\\)';
   statusKey = '';
-  if (typeof fitToolbar === 'function' && $('elbar').offsetWidth) fitToolbar(); else renderTabTypes();
+  if ($('elbar').offsetWidth) fitToolbar(); else renderTabTypes();
 }
 
 /** The document laid out again on its sheet (a preset, page size or type changed). */
@@ -634,9 +639,8 @@ function applySheet() {
 
 /** A copy of doc beside the open file (or in the default folder), as "<name> (<label>).stet". */
 async function saveCopy(doc, label) {
-  const clean = (n) => n.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim().replace(/[. ]+$/, '') || 'Untitled';
-  const dir = session.path ? session.path.replace(/[\\/][^\\/]*$/, '') : await api.invoke('path:default-dir');
-  const base = clean(session.path ? session.path.replace(/^.*[\\/]/, '').replace(/\.stet$/i, '') : (doc.titlePage.title || 'Untitled').trim()) + ` (${label})`;
+  const dir = session.path ? folderOf(session.path) : await api.invoke('path:default-dir');
+  const base = `${fileName(session.path ? session.name : doc.titlePage.title) || 'Untitled'} (${label})`;
   let file = null;
   for (let i = 1; i < 100; i++) {
     file = await api.invoke('path:join', dir, base + (i > 1 ? ` ${i}` : '') + '.stet');
@@ -677,7 +681,7 @@ async function switchMode(mode, { copy = null } = {}) {
     let r;
     try { r = await saveCopy({ ...session.doc, blocks: editor.blocks }, isProse() ? 'Prose' : 'Screenplay'); } finally { input.hold(false); }
     if (!r.ok) { await dlg.alertBox('COPY NOT SAVED', 'The copy could not be written, so nothing was changed.', r.error); return false; }
-    toast(`A copy was kept as ${r.path.replace(/^.*[\\/]/, '')}`);
+    toast(`A copy was kept as ${baseName(r.path)}`);
   }
   if (session.doc !== was) return false; // (another document opened meanwhile)
   // In place: the same file and identity, its history starting again (an undo cannot cross the change).
@@ -725,23 +729,23 @@ function buildTypeButtons() {
     const [short, more = ''] = typeName(t).split('|');
     const b = dlg.h('button', { class: 'tb', 'data-t': t }, short, ...(more ? [dlg.h('span', { class: 'more' }, more)] : []), dlg.h('sup', {}, String(i + 1)));
     tip(b, TYPE_LABEL[t], slotOf(t), MAC ? ' · ⌘-click: in or out of the Tab cycle' : ' · Ctrl+click: in or out of the Tab cycle');
-    b.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      if (e.button !== 0) return;
-      if (e.ctrlKey || e.metaKey) toggleTabType(t); else cmd.run(slotOf(t));
-    });
+    dlg.pressed(b, (e) => { if (e.ctrlKey || e.metaKey) toggleTabType(t); else cmd.run(slotOf(t)); });
     $('eltypes').insertBefore(b, tabTypesEl);
   }
   renderTips();
 }
 
-// The types Tab steps through, a screenplay's and prose's each kept apart.
+/** The types of `T` a cycle kept as `list` steps through, or null for all of them (or none that are left). */
+const cycleOf = (list, T) => {
+  const keep = Array.isArray(list) ? T.filter((t) => list.includes(t)) : [];
+  return keep.length && keep.length < T.length ? keep : null;
+};
+// (a screenplay's and prose's are kept apart)
 const tabList = () => (isProse() ? editor.proseTabTypes : editor.tabTypes) || typesOf();
 function setTabTypes(list, save = true) {
   const T = typesOf();
-  const keep = T.filter((t) => list.includes(t));
-  if (!keep.length) return;
-  const v = keep.length === T.length ? null : keep;
+  if (!T.some((t) => list.includes(t))) return; // (one at least stays)
+  const v = cycleOf(list, T);
   if (isProse()) editor.proseTabTypes = v; else editor.tabTypes = v;
   renderTabTypes();
   if (save) api.invoke('settings:set', isProse() ? { proseTabTypes: v } : { tabTypes: v });
@@ -811,11 +815,11 @@ tabTypesEl.addEventListener('mousedown', (e) => {
   addEventListener('mouseup', up, true);
   addEventListener('blur', up); // (Alt+Tab mid-drag: no mouseup comes)
 });
-/** A toolbar button for a command, at the end of `bar` (pressed with the mouse, the script keeps the keyboard). */
+/** A toolbar button for a command, at the end of `bar`. */
 function toolButton(bar, attrs, label, id) {
   const b = dlg.h('button', attrs);
   tip(b, label, id);
-  b.addEventListener('mousedown', (e) => { e.preventDefault(); cmd.run(id); });
+  dlg.pressed(b, () => cmd.run(id));
   $(bar).appendChild(b);
 }
 for (const c of HIGHLIGHT_COLORS) toolButton('hlbar', { class: 'tb sq', html: swatch(c) }, `Highlight ${c}`, 'hl-' + c);
@@ -824,11 +828,11 @@ for (const s of STYLE_CMDS) toolButton('stbar', { class: 'tb sq st', 'data-s': s
 // Clear Formatting: a T struck through, in the same type and size as the four styles beside it.
 toolButton('stbar', { class: 'tb sq st', id: 'btn-unstyle', html: styleIcon('clear') }, 'Clear formatting', 'style-clear');
 const alignBtn = dlg.h('button', { class: 'tb mbtn', id: 'btn-align', title: 'Alignment', 'aria-haspopup': 'menu', html: alignIcon('left') + DROP });
-alignBtn.addEventListener('mousedown', (e) => { e.preventDefault(); cmd.popup(alignBtn, ALIGN_CMDS.map((x) => 'align-' + x.a)); });
+dlg.pressed(alignBtn, () => cmd.popup(alignBtn, ALIGN_CMDS.map((x) => 'align-' + x.a)));
 $('albar').appendChild(alignBtn);
 // Spelling: its switch, Suggestions, Auto and the dictionaries installed, in a small menu.
 const spellBtn = dlg.h('button', { class: 'tb mbtn', id: 'btn-spell', title: 'Spelling', 'aria-haspopup': 'menu', html: '<span>SPELL<span class="more">ING</span></span>' + DROP });
-spellBtn.addEventListener('mousedown', (e) => { e.preventDefault(); cmd.popup(spellBtn, () => spelling.menuItems()); });
+dlg.pressed(spellBtn, () => cmd.popup(spellBtn, () => spelling.menuItems()));
 $('btn-comment').after(dlg.h('div', { class: 'sep' }), spellBtn);
 // On a narrow window the toolbar tightens a step at a time, only as far as it must for every button,
 // NOTES at the right end too, to stay in the window: closer buttons, then without the element
@@ -864,7 +868,7 @@ tip($('th-dark'), 'Dark mode', 'theme-toggle', ' toggles');
 tip($('zoom-out'), 'Zoom out', 'zoom-out');
 tip($('zoom-val'), 'Reset zoom', 'zoom-reset');
 tip($('zoom-in'), 'Zoom in', 'zoom-in');
-const tbClick = (id, c) => $(id).addEventListener('mousedown', (e) => { e.preventDefault(); cmd.run(c); });
+const tbClick = (id, c) => dlg.pressed($(id), () => cmd.run(c));
 tbClick('btn-comment', 'note-add');
 tbClick('btn-scenes', 'panel-scenes');
 tbClick('btn-notes', 'panel-notes');
@@ -893,12 +897,12 @@ function renderLock() {
   b.setAttribute('aria-label', on ? 'Unlock side panel sizes' : 'Lock side panel sizes');
 }
 $('btn-lock').addEventListener('mousedown', (e) => e.preventDefault()); // the script keeps the keyboard
-$('btn-lock').addEventListener('click', async () => { settings = await api.invoke('settings:set', { panelsLocked: !settings.panelsLocked }); renderLock(); });
+$('btn-lock').addEventListener('click', async () => { await saveSettings({ panelsLocked: !settings.panelsLocked }); renderLock(); });
 renderLock();
 for (const [id, edge, base] of [['left', 'right', 260], ['right', 'left', 300], ['rev', 'left', 360]]) {
   const r = resizable($(id), {
     edge, base, locked: () => !!settings.panelsLocked,
-    onDone: (w) => { api.invoke('settings:set', { panelWidths: { [id]: Math.round(w) } }).then((s) => { settings = s; }); },
+    onDone: (w) => saveSettings({ panelWidths: { [id]: Math.round(w) } }),
   });
   const w = settings.panelWidths?.[id];
   if (w) r.set(w);
@@ -977,7 +981,7 @@ document.addEventListener('pointerdown', (e) => {
 // ---- document operations ----------------------------------------------------------------
 
 function hasContent() {
-  return editor.blocks.length > 1 || editor.blocks[0].text !== '' || Object.values(session.doc.titlePage).some((v, i) => v && i !== 1);
+  return editor.blocks.length > 1 || editor.blocks[0].text !== '' || Object.entries(session.doc.titlePage).some(([k, v]) => v && k !== 'credit');
 }
 
 /** Make the current document safe to leave. Returns false if the user cancelled. */
@@ -1015,7 +1019,7 @@ async function saveUntitled() {
   const dir = await api.invoke('path:default-dir');
   const cfg = await dialogs.setupDialog({ title: isProse() ? 'SAVE DOCUMENT' : 'SAVE SCREENPLAY', name: (session.doc.titlePage.title || (isProse() ? 'Untitled' : 'Untitled Screenplay')).trim(), dir, backup: session.doc.settings.backup, allowUntitled: false });
   if (!cfg) return false;
-  const file = await newTarget(cfg, 'Choose another name or folder — STET never overwrites an existing screenplay from this dialog.');
+  const file = await newTarget(cfg, 'Choose another name or folder: STET never overwrites an existing screenplay from this dialog.');
   if (!file) return false;
   session.doc.settings.backup = cfg.backup;
   const r = await session.saveTo(file);
@@ -1078,7 +1082,7 @@ async function reopenLast(blank) {
     input.hold(false);
   }
   const opened = session.doc !== blank;
-  if (told) toast(opened ? `Opened “${(session.path || '').split(/[\\/]/).pop().replace(/\.stet$/i, '') || name}”` : `“${name}” could not be opened. Open Recent has the others.`, 2500);
+  if (told) toast(opened ? `Opened “${session.path ? session.name : name}”` : `“${name}” could not be opened. Open Recent has the others.`, 2500);
   return opened;
 }
 
@@ -1223,8 +1227,8 @@ async function importDocx(file = null) {
  *  it was made, saved by default in the same folder (with its own backups beside it): the one open now is
  *  left as it is, never replaced. */
 async function restoreFromBackups(ref, asNew = false) {
-  const name = asNew ? (ref.path || 'Untitled').split(/[\\/]/).pop().replace(/\.stet$/i, '') : session.name;
-  const v = await dialogs.backupsDialog(ref, asNew ? (ref.path || 'untitled').split(/[\\/]/).pop() : session.name, {
+  const name = asNew ? stetName(ref.path || 'Untitled') : session.name;
+  const v = await dialogs.backupsDialog(ref, name, {
     words: asNew ? null : editor.words,
     readWords: async (file) => { const r = await Session.readFile(file, 'backup:read'); return r.ok ? documentWords(r.doc.blocks) : null; },
     backupNow: () => (asNew ? Promise.resolve({ ok: false, error: 'This screenplay is not open.' }) : session.maybeBackup(true)),
@@ -1237,7 +1241,7 @@ async function restoreFromBackups(ref, asNew = false) {
   if (!asNew && !(await releaseCurrent())) return;
   const { doc } = r;
   const to = await chooseTarget({
-    title: 'RESTORE AS NEW SCREENPLAY', name: restoredName(name, v.time), dir: ref.path ? ref.path.replace(/[\\/][^\\/]*$/, '') : null, backup: doc.settings.backup, allowUntitled: false, ok: 'Restore',
+    title: 'RESTORE AS NEW SCREENPLAY', name: restoredName(name, v.time), dir: ref.path ? folderOf(ref.path) : null, backup: doc.settings.backup, allowUntitled: false, ok: 'Restore',
   }, 'Choose another name or folder: a restored backup never replaces a screenplay.');
   if (!to) return;
   doc.meta.id = uuid(); // (a screenplay of its own: its own recovery, statistics and backups)
@@ -1369,48 +1373,54 @@ async function exportBook() {
   const v = await dialogs.bookDialog(doc, lastBook);
   if (!v) return;
   lastBook = v;
-  const r = await api.invoke('export:pdf', { json: session.serialize(), options: { book: v, appVersion: info.version }, name: session.name + ' (Print)' });
-  if (r.canceled) return;
-  if (!r.ok) return dlg.alertBox('EXPORT FAILED', 'The PDF could not be written.', r.error);
+  await writePdf({ book: v }, session.name + ' (Print)');
 }
 
-async function exportPdf(options = lastPrintOpts) {
-  const r = await api.invoke('export:pdf', { json: session.serialize(), options: { ...options, appVersion: info.version }, name: session.name });
-  if (r.canceled) return;
-  if (!r.ok) return dlg.alertBox('EXPORT FAILED', 'The PDF could not be written.', r.error);
+const exportPdf = (options = lastPrintOpts) => writePdf(options, session.name);
+
+/** The PDF written where the writer says, and a word once it is there (a long one takes a moment). */
+async function writePdf(options, name) {
+  const r = await api.invoke('export:pdf', { json: session.serialize(), options: { ...options, appVersion: info.version }, name });
+  if (r.ok) toast(`Exported “${baseName(r.file)}”`);
+  else if (!r.canceled) dlg.alertBox('EXPORT FAILED', 'The PDF could not be written.', r.error);
 }
 
 // ---- commands -----------------------------------------------------------------------------------
 
+/** An edit made from the menus or the toolbar: the script redrawn at the caret, the keyboard on it. */
+function edited(reveal) { input.after(reveal); input.focus(); }
+/** A command that makes such an edit. */
+const edits = (fn) => () => { fn(); edited(); };
 // The paragraphs a selection touches (or the caret's).
 const selectedBlocks = () => (editor.hasSelection() ? editor._touched() : [editor.block]);
 const typeCmds = TYPES.map((t0, i) => ({
   id: 'type-' + t0, cat: 'Element', label: () => TYPE_LABEL[typesOf()[i]], keys: `Ctrl+${i + 1}`,
   checked: () => selectedBlocks().every((b) => b.type === typesOf()[i]),
-  run: () => { editor.applyType(typesOf()[i]); input.after(); input.focus(); },
+  run: edits(() => editor.applyType(typesOf()[i])),
 }));
 // A highlight with no selection covers the whole paragraph.
 function highlight(color) {
   if (!editor.hasSelection()) editor.setSel(pos(editor.caret.b, 0), pos(editor.caret.b, editor.block.text.length));
-  editor.highlight(color); input.after(); input.focus();
+  editor.highlight(color);
+  edited();
 }
 const alignCmds = ALIGN_CMDS.map((x) => ({
   id: 'align-' + x.a, cat: 'Format', label: x.label, keys: x.keys, checked: () => alignOf(editor.block) === x.a,
-  run: () => { editor.applyAlign(x.a); input.after(); input.focus(); },
+  run: edits(() => editor.applyAlign(x.a)),
 }));
 const hlCmds = HIGHLIGHT_COLORS.map((c, i) => ({ id: 'hl-' + c, cat: 'Format', label: `Highlight ${c}`, keys: `Alt+${i + 1}`, run: () => highlight(c) }));
 // With a selection a style toggles across it; without one it applies to what is typed next.
 const styleCmds = STYLE_CMDS.map((s) => ({
   id: 'style-' + s.k, cat: 'Format', label: s.label, keys: s.keys, checked: () => editor.styleActive(s.k),
-  run: () => { editor.toggleStyle(s.k); input.after(); input.focus(); },
+  run: edits(() => editor.toggleStyle(s.k)),
 }));
-styleCmds.push({ id: 'style-clear', cat: 'Format', label: 'Clear Formatting', keys: 'Ctrl+Shift+Space', run: () => { editor.clearStyles(); input.after(); input.focus(); } });
+styleCmds.push({ id: 'style-clear', cat: 'Format', label: 'Clear Formatting', keys: 'Ctrl+Shift+Space', run: edits(() => editor.clearStyles()) });
 
 // A submenu of commands: their names, shortcuts and ticks as the menu shows them.
 function subOf(ids) {
   return Promise.resolve(ids.map((id) => {
     const c = cmd.get(id);
-    return { pick: true, label: typeof c.label === 'function' ? c.label() : c.label, keys: cmd.keyText(id), current: !!(c.checked && c.checked()), disabled: !!(c.enabled && !c.enabled()), run: () => cmd.run(id) };
+    return { pick: true, label: cmd.labelOf(c), keys: cmd.keyText(id), current: !!(c.checked && c.checked()), disabled: !!(c.enabled && !c.enabled()), run: () => cmd.run(id) };
   }));
 }
 // A submenu of choices, the one in effect ticked.
@@ -1501,9 +1511,9 @@ cmd.register([
   { id: 'export-pdf', cat: 'File', label: 'Export PDF…', keys: 'Ctrl+Shift+E', global: true, run: () => exportPdf() },
   { id: 'export-book', cat: 'File', label: 'Export Book for Print…', enabled: () => isProse(), run: exportBook },
   { id: 'prefs', cat: 'File', label: 'Preferences…', keys: 'Ctrl+,', global: true, run: async () => {
-    const v = await dialogs.preferencesDialog(settings, session.doc, focus.on);
+    const v = await dialogs.preferencesDialog(settings, session.doc, { focusOn: focus.on, usualDir: info.defaultDir });
     if (!v) return;
-    settings = await api.invoke('settings:set', v.app);
+    await saveSettings(v.app);
     refreshTheme();
     session.autosave = settings.autosave; session.autosaveDelay = settings.autosaveDelayMs;
     const spacingChanged = v.doc.sceneSpacing !== session.doc.settings.sceneSpacing;
@@ -1516,19 +1526,19 @@ cmd.register([
     if (v.keys) cmd.run('keys');
   } },
 
-  { id: 'undo', cat: 'Edit', label: 'Undo', display: 'Ctrl+Z', run: () => { editor.undo(); input.after(); input.focus(); } },
-  { id: 'redo', cat: 'Edit', label: 'Redo', display: MAC ? 'Ctrl+Shift+Z' : 'Ctrl+Y', run: () => { editor.redo(); input.after(); input.focus(); } },
+  { id: 'undo', cat: 'Edit', label: 'Undo', display: 'Ctrl+Z', run: edits(() => editor.undo()) },
+  { id: 'redo', cat: 'Edit', label: 'Redo', display: MAC ? 'Ctrl+Shift+Z' : 'Ctrl+Y', run: edits(() => editor.redo()) },
   { id: 'cut', cat: 'Edit', label: 'Cut', display: 'Ctrl+X', run: () => { input.focus(); document.execCommand('cut'); } },
   { id: 'copy', cat: 'Edit', label: 'Copy', display: 'Ctrl+C', run: () => { input.focus(); document.execCommand('copy'); } },
   { id: 'paste', cat: 'Edit', label: 'Paste', display: 'Ctrl+V', run: () => { input.focus(); document.execCommand('paste'); } },
-  { id: 'select-all', cat: 'Edit', label: 'Select All', display: 'Ctrl+A', run: () => { editor.selectAll(); input.after(); input.focus(); } },
+  { id: 'select-all', cat: 'Edit', label: 'Select All', display: 'Ctrl+A', run: edits(() => editor.selectAll()) },
   { id: 'find', cat: 'Edit', label: () => (find.open ? 'Close Find' : 'Find…'), keys: 'Ctrl+F', global: true, run: () => (find.open ? find.close() : find.show(false)) },
   { id: 'replace', cat: 'Edit', label: 'Find & Replace…', keys: 'Ctrl+H', global: true, run: () => find.show(true) },
   { id: 'find-next', cat: 'Edit', label: 'Find Next', keys: 'F3', global: true, run: () => { if (!find.open) find.show(); else find.next(1); } },
   { id: 'find-prev', cat: 'Edit', label: 'Find Previous', keys: 'Shift+F3', global: true, run: () => { if (!find.open) find.show(); else find.next(-1); } },
 
   ...typeCmds,
-  { id: 'type-cycle', cat: 'Element', label: 'Next Element Type', display: 'Tab', run: () => { editor.tab(false); input.after(); input.focus(); } },
+  { id: 'type-cycle', cat: 'Element', label: 'Next Element Type', display: 'Tab', run: edits(() => editor.tab(false)) },
 
   ...styleCmds,
   ...alignCmds,
@@ -1538,7 +1548,7 @@ cmd.register([
   { id: 'note-next', cat: 'Format', label: 'Next Note', keys: 'F8', global: true, run: () => stepNote(1) },
   { id: 'note-prev', cat: 'Format', label: 'Previous Note', keys: 'Shift+F8', global: true, run: () => stepNote(-1) },
   // Format's submenus: each groups commands above (their shortcuts shown) or the prose settings.
-  { id: 'fmt-style', cat: 'Format', label: 'Text Style', hidden: true, sub: () => subOf([...styleCmds.map((c) => c.id)]) },
+  { id: 'fmt-style', cat: 'Format', label: 'Text Style', hidden: true, sub: () => subOf(styleCmds.map((c) => c.id)) },
   { id: 'fmt-align', cat: 'Format', label: 'Alignment', hidden: true, sub: () => subOf(alignCmds.map((c) => c.id)) },
   { id: 'fmt-hl', cat: 'Format', label: 'Highlight', hidden: true, sub: () => subOf([...hlCmds.map((c) => c.id), 'hl-none']) },
   { id: 'fmt-notes', cat: 'Format', label: 'Notes', hidden: true, sub: () => subOf(['note-add', 'note-next', 'note-prev']) },
@@ -1564,27 +1574,26 @@ cmd.register([
   { id: 'theme-dark', cat: 'View', label: 'Dark Mode (manual)', run: () => setManualTheme('dark') },
   { id: 'theme-auto', cat: 'View', label: () => (schedule().enabled ? 'Turn Off Automatic Theme' : 'Turn On Automatic Theme'), run: () => setAutoTheme(!schedule().enabled) },
   { id: 'theme-schedule', cat: 'View', label: 'Theme Schedule…', run: editSchedule },
-  { id: 'zoom-in', cat: 'View', label: 'Zoom In', keys: ['Ctrl+=', 'Ctrl+Shift+='], global: true, run: () => { view.setZoom(stepZoom(view.z, 1)); renderZoom(); persistZoom(); } },
-  { id: 'zoom-out', cat: 'View', label: 'Zoom Out', keys: 'Ctrl+-', global: true, run: () => { view.setZoom(stepZoom(view.z, -1)); renderZoom(); persistZoom(); } },
-  { id: 'zoom-reset', cat: 'View', label: 'Actual Size (100%)', keys: 'Ctrl+0', global: true, run: () => { view.setZoom(1); renderZoom(); persistZoom(); } },
+  { id: 'zoom-in', cat: 'View', label: 'Zoom In', keys: ['Ctrl+=', 'Ctrl+Shift+='], global: true, run: () => zoomTo(stepZoom(view.z, 1)) },
+  { id: 'zoom-out', cat: 'View', label: 'Zoom Out', keys: 'Ctrl+-', global: true, run: () => zoomTo(stepZoom(view.z, -1)) },
+  { id: 'zoom-reset', cat: 'View', label: 'Actual Size (100%)', keys: 'Ctrl+0', global: true, run: () => zoomTo(1) },
   { id: 'panel-scenes', cat: 'View', label: () => (isOpen($('left')) ? 'Hide Scene Navigator' : 'Show Scene Navigator'), keys: 'Ctrl+\\', global: true, run: () => showPanel('scenes') },
   { id: 'panel-notes', cat: 'View', label: () => (isOpen($('right')) ? 'Hide Notes Panel' : 'Show Notes Panel'), keys: 'Ctrl+Shift+\\', global: true, run: () => showPanel('notes') },
   { id: 'toolbar', cat: 'View', label: () => (isOpen($('elbar')) ? 'Hide Toolbar' : 'Show Toolbar'), run: () => showToolbar(!isOpen($('elbar'))) },
   { id: 'focus', cat: 'View', label: () => (focus.on ? 'Leave Focus Mode' : 'Enter Focus Mode'), keys: 'F11', global: true, run: () => focus.toggle() },
   { id: 'timeline', cat: 'View', label: () => (timeline.visible ? 'Hide Timeline' : 'Show Timeline'), keys: 'Ctrl+Shift+T', global: true, run: () => timeline.show() },
   { id: 'companion', cat: 'View', label: () => (dino && dino.enabled ? 'Hide Writing Companion' : 'Show Writing Companion'), run: () => { dino.setEnabled(!dino.enabled); api.invoke('settings:set', { companion: dino.enabled }); } },
-  { id: 'focus-dino', cat: 'View', label: () => (settings.focusDino === true ? 'Hide Writing Companion in Focus Mode' : 'Show Writing Companion in Focus Mode'), run: async () => { const on = settings.focusDino !== true; document.documentElement.classList.toggle('focus-dino', on); settings = await api.invoke('settings:set', { focusDino: on }); dino.place(); } },
-  { id: 'note-lines', cat: 'View', label: () => (document.body.classList.contains('no-note-lines') ? 'Show Note Underlines' : 'Hide Note Underlines'), run: async () => { const on = document.body.classList.toggle('no-note-lines'); settings = await api.invoke('settings:set', { noteLines: !on }); } },
+  { id: 'focus-dino', cat: 'View', label: () => (settings.focusDino === true ? 'Hide Writing Companion in Focus Mode' : 'Show Writing Companion in Focus Mode'), run: async () => { const on = settings.focusDino !== true; document.documentElement.classList.toggle('focus-dino', on); await saveSettings({ focusDino: on }); dino.place(); } },
+  { id: 'note-lines', cat: 'View', label: () => (document.body.classList.contains('no-note-lines') ? 'Show Note Underlines' : 'Hide Note Underlines'), run: async () => { const on = document.body.classList.toggle('no-note-lines'); await saveSettings({ noteLines: !on }); } },
   { id: 'title-toggle', cat: 'View', label: () => (view.showTitle ? 'Hide Title Page' : 'Show Title Page'), run: () => setTitlePage(!view.showTitle) },
   { id: 'title-edit', cat: 'View', label: 'Edit Title Page', run: () => { setTitlePage(true); if (view.scroller.scrollTop) { view.scroller.scrollTop = 0; view.frame(); } setTimeout(() => { const f = document.querySelector('.tp-f'); if (f) f.focus({ preventScroll: !!view.slide }); }, 30); } },
   { id: 'goto-page', cat: 'View', label: 'Go to Page…', keys: 'Ctrl+G', global: true, run: async () => {
     const v = await dlg.prompt('GO TO PAGE', `Page (1–${view.pages.length})`, String(view.currentPage() + 1));
     const n = parseInt(v, 10);
     if (!n) return;
-    const p = view.pages[Math.max(0, Math.min(view.pages.length - 1, n - 1))];
-    const it = p.items[0];
-    jump(it ? pos(it.bi, 0) : pos(p.startBi, 0));
-    view.scrollToPage(Math.max(0, Math.min(view.pages.length - 1, n - 1)));
+    const i = Math.max(0, Math.min(view.pages.length - 1, n - 1)), p = view.pages[i];
+    jump(pos(p.items[0]?.bi ?? p.startBi, 0));
+    view.scrollToPage(i);
   } },
   { id: 'scene-next', cat: 'View', label: 'Next Scene', keys: 'Alt+ArrowDown', run: () => sceneStep(1) },
   { id: 'scene-prev', cat: 'View', label: 'Previous Scene', keys: 'Alt+ArrowUp', run: () => sceneStep(-1) },
@@ -1595,7 +1604,7 @@ cmd.register([
       summary: (offset) => writing.summary(settings.goals, offset),
       words: () => editor.words,
       notice: () => writing.notice || (writing.readOnly ? 'Statistics are read-only in this version.' : null),
-      saveGoals: async (goals) => { settings = await api.invoke('settings:set', { goals }); renderGoal(); },
+      saveGoals: async (goals) => { await saveSettings({ goals }); renderGoal(); },
       reset: async () => { const r = await writing.reset(); renderGoal(); return r; },
     });
   } },
@@ -1616,7 +1625,7 @@ cmd.register([
 
   { id: 'keys', cat: 'Help', label: 'Keyboard Shortcuts', keys: 'F1', global: true, run: () => dialogs.shortcutsDialog({
     cmds: cmd.all(), keymap: cmd.keymap,
-    save: (shortcuts) => { cmd.changed(); api.invoke('settings:set', { shortcuts: null }).then(() => api.invoke('settings:set', { shortcuts })).then((v) => { settings = v; }); },
+    save: (shortcuts) => { cmd.changed(); api.invoke('settings:set', { shortcuts: null }).then(() => saveSettings({ shortcuts })); },
   }) },
   { id: 'changelog', cat: 'Help', label: 'Changelog', run: async () => dialogs.changelogDialog(await api.invoke('app:changelog'), info.version) },
   { id: 'check-updates', cat: 'Help', label: 'Check for Updates…', run: () => updates.check(true) },
@@ -1695,7 +1704,7 @@ api.on('app:before-close', async () => {
 const updates = initUpdates({
   api, button: $('st-update'), prepareQuit,
   getSettings: () => settings,
-  saveSettings: async (patch) => { settings = await api.invoke('settings:set', patch); },
+  saveSettings,
 });
 api.on('app:open-file', async (file) => { await stopPerfProbe(); openPath(file); });
 api.on('app:fullscreen', (on) => { document.documentElement.classList.toggle('fullscreen', on); fitTitle(); focus.fullscreenChanged(on); }); // a Mac hides its window buttons
@@ -1720,10 +1729,8 @@ if (settings.zoom && settings.zoom !== 1) view.setZoom(settings.zoom);
 renderZoom();
 if (settings.toolbar === false) { $('elbar').hidden = true; $('elbar').dataset.open = '0'; }
 if (settings.panels?.scenes) showPanel('scenes', true);
-editor.tabTypes = Array.isArray(settings.tabTypes) && settings.tabTypes.length && settings.tabTypes.length < TYPES.length ? TYPES.filter((t) => settings.tabTypes.includes(t)) : null;
-editor.proseTabTypes = Array.isArray(settings.proseTabTypes) && settings.proseTabTypes.length ? typesOf('prose').filter((t) => settings.proseTabTypes.includes(t)) : null;
-if (editor.proseTabTypes && (!editor.proseTabTypes.length || editor.proseTabTypes.length === typesOf('prose').length)) editor.proseTabTypes = null;
-if (editor.tabTypes && !editor.tabTypes.length) editor.tabTypes = null;
+editor.tabTypes = cycleOf(settings.tabTypes, TYPES);
+editor.proseTabTypes = cycleOf(settings.proseTabTypes, typesOf('prose'));
 renderMode();
 if (document.fonts) document.fonts.ready.then(renderTabTypes);
 // The writing companion above TODAY: fed by trackWords() and the TODAY numbers.
@@ -1783,7 +1790,7 @@ if (!info.e2e && !info.perf && !info.shot && settings.betaNotice !== info.versio
         dlg.h('p', { class: 'fine' }, 'It is provided "as is", without warranty of any kind. You use it at your own risk: its author is not liable for any loss of work, data or any other damage arising from its use.')),
       buttons: [{ label: 'I understand', value: true, primary: true }],
     });
-    settings = await api.invoke('settings:set', { betaNotice: info.version });
+    await saveSettings({ betaNotice: info.version });
   }, 450);
 }
 if (info.run) setTimeout(() => cmd.run(info.run), 300);

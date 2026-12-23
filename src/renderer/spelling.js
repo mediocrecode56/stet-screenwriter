@@ -196,21 +196,16 @@ export class Spelling {
 
   /** Words never flagged: in the dictionary, ignored in this script, the cast and the names in it. */
   skipped() {
-    const dict = this.getSettings().dictionary || [], ign = (this.session.doc.revision && this.session.doc.revision.ignored) || [];
+    const dict = this.getSettings().dictionary || [], ign = this.session.doc.revision?.ignored || [];
     const key = `${this.session.doc.meta.id}|${this.ed.rev}|${dict.join('')}|${ign.map((x) => x.text).join('')}`; // (looked at on every move of the caret: kept until something changes, a word swapped for another included)
     if (this.skip && this.skip.key === key) return this.skip.set;
     const s = new Set(dict.map(normalize));
     for (const x of ign) if (x.category === 'spelling') s.add(normalize(x.text));
     for (const n of this.ed.characterNames()) for (const w of n.split(/\s+/)) s.add(w.toLowerCase());
-    for (const b of this.ed.blocks) if (SPELLED.has(b.type)) for (const n of this.namesOf(b)) s.add(n);
+    for (const b of this.ed.blocks) if (SPELLED.has(b.type)) for (const n of this.nameCache.get(b)) s.add(n);
     this.nameCache.keep(this.ed.blocks);
     this.skip = { key, set: s };
     return s;
-  }
-
-  /** The names in a paragraph, worked out once for each (a paragraph is replaced whenever it changes). */
-  namesOf(b) {
-    return this.nameCache.get(b);
   }
 
   /** The flagged word at offset o of block b. */
@@ -409,7 +404,7 @@ export class Spelling {
   }
 
   /** The words ignored in this script (the revision keeps its own ignores in the same list). */
-  ignored() { return ((this.session.doc.revision && this.session.doc.revision.ignored) || []).filter((x) => x.category === 'spelling'); }
+  ignored() { return (this.session.doc.revision?.ignored || []).filter((x) => x.category === 'spelling'); }
 
   /** Add a Language: the common languages, an installed one chosen at once, any other downloaded. */
   languageItems() {

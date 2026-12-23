@@ -9,7 +9,7 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
   const files = new Map(); // id -> { id, name, mimeType, parents, bytes, modifiedTime, trashed, appProperties }
   const tokens = new Set(), refresh = new Set();
   const log = [];
-  let failNext = [], seq = 0, deniedAuth = false, cutNext = null;
+  let failNext = [], seq = 0, deniedAuth = false, cutNext = null, pageOf = 0;
   const md5 = (b) => crypto.createHash('md5').update(b).digest('hex');
   const meta = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, md5Checksum: f.bytes ? md5(f.bytes) : undefined, createdTime: f.createdTime || f.modifiedTime, modifiedTime: f.modifiedTime, trashed: !!f.trashed, parents: f.parents || [] });
   const touch = (f) => { f.modifiedTime = new Date(Date.now() + seq++).toISOString(); };
@@ -74,7 +74,8 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
       if (/mimeType!='application\/vnd.google-apps.folder'/.test(qy)) list = list.filter((f) => f.mimeType !== 'application/vnd.google-apps.folder');
       if (parents.length) list = list.filter((f) => (f.parents || []).some((p) => parents.includes(p)));
       list.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
-      return send(res, 200, { files: list.map(meta) });
+      const from = Number(u.searchParams.get('pageToken') || 0), to = pageOf ? from + pageOf : list.length;
+      return send(res, 200, { files: list.slice(from, to).map(meta), ...(to < list.length && { nextPageToken: String(to) }) });
     }
     if (u.pathname === '/drive/v3/files' && req.method === 'POST') {
       const m = JSON.parse(body.toString());
@@ -141,6 +142,8 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
     fail: (...statuses) => { failNext = statuses; },
     /** The next request of this method whose path matches is carried out, but its answer is cut off midway. */
     cut: (method, path) => { cutNext = [method, path]; },
+    /** Lists answered `n` files at a time (0: whole). */
+    pageOf: (n) => { pageOf = n; },
     deny: (on = true) => { deniedAuth = on; },
     /** Another computer saves a new version. */
     edit: (id, bytes) => { const f = files.get(id); f.bytes = bytes; touch(f); },

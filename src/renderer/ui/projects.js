@@ -14,7 +14,7 @@ import { editName } from './editname.js';
 import { arm } from './arm.js';
 import { menuAt, popup } from './commands.js';
 import { STATE_TEXT, cloudMarkup } from './cloud.js';
-import { ago } from '../../core/when.js';
+import { ago, dateText } from '../../core/when.js';
 import { MAC, BIN } from '../../core/keys.js';
 import { lineIcon, CROSS, FOLDER, TRASH } from './icons.js';
 import { viewOf, chainOf, pinsOf, kindOf, whereOf, COLUMNS, COL_WIDTH, COL_MIN, COL_MAX, MAX_NAME } from '../../core/projects.js';
@@ -46,7 +46,6 @@ const I = {
 // The columns: their headings, and which way each sorts first (names from A, dates from the newest).
 const HEAD = { name: 'NAME', kind: 'TYPE', where: 'LOCATION', created: 'CREATED', modified: 'LAST MODIFIED' };
 const FIRST_UP = new Set(['name', 'kind', 'where']);
-const date = (t) => (t ? new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const DRIVE_BIN = 'Google Drive’s Bin';
 
 /**
@@ -192,7 +191,7 @@ export async function projectManager(app) {
         h('span', { class: 'pm-fi', html: f ? I.folder : I.all }), h('span', { class: 'pm-fn' }, name), h('span', { class: 'pm-fc' }, n ? String(n) : ''));
       if (f) {
         const del = h('button', { class: 'ra pm-fdel', title: 'Delete the folder (its projects stay, one level up)', 'aria-label': `Delete folder ${name}`, html: I.forget });
-        del.addEventListener('click', (e) => { e.stopPropagation(); arm(del, () => removeFolder(id), { icon: I.trash, title: 'Press again to delete the folder (its projects are kept)' }); });
+        del.addEventListener('click', (e) => { e.stopPropagation(); armFolder(del, id); });
         r.appendChild(del);
         r.draggable = true;
         r.addEventListener('dragstart', (e) => { dragging = { folder: id }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', name); r.classList.add('dragging'); });
@@ -257,7 +256,7 @@ export async function projectManager(app) {
         h('span', { class: 'pm-name pm-c-name' }, h('span', { class: 'pm-label', title: p.title && p.title !== p.name ? `${p.name} (title: ${p.title})` : p.name }, p.name), cur ? h('span', { class: 'pm-tag cur' }, 'OPEN') : null),
         h('span', { class: 'pm-kind pm-c-kind' }, kindOf(p)),
         h('span', { class: 'pm-where pm-c-where hint', title: p.path || '' }, p.folder && folder === 'all' ? h('span', { class: 'pm-in' }, names.get(p.folder)) : null, whereOf(p)),
-        h('span', { class: 'pm-made pm-c-created', title: p.created ? new Date(p.created).toLocaleString() : '' }, here ? date(p.created) : ''),
+        h('span', { class: 'pm-made pm-c-created', title: p.created ? new Date(p.created).toLocaleString() : '' }, here && p.created ? dateText(p.created) : ''),
         h('span', { class: 'pm-when pm-c-modified', title: p.modified ? new Date(p.modified).toLocaleString() : '' }, here ? (p.modified ? ago(p.modified) : '') : 'missing'),
         acts);
       row.addEventListener('click', (e) => { if (e.target.closest('[contenteditable="plaintext-only"]')) return; chosen = p.key; markChosen(); list.focus({ preventScroll: true }); });
@@ -358,9 +357,11 @@ export async function projectManager(app) {
       { label: 'Rename', run: () => renameFolder(id, side.querySelector(`[data-f="${CSS.escape(id)}"] .pm-fn`)) },
       { label: 'Move to the Top', disabled: !f?.parent, run: () => act('projects:folder-move', id, null) },
       '-',
-      { label: 'Delete Folder', run: () => { const b = side.querySelector(`[data-f="${CSS.escape(id)}"] .pm-fdel`); if (b) arm(b, () => removeFolder(id), { icon: I.trash, title: 'Press again to delete the folder (its projects are kept)' }); } },
+      { label: 'Delete Folder', run: () => { const b = side.querySelector(`[data-f="${CSS.escape(id)}"] .pm-fdel`); if (b) armFolder(b, id); } },
     ]);
   }
+
+  function armFolder(btn, id) { arm(btn, () => removeFolder(id), { icon: I.trash, title: 'Press again to delete the folder (its projects are kept)' }); }
 
   // Delete on the list: the bin armed on the row, as its menu does (Delete again moves it there).
   function binKey(p) {

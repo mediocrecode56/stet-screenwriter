@@ -320,3 +320,28 @@ test('a Project Manager folder whose answer is cut off is made once; without ids
   assert.ok(g.files.has(e.link(other).id));
   e.stop();
 });
+
+test('closing: what waits is sent, and what Drive answered is on the disk before STET goes', async () => {
+  const { JsonStore } = await import('../../src/main/store.js');
+  const at = path.join(dir, 'drive-close.json');
+  const d = make({ store: new JsonStore(at, { links: {} }), timing: { quiet: 60000, maxWait: 60000, poll: 1e9, focusGap: 0, backoff: 20, backoffMax: 80, signIn: 3000 } });
+  await connect(d);
+  const file = await screenplay('Closing', 'the last words');
+  d.saved(file);
+  await d.close(4000);
+  const link = JSON.parse(await fs.readFile(at, 'utf8')).links[fileKey(file)];
+  assert.ok(link, 'the link is written');
+  assert.equal(await textOf(g.files.get(link.id).bytes), 'the last words');
+});
+
+test('a Drive folder longer than one of Google’s pages is listed whole', async () => {
+  const d = make();
+  await connect(d);
+  for (const n of ['Long 1', 'Long 2', 'Long 3']) { d.saved(await screenplay(n, n)); await d.flushAll(); }
+  g.pageOf(2);
+  const r = await d.list();
+  g.pageOf(0);
+  assert.ok(r.ok, r.error);
+  for (const n of ['Long 1', 'Long 2', 'Long 3']) assert.ok(r.files.some((f) => f.name === n), n);
+  d.stop();
+});

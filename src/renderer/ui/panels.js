@@ -2,16 +2,18 @@
 // Both refresh lazily (on idle after edits) and only while visible.
 
 import { pageOf, linesOf } from '../../core/layout.js';
-import { isOpen, reducedMotion, DUR_PANEL, EASE_IN_OUT, EASE_OUT } from './motion.js';
+import { isOpen, reducedMotion, foldAway, EASE_OUT } from './motion.js';
 import { arm } from './arm.js';
 import { lineIndexOf } from '../../core/nav.js';
 import { pos } from '../../core/editor.js';
-import { esc, h as el } from './dialog.js';
+import { esc, h as el, pressed } from './dialog.js';
+import { binIcon, crossIcon } from './icons.js';
 import { editName } from './editname.js';
 import { keyText, popup } from './commands.js';
 import { rulerLabel, formatTime, readingLabel } from '../../core/timeline.js';
 import { dialogueWords, wordsPerMinute } from '../../core/text.js';
 import { HIGHLIGHT_COLORS } from '../../core/model.js';
+import { daysAgo, dateText, timeText } from '../../core/when.js';
 
 // Scroll a panel's list (only the list) so a row is in view. scrollIntoView would also scroll the
 // panel's own frame, which is offscreen while it slides in, and break the slide.
@@ -148,9 +150,7 @@ export class ScenePanel {
   }
 }
 
-const TRASH_ICON = '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3h8M4.5 3V1.8h3V3M3 3l.6 7.2h4.8L9 3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
 const PIN_ICON = '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path class="head" d="M4.2 1.4h3.6l-.5 3.3 1.9 1.8v.9H2.8v-.9l1.9-1.8z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/><path d="M6 7.4v3.4" stroke="currentColor" stroke-width="1.2"/></svg>';
-const X_ICON = '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
 const NOTE_COLORS = [...HIGHLIGHT_COLORS, null]; // (as in the toolbar: the colours, then none)
 
 export class NotesPanel {
@@ -165,8 +165,8 @@ export class NotesPanel {
     const head = host.querySelector('.panel-head');
     this.filterBtn = head.querySelector('#notes-filter');
     this.clearBtn = head.querySelector('#notes-clear');
-    for (const b of [this.filterBtn, this.clearBtn]) b.addEventListener('mousedown', (e) => e.preventDefault()); // (the script keeps the keyboard)
-    this.filterBtn.addEventListener('mousedown', (e) => { if (e.button === 0) popup(this.filterBtn, () => this.filterItems()); });
+    pressed(this.filterBtn, () => popup(this.filterBtn, () => this.filterItems()));
+    this.clearBtn.addEventListener('mousedown', (e) => e.preventDefault()); // (the script keeps the keyboard)
     this.clearBtn.addEventListener('click', () => arm(this.clearBtn, () => this.clearAll(), { title: 'Press again to delete every note listed' }));
     this.renderFilter();
     list.addEventListener('mousedown', (e) => {
@@ -183,13 +183,11 @@ export class NotesPanel {
         this.select(note.dataset.id, true); return;
       }
       e.preventDefault(); // (a note being written keeps the focus)
-      const id = note.dataset.id;
-      // Delete takes a second press (ui/arm.js), shown by an X that waits, with no countdown, until a
-      // press lands elsewhere; then the note folds away.
-      if (btn.dataset.x === 'del') arm(btn, () => this.fold(id), { icon: X_ICON, title: 'Press again to delete this note' });
-      else if (btn.dataset.x === 'pin') this.pin(id);
-      else if (btn.dataset.x === 'col') this.pick(btn.closest('.note').classList.contains('picking') ? null : id);
-      else if (btn.dataset.sw != null) { this.setColor(id, btn.dataset.sw || null); this.pick(null); }
+      this.act(note, btn);
+    });
+    list.addEventListener('click', (e) => { // (from the keyboard)
+      const btn = !e.detail && e.target.closest('button');
+      if (btn) this.act(btn.closest('.note'), btn);
     });
     // The swatches close on a press anywhere else, or Esc.
     addEventListener('mousedown', (e) => { if (!e.target.closest?.('.nsws, [data-x="col"]')) this.pick(null); }, true);
@@ -361,14 +359,14 @@ export class NotesPanel {
       const pg = pageOf(this.view.pages, a.b, lineIndexOf(linesOf(b), a.s)) + 1, sc = this.sceneOf(scenes, a.b);
       const scene = sc ? sc.text.trim() || `Scene ${sc.n}` : 'Before the first scene';
       // When: the time if it was today, else the day (both in full on the pointer).
-      const d = c.modified ? new Date(c.modified) : null, today = d && d.toDateString() === new Date().toDateString();
-      const when = d ? d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric' }) : '';
-      const whenFull = d ? d.toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+      const at = c.modified, today = at && daysAgo(at) === 0;
+      const when = !at ? '' : today ? timeText(at) : dateText(at, false);
+      const whenFull = at ? `${dateText(at)}, ${timeText(at)}` : '';
       // A card: the scene it is in and when it was written (and, on the pointer, its colour, pin and
       // bin), the passage it is about, then the note itself.
       const sws = NOTE_COLORS.map((k) => `<button class="nsw" data-sw="${k || ''}" title="${k ? 'Mark ' + k : 'No colour'}" aria-label="${k || 'no colour'}"><span class="sw ${k || 'none'}"></span></button>`).join('');
       h += `<div class="note${a.id === this.view.activeComment ? ' cur' : ''}${color ? ' c-' + color : ''}${c.pinned ? ' pinned' : ''}" data-id="${esc(a.id)}">
-        <div class="nh"><span class="sc" title="${esc(scene)} · page ${pg}">${esc(scene)}</span><span class="when" title="${esc(whenFull)}">${esc(when)}</span><span class="nacts"><span class="nsws">${sws}</span><button class="nb ncol" data-x="col" title="Colour" aria-label="Colour"><i></i></button><button class="nb npin" data-x="pin" title="${c.pinned ? 'Unpin' : 'Pin to the top'}" aria-label="${c.pinned ? 'Unpin' : 'Pin'}">${PIN_ICON}</button><button class="nb ndel" data-x="del" title="Delete this note (press twice)" aria-label="Delete">${TRASH_ICON}</button></span></div>
+        <div class="nh"><span class="sc" title="${esc(scene)} · page ${pg}">${esc(scene)}</span><span class="when" title="${esc(whenFull)}">${esc(when)}</span><span class="nacts"><span class="nsws">${sws}</span><button class="nb ncol" data-x="col" title="Colour" aria-label="Colour"><i></i></button><button class="nb npin" data-x="pin" title="${c.pinned ? 'Unpin' : 'Pin to the top'}" aria-label="${c.pinned ? 'Unpin' : 'Pin'}">${PIN_ICON}</button><button class="nb ndel" data-x="del" title="Delete this note (press twice)" aria-label="Delete">${binIcon(14)}</button></span></div>
         <div class="q" dir="auto" title="Go to the passage">${esc(quote.slice(0, 160))}</div>
         <textarea spellcheck="true" dir="auto" placeholder="Write a note…">${esc(c.text)}</textarea>
       </div>`;
@@ -384,6 +382,16 @@ export class NotesPanel {
   }
 
   card(id) { return this.list.querySelector(`.note[data-id="${CSS.escape(id)}"]`); }
+
+  /** One of a note's own buttons pressed. Delete takes a second press (ui/arm.js), shown by an X that
+   *  waits, with no countdown, until a press lands elsewhere; then the note folds away. */
+  act(note, btn) {
+    const id = note.dataset.id, { x, sw } = btn.dataset;
+    if (x === 'del') arm(btn, () => this.fold(id), { icon: crossIcon(14), title: 'Press again to delete this note' });
+    else if (x === 'pin') this.pin(id);
+    else if (x === 'col') this.pick(note.classList.contains('picking') ? null : id);
+    else if (sw != null) { this.setColor(id, sw || null); this.pick(null); }
+  }
 
   /** Show the colour swatches on note `id` (null: on none). */
   pick(id) {
@@ -449,16 +457,7 @@ export class NotesPanel {
   }
 
   /** The note folds shut, then goes (its passage keeps its text; only the note is removed). */
-  fold(id) {
-    const n = this.card(id);
-    if (!n || reducedMotion()) return this.remove(id);
-    n.style.pointerEvents = 'none';
-    const a = n.animate([{ height: n.offsetHeight + 'px', opacity: 1 }, { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }], { duration: DUR_PANEL, easing: EASE_IN_OUT, fill: 'forwards' });
-    let done = false;
-    const go = () => { if (done) return; done = true; this.remove(id); };
-    a.onfinish = go;
-    setTimeout(go, DUR_PANEL + 80); // (a background window doesn't run animations)
-  }
+  fold(id) { foldAway(this.card(id), () => this.remove(id)); }
 
   remove(id) {
     this.ed.detachComment(id); // (its colour, the highlight on its passage, goes with it)

@@ -87,5 +87,7 @@ test('names', () => {
   assert.equal(fileName('My Script'), 'My Script.stet');
   assert.equal(fileName('My Script.stet'), 'My Script.stet');
   assert.equal(baseName('Draft.FDX'), 'Draft');
+  assert.equal(fileName('Act 1/2: who?', 'pdf'), 'Act 12 who.pdf', 'nothing a file name may not hold');
+  assert.equal(fileName('???'), 'Untitled.stet');
   assert.equal(baseName(''), 'Untitled');
 });

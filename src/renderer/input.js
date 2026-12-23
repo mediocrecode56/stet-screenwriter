@@ -13,6 +13,9 @@ import { suggestCue } from '../core/cast.js';
 import { cleanFragment } from '../core/clipfragment.js';
 import { notesOf, adoptNotes } from '../core/clipnotes.js';
 
+/** The end of the last element. */
+const endOf = (blocks) => pos(blocks.length - 1, blocks[blocks.length - 1].text.length);
+
 export class Input {
   constructor({ textarea, view, editor, onCommandKey, onCommentClick }) {
     this.ta = textarea;
@@ -175,7 +178,9 @@ export class Input {
     if (g && !mod && !e.altKey) {
       if (k === 'Escape') { e.preventDefault(); return; }
       if ((k === 'Tab' || k === 'ArrowRight') && !e.shiftKey) {
-        ed.insertText(g.text); this.cueDone(); this.goalCol = null; this.after(); e.preventDefault(); return;
+        ed.insertText(g.text);
+        this.cueDone();
+        return this.edited(e);
       }
       if (k === 'Enter' && !e.shiftKey) ed.insertText(g.text);
     }
@@ -204,7 +209,7 @@ export class Input {
       case 'ArrowDown': {
         if (e.altKey) return; // scene navigation is a command
         const dir = k === 'ArrowUp' ? -1 : 1;
-        if (edge) { const lb = ed.blocks.length - 1; move = dir < 0 ? pos(0, 0) : pos(lb, ed.blocks[lb].text.length); break; }
+        if (edge) { move = dir < 0 ? pos(0, 0) : endOf(ed.blocks); break; }
         if (word) { move = this.paragraphMove(p, dir); break; }
         if (this.goalCol == null) this.goalCol = nav.columnOf(ed.blocks, p);
         move = nav.vertical(ed.blocks, p, dir, this.goalCol);
@@ -212,32 +217,31 @@ export class Input {
         break;
       }
       case 'Home': move = word ? pos(0, 0) : nav.lineHome(ed.blocks, p); break;
-      case 'End': {
-        const lb = ed.blocks.length - 1;
-        move = word ? pos(lb, ed.blocks[lb].text.length) : nav.lineEnd(ed.blocks, p);
-        break;
-      }
+      case 'End': move = word ? endOf(ed.blocks) : nav.lineEnd(ed.blocks, p); break;
       case 'PageUp':
       case 'PageDown': move = this.pageMove(k === 'PageUp' ? -1 : 1); keepGoal = true; break;
       case 'Backspace':
         if (edge && !ed.hasSelection()) ed.setSel(nav.lineHome(ed.blocks, p), p);
-        ed.backspace(word); this.goalCol = null; this.after(); e.preventDefault(); return;
+        ed.backspace(word);
+        return this.edited(e);
       case 'Delete':
         if (edge && !ed.hasSelection()) ed.setSel(p, nav.lineEnd(ed.blocks, p));
-        ed.deleteForward(word); this.goalCol = null; this.after(); e.preventDefault(); return;
+        ed.deleteForward(word);
+        return this.edited(e);
       case 'Enter':
         if (mod) return;
         if (ext) ed.softBreak(); else { this.cueDone(); ed.enter(); }
-        this.goalCol = null; this.after(); e.preventDefault(); return;
+        return this.edited(e);
       case 'Tab':
         if (mod) return;
-        ed.tab(ext); this.after(); e.preventDefault(); return;
+        ed.tab(ext);
+        return this.edited(e);
       case 'Escape':
         if (this.onEscape && this.onEscape()) { e.preventDefault(); return; }
         if (ed.hasSelection()) { ed.setSel(ed.caret); this.after(); }
         return;
       default:
-        if (mod && (k === 'a' || k === 'A') && !e.altKey) { ed.selectAll(); this.after(); e.preventDefault(); return; }
+        if (mod && (k === 'a' || k === 'A') && !e.altKey) { ed.selectAll(); return this.edited(e); }
         if (mod && !e.altKey && (k === 'z' || k === 'Z')) { this.history(ext ? 'redo' : 'undo'); e.preventDefault(); return; }
         if (mod && !e.altKey && (k === 'y' || k === 'Y')) { this.history('redo'); e.preventDefault(); return; }
         return; // printable keys arrive through the input event
@@ -248,6 +252,13 @@ export class Input {
       ed.setSel(ext ? ed.sel.a : move, move);
       this.after();
     }
+  }
+
+  /** A key that changed the script (or the whole selection): drawn, the key taken. */
+  edited(e) {
+    this.goalCol = null;
+    this.after();
+    e.preventDefault();
   }
 
   paragraphMove(p, dir) {
@@ -287,13 +298,10 @@ export class Input {
     const ed = this.ed;
     const p = this.view.posAt(e.clientX, e.clientY);
     this.goalCol = null;
-    if (e.detail === 2) {
-      const [s, z] = wordAt(ed.blocks[p.b].text, p.o);
-      ed.setSel(pos(p.b, s), pos(p.b, z));
-      this.drag = { mode: 'word', origin: [pos(p.b, s), pos(p.b, z)] };
-    } else if (e.detail >= 3) {
-      ed.setSel(pos(p.b, 0), pos(p.b, ed.blocks[p.b].text.length));
-      this.drag = { mode: 'block', origin: [pos(p.b, 0), pos(p.b, ed.blocks[p.b].text.length)] };
+    if (e.detail >= 2) { // (twice: the word; three times: the whole element)
+      const mode = e.detail === 2 ? 'word' : 'block', origin = this.around(p, mode);
+      ed.setSel(...origin);
+      this.drag = { mode, origin };
     } else {
       ed.setSel(e.shiftKey ? ed.sel.a : p, p);
       this.drag = { mode: 'char' };
@@ -302,6 +310,13 @@ export class Input {
     clearInterval(this.autoScroll);
     this.autoScroll = setInterval(() => this.edgeScroll(), 30);
     this.after();
+  }
+
+  /** The word at p, or its whole element: [start, end]. */
+  around(p, mode) {
+    const { text } = this.ed.blocks[p.b];
+    const [s, e] = mode === 'word' ? wordAt(text, p.o) : [0, text.length];
+    return [pos(p.b, s), pos(p.b, e)];
   }
 
   /** A selecting drag is over: the selection stays, the edge scrolling stops. */
@@ -325,18 +340,9 @@ export class Input {
       if (cmp(p, ed.caret) !== 0) { ed.setSel(ed.sel.a, p); this.view.frame(); }
       return;
     }
-    const [o0, o1] = this.drag.origin;
-    const blocks = ed.blocks;
-    let a, f;
-    if (cmp(p, o0) < 0) {
-      a = o1;
-      f = this.drag.mode === 'word' ? pos(p.b, wordAt(blocks[p.b].text, p.o)[0]) : pos(p.b, 0);
-    } else {
-      a = o0;
-      f = this.drag.mode === 'word' ? pos(p.b, wordAt(blocks[p.b].text, p.o)[1]) : pos(p.b, blocks[p.b].text.length);
-      if (cmp(f, o1) < 0) f = o1;
-    }
-    ed.setSel(a, f);
+    const [o0, o1] = this.drag.origin, [s, e] = this.around(p, this.drag.mode);
+    if (cmp(p, o0) < 0) ed.setSel(o1, s);
+    else ed.setSel(o0, cmp(e, o1) < 0 ? o1 : e);
     this.view.frame();
   }
 

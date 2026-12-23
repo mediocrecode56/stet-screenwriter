@@ -11,6 +11,11 @@ export const CROSS = lineIcon('M2.5 2.5l7 7M9.5 2.5l-7 7');
 export const FOLDER = lineIcon('M1.5 2.5h3.5l1 1.5h4.5v5.5h-9z');
 export const TRASH = lineIcon('M1.5 3.5h9M4.5 3.5v-2h3v2M3 3.5l.5 7h5l.5-7M5 5.5v3M7 5.5v3');
 
+// The little buttons' icons, drawn in a box of 12 at the size asked for.
+const small = (body) => (size) => `<svg width="${size}" height="${size}" viewBox="0 0 12 12" aria-hidden="true">${body}</svg>`;
+export const binIcon = small('<path d="M2 3h8M4.5 3V1.8h3V3M3 3l.6 7.2h4.8L9 3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>');
+export const crossIcon = small('<path d="M3 3l6 6M9 3L3 9" fill="none" stroke="currentColor" stroke-width="1.4"/>');
+
 /** The four text styles' letters; Clear Formatting is a T struck through (.sclr). */
 const STYLE_GLYPH = { b: 'B', i: 'I', u: 'U', s: 'S' };
 

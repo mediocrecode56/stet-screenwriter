@@ -475,3 +475,27 @@ test('Enter at the start of an element opens an empty one above; the text stays 
   ed.undo(); ed.undo();
   assert.deepEqual(texts(ed), ['INT. HOUSE', ' Rain.']);
 });
+
+test('Enter in the middle of a line leaves nothing of the cut behind: spaces, a line break, or marks past the text', () => {
+  const ed = new Editor([makeBlock('action', 'He runs.   Fast.', [{ s: 0, e: 11, k: 'b', v: 1 }])]);
+  ed.setSel(pos(0, 11));
+  ed.enter();
+  assert.deepEqual(texts(ed), ['He runs.', 'Fast.']);
+  assert.deepEqual(ed.blocks[0].marks, [{ s: 0, e: 8, k: 'b', v: 1 }]);
+  const two = new Editor([makeBlock('dialogue', 'One.\nTwo.')]);
+  two.setSel(pos(0, 5));
+  two.enter();
+  assert.deepEqual(texts(two), ['One.', 'Two.']);
+});
+
+test('clearing styles or a highlight where there are none leaves the history alone', () => {
+  const ed = new Editor([makeBlock('action', 'Plain text.')]);
+  ed.selectAll();
+  ed.clearStyles();
+  ed.highlight(null);
+  assert.equal(ed.undoStack.length, 0);
+  ed.toggleStyle('b');
+  ed.clearStyles();
+  assert.equal(ed.undoStack.length, 2);
+  assert.deepEqual(ed.blocks[0].marks, []);
+});

@@ -16,7 +16,7 @@
 // The writer is offered a copy in the original form first (app.js), so nothing depends on the way
 // back being exact; it is exact for what this conversion wrote.
 
-import { makeBlock, writtenText, cueName, sliceMarks, withAlign, newId } from './model.js';
+import { makeBlock, writtenText, cueName, sliceMarks, withAlign, inCapitals, newId } from './model.js';
 
 const SAID = 'said';
 const ADVERB = /^[a-z]+ly$/;
@@ -50,15 +50,18 @@ export function scriptToProse(blocks) {
         // A speech: its cue, then parentheticals and dialogue, one Dialogue paragraph each.
         let name = '';
         if (b.type === 'character') { name = nameCase(cueName(b.text).replace(/\(.*$/, '').trim()); i++; }
-        let paren = null, first = true;
+        let parens = []; // the parentheticals waiting for their dialogue
+        // One with no attribution to go in (mid-speech, or no dialogue after it) is a paragraph of its own.
+        const aside = () => { if (parens.length) out.push(block('prose', `(${parens.join(', ')})`)); parens = []; };
         for (; i < blocks.length && (blocks[i].type === 'paren' || blocks[i].type === 'dialogue'); i++) {
           const d = blocks[i];
-          if (d.type === 'paren') { paren = d.text.replace(/^\(\s*|\s*\)$/g, '').trim(); continue; }
-          out.push(speech(d, first ? name : '', paren));
-          first = false; paren = null;
+          if (d.type === 'paren') { const t = d.text.replace(/^\(\s*|\s*\)$/g, '').trim(); if (t) parens.push(t); continue; }
+          if (!name) aside();
+          out.push(speech(d, name, parens.join(', ')));
+          name = ''; parens = []; // (named once a speech)
         }
-        if (first && name) out.push(block('prose', name, [], newId())); // (a cue with no dialogue)
-        if (paren && !first) out.push(block('prose', `(${paren})`, [], newId()));
+        if (name) out.push(block('prose', name)); // (a cue with no dialogue)
+        aside();
         i--;
         break;
       }
@@ -91,17 +94,17 @@ export function proseToScript(blocks) {
   const out = [];
   for (const b of blocks) {
     switch (b.type) {
-      case 'scene': out.push(cap(block('scene', b.text, b.marks, b.id, b))); break;
-      case 'section': out.push(cap(block('shot', b.text, b.marks, b.id, b))); break;
-      case 'break': out.push(cap(block('transition', b.text || 'CUT TO:', b.text ? b.marks : [], b.id))); break;
+      case 'scene': out.push(inCapitals(block('scene', b.text, b.marks, b.id, b))); break;
+      case 'section': out.push(inCapitals(block('shot', b.text, b.marks, b.id, b))); break;
+      case 'break': out.push(inCapitals(block('transition', b.text || 'CUT TO:', b.text ? b.marks : [], b.id))); break;
       case 'speech': {
         const m = ATTRIBUTED.exec(b.text);
         if (!m) { out.push(block('action', b.text, b.marks, b.id, b)); break; }
         let body = m[1];
         if (body.endsWith(',')) body = body.slice(0, -1) + '.';
-        out.push(cap(block('character', m[2], [], newId())));
+        out.push(inCapitals(block('character', m[2])));
         const paren = m[3] || m[4];
-        if (paren) out.push(block('paren', `(${paren})`, [], newId()));
+        if (paren) out.push(block('paren', `(${paren})`));
         out.push(block('dialogue', body, sliceMarks(b.marks, 1, 1 + m[1].length), b.id));
         break;
       }
@@ -109,15 +112,6 @@ export function proseToScript(blocks) {
     }
   }
   return out.length ? out : [makeBlock('scene', '')];
-}
-
-// A heading, cue, transition or shot shows its text in capitals and keeps it as written (model.js).
-function cap(b) {
-  const up = b.text.toUpperCase();
-  if (up === b.text) return b;
-  const nb = { ...b, text: up, marks: up.length === b.text.length ? b.marks : [] };
-  if (up.length === b.text.length) nb.cased = b.text;
-  return nb;
 }
 
 /**

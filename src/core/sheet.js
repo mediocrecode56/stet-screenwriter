@@ -178,8 +178,6 @@ export function proseSheet(raw, over = {}) {
       keep: !!e.keep,
     };
   }
-  // A blank line between paragraphs (Plain A4) needs none of its own: the gap is the line.
-  if (plain && cfg.spacing >= 2) for (const t of Object.keys(el)) el[t].before = 0;
   // Double spacing gives quotes and breaks their room already.
   if (cfg.spacing >= 2) { for (const t of ['quote', 'break', 'section']) { el[t].before = 0; el[t].after = 0; } if (!plain) { el.scene.before = 1; el.scene.after = 1; } }
   S = {

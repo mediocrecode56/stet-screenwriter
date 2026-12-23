@@ -3,7 +3,7 @@
 
 import { recentCloud } from './cloud.js';
 import { arrive, leave, DUR_FAST } from './motion.js';
-import { h, open } from './dialog.js';
+import { h, open, pressed } from './dialog.js';
 import { Keymap, comboOf, showKeys } from '../../core/keys.js';
 
 const SUB_GRACE = 110; // ms a flyout waits before closing, so the pointer can cross a neighbouring row to reach it
@@ -20,6 +20,8 @@ export function register(list) {
 
 export function get(id) { return commands.get(id); }
 export function all() { return [...commands.values()]; }
+/** A command's name as it reads now (some name what they would do). */
+export const labelOf = (c) => (typeof c.label === 'function' ? c.label() : c.label);
 export { keymap };
 
 export function run(id, ...args) {
@@ -76,11 +78,7 @@ export function buildMenubar(host, menus) {
   host.replaceChildren();
   for (const m of menus) {
     const b = h('button', { class: 'mb' }, m.label);
-    b.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      if (openMenu && openMenu.btn === b) return closeMenu();
-      showMenu(b, m.items);
-    });
+    pressed(b, () => popup(b, m.items));
     b.addEventListener('mouseenter', () => { if (openMenu && openMenu.btn !== b) showMenu(b, m.items); });
     host.appendChild(b);
   }
@@ -117,7 +115,7 @@ function showMenu(btn, items) {
     if (!c) continue;
     // (a command says it with enabled(); an item of a context menu with disabled: true)
     const disabled = c.disabled === true || (c.enabled && !c.enabled());
-    const label = typeof c.label === 'function' ? c.label() : c.label;
+    const label = labelOf(c);
     const row = h('div', { class: 'mi' + (disabled ? ' disabled' : '') + (c.sub ? ' has-sub' : '') + (c.checked && c.checked() ? ' cur' : '') + (c.highlight ? ' hi' : ''), title: c.title || '' }, h('span', {}, label), h('span', { class: 'k' }, keyLabel(c)));
     row.addEventListener('mouseup', () => { if (disabled) return; closeMenu(); if (c.run) setTimeout(() => (c.id ? run(c.id) : c.run()), 0); });
     if (c.sub && !disabled) quickSub(el, row, c.sub()); else row.addEventListener('mouseenter', () => hideSub(el, SUB_GRACE));
@@ -197,13 +195,13 @@ export function palette() {
     const q = input.value.toLowerCase().trim();
     const words = q.split(/\s+/).filter(Boolean);
     items = visible().filter((c) => {
-      const label = (typeof c.label === 'function' ? c.label() : c.label).toLowerCase() + ' ' + (c.cat || '').toLowerCase();
+      const label = labelOf(c).toLowerCase() + ' ' + (c.cat || '').toLowerCase();
       return words.every((w) => label.includes(w));
     });
     sel = Math.min(sel, Math.max(0, items.length - 1));
     list.replaceChildren(...items.slice(0, 60).map((c, i) => {
       const row = h('div', { class: 'mi' + (i === sel ? ' active' : '') },
-        h('span', {}, h('span', { style: 'color:var(--ink-3)' }, (c.cat || '') + ' / '), typeof c.label === 'function' ? c.label() : c.label),
+        h('span', {}, h('span', { style: 'color:var(--ink-3)' }, (c.cat || '') + ' / '), labelOf(c)),
         h('span', { class: 'k' }, keyLabel(c)));
       row.addEventListener('mousedown', (e) => { e.preventDefault(); pick(i); });
       return row;

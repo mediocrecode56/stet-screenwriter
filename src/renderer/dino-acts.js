@@ -1658,8 +1658,8 @@ export const ACTIVITIES = {
       if (!ollie && Math.abs(d.x - d.zone(0.5)) < 12) {
         ollie = true;
         yield { f: 'crouch', t: 120, lift: [2, 2], dx: 4 * dir };
-        yield { f: 'jump', t: 440, lift: [2, 2], jump: 7, dx: 14 * dir, fx: 'star', do: () => { board.ollie = true; } };
-        yield { f: 'crouch', t: 120, lift: [2, 2], dx: 3 * dir, do: () => { board.ollie = false; } };
+        yield { f: 'jump', t: 440, lift: [2, 2], jump: 7, dx: 14 * dir, fx: 'star' };
+        yield { f: 'crouch', t: 120, lift: [2, 2], dx: 3 * dir };
       } else yield { f: 'stand', t: 150, lift: [2, 2], dx: Math.min(7, Math.abs(end - d.x)) * dir };
     }
     yield { f: 'armsUp', t: 400, lift: [2, 2], face: -dir };
@@ -2135,7 +2135,7 @@ export const SPECIALS = ['skateboard', 'fireworks', 'rainDance'];
 // with asleep or lying: true).
 // env reactions are never chosen for a click: the environment picks them.
 
-const DANCING = new Set(['dance', 'sing', 'celebrate', 'rainDance']);
+export const DANCING = new Set(['dance', 'sing', 'celebrate', 'rainDance']);
 export const QUIET = new Set(['writeAlong', 'readScript', 'stargaze', 'watchWriter', 'coffeeBreak', 'yoga', 'treeShade', 'daydream']);
 const sitOr = (d, sitting, standing) => (d.sitting() ? sitting : standing);
 

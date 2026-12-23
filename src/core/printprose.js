@@ -61,7 +61,8 @@ export function bodyOf(blocks, page, S = current, { highlights = false, comments
   return { lines, rects, notes };
 }
 
-function pageShell(S, kind, number) {
+/** An empty page of `kind`. */
+export function pageShell(S, kind, number) {
   return { pt: true, kind, number, w: S.page.w, h: S.page.h, font: S.font, size: S.size, lead: S.lead, lines: [], rects: [], notes: [] };
 }
 

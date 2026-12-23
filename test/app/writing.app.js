@@ -59,6 +59,17 @@ test('a highlight and a note from the keyboard; the find bar counts and slides a
   await app.key('Mod+F');
   await app.type('mara');
   await app.until(`/\\/ 2$/.test(document.getElementById('find-count').textContent)`, { what: 'both MARAs counted' });
+  // Enter on one of the bar's own buttons presses that button, whatever it does in the field.
+  await app.eval(`document.getElementById('find-prev').focus()`);
+  const at = () => app.eval(`document.getElementById('find-count').textContent`);
+  const enter = async () => { for (const o of [{ type: 'keyDown', text: '\r' }, { type: 'keyUp' }]) await app.send('Input.dispatchKeyEvent', { ...o, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); };
+  const was = await at();
+  await enter();
+  await app.until(async () => (await at()) !== was, { what: 'one step to the other match' });
+  await app.eval(`document.getElementById('find-close').focus()`);
+  await enter();
+  assert.equal(await app.eval('document.getElementById("findbar").dataset.open'), '0', 'Enter on the close button closes it');
+  await app.key('Mod+F');
   await app.key('Escape');
   assert.equal(await app.eval('document.getElementById("findbar").dataset.open'), '0', 'closing at once');
   await app.until('document.getElementById("findbar").hidden', { what: 'gone after sliding away' });
@@ -253,6 +264,20 @@ test('shortcuts can be changed in Help > Keyboard Shortcuts: a clash is named fi
   await app.key('Escape');
   assert.equal(await keyText('align-justify'), 'Ctrl+J', 'Reset All');
   await app.until(`window.stet.invoke('settings:get').then((s) => !Object.keys(s.shortcuts).length)`, { what: 'the reset saved' });
+});
+
+test('a toolbar button takes the left button and the keyboard, never a right-click', async () => {
+  await app.load([['scene', 'INT. HALL - DAY'], ['action', 'One.']]);
+  const shown = () => app.eval('document.getElementById("btn-scenes").classList.contains("on")');
+  const was = await shown(), r = await app.rect('#btn-scenes');
+  await app.click(r.x, r.y, { button: 'right' });
+  assert.equal(await shown(), was, 'a right-click presses nothing');
+  await app.eval('document.getElementById("btn-scenes").focus()');
+  for (const o of [{ type: 'keyDown', text: '\r' }, { type: 'keyUp' }]) await app.send('Input.dispatchKeyEvent', { ...o, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await app.until(`document.getElementById('btn-scenes').classList.contains('on') === ${!was}`, { what: 'Enter to press it' });
+  await app.click(r.x, r.y);
+  await app.until(`document.getElementById('btn-scenes').classList.contains('on') === ${was}`, { what: 'a click to press it once' });
+  await app.eval('__stet.input.focus()');
 });
 
 test('a click on a note opens the panel with the same slide as NOTES, the note plain text to write in', async () => {

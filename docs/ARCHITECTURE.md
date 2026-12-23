@@ -1,7 +1,7 @@
 # Architecture
 
 STET is an Electron application with no UI framework and one runtime
-dependency (Electron itself). The document engine is plain ES modules shared
+dependency besides Electron (the Anthropic SDK, for Revise). The document engine is plain ES modules shared
 by the renderer, the main process, a PDF worker thread and the Node test suite.
 
 ```
@@ -28,6 +28,10 @@ src/
     chart.js       the weekly chart's adaptive scale and number formatting
     spell.js       spelling with Hunspell dictionaries: affix rules, obvious slips, the words worth checking
     perfscore.js   the performance probe's rules: keeping to time, the score, how far to trust it
+    filename.js    names and paths of files, as text
+    fdx.js         Final Draft (.fdx) import;  titlepage.js  the title page's fields and lines
+    keys.js        keyboard shortcuts as written, matched and changed;  wheelzoom.js  zoom steps
+    clipnotes.js   notes carried with copied text;  recent.js  what to reopen;  schedule.js  AUTO theme's times
     projects.js    the Project Manager's folders and list (pure): filing, nesting, views, counts
     timeline.js    time on the page: timecodes, the time scale, prose reading time
   main/        Electron main process: all disk I/O
@@ -42,6 +46,9 @@ src/
     spell.js       the dictionaries installed on the computer;  spell-worker.js  the worker thread that checks words
     dictinstall.js a dictionary downloaded when none is installed (several sources, each checked)
     version.js     version numbers compared (updates, patches)
+    boot.js        the entry point: the newest patch, or the app as shipped;  patch.js, update.js, zip.js  updates
+    claude.js      Revise's requests;  claude-code.js, codex.js  the same through their command lines
+    assoc.js       .stet files opened by STET (Help > Open .stet Files with STET)
     cli.js         running a command-line helper (Claude Code, Codex): stdin, a time limit, cancelling
     osclock.js     the operating system's own offset from UTC (Windows), for the day the statistics count by
   renderer/    sandboxed UI (no Node access)
@@ -326,7 +333,7 @@ class, restarts the polls and refreshes the goal and theme; the deep wake-up fol
 as before.
 
 The pixel art (`dino-art.js`: frames, props, glyphs as character grids) and
-the repertoire (`dino-acts.js`: 94 activities and 105 reactions, generator
+the repertoire (`dino-acts.js`: 105 activities and 105 reactions, generator
 functions yielding short steps of ≤ 1.5 s) are data for the engine in
 `dino.js`. `Critter` is the behaviour engine, pure and simulated in tests for
 hours at a time: props with a little physics, a drifting mood and a memory of

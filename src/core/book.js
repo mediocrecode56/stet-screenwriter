@@ -22,7 +22,7 @@
 
 import { proseSheet, withSheet, pageMarks, textWidth, TRIMS, PRESETS } from './sheet.js';
 import { paginateProse } from './layout.js';
-import { bodyOf, proseTitlePage } from './printprose.js';
+import { bodyOf, pageShell, proseTitlePage } from './printprose.js';
 
 export const PROFILES = {
   paperback: {
@@ -87,9 +87,8 @@ export function buildBook(doc, opts = {}) {
   };
 }
 
-function blank(S) {
-  return { pt: true, kind: 'blank', number: 0, w: S.page.w, h: S.page.h, font: S.font, size: S.size, lead: S.lead, lines: [], rects: [], notes: [], box: 'trim' };
-}
+/** A page printed to the trim size. */
+const page = (S, kind = 'blank', number = 0) => ({ ...pageShell(S, kind, number), box: 'trim' });
 
 function assemble(doc, S, front) {
   const tp = doc.titlePage, out = [];
@@ -99,12 +98,11 @@ function assemble(doc, S, front) {
     const half = proseTitlePage({ title }, S, 0, { book: true });
     half.kind = 'front'; half.box = 'trim';
     for (const l of half.lines) { l.size = Math.round(S.size * 1.4); l.h = l.size * 1.25; l.x = (S.page.w - textWidth(l.text, l.size)) / 2; }
-    out.push(half, blank(S));
+    out.push(half, page(S));
     const t = proseTitlePage(tp, S, 0, { book: true });
     t.kind = 'front'; t.box = 'trim';
     out.push(t);
-    const c = blank(S);
-    c.kind = 'front';
+    const c = page(S, 'front');
     const year = new Date().getFullYear();
     const lines = [`Copyright © ${year}${author ? ' ' + author : ''}`, 'All rights reserved.'];
     let y = S.page.h - S.margins.bottom - lines.length * S.size * 1.4;
@@ -113,16 +111,15 @@ function assemble(doc, S, front) {
   }
   const frontCount = out.length;
   const pages = paginateProse(doc.blocks, S);
-  for (const page of pages) {
-    const first = page.items[0];
+  for (const laid of pages) {
+    const first = laid.items[0];
     const opening = !!first && first.l0 === 0 && doc.blocks[first.bi].type === 'scene';
     // A chapter opens on a right-hand page: a blank one before it if this would be a left-hand one.
-    if (opening && (out.length + 1) % 2 === 0) out.push(blank(S));
+    if (opening && (out.length + 1) % 2 === 0) out.push(page(S));
     const physical = out.length + 1, number = physical - frontCount;
     const recto = physical % 2 === 1;
-    const p = { pt: true, kind: 'script', number, w: S.page.w, h: S.page.h, font: S.font, size: S.size, lead: S.lead, lines: [], rects: [], notes: [], box: 'trim' };
-    const body = bodyOf(doc.blocks, page, S, { dx: recto ? 0 : S.margins.outer - S.margins.inner });
-    p.lines = body.lines;
+    const p = page(S, 'script', number);
+    p.lines = bodyOf(doc.blocks, laid, S, { dx: recto ? 0 : S.margins.outer - S.margins.inner }).lines;
     for (const m of pageMarks(physical, tp, S, { opening, mirror: true, book: true, folio: number })) {
       const ln = { x: m.x, y: m.y, text: m.text };
       if (m.st) ln.st = m.st;
@@ -131,6 +128,6 @@ function assemble(doc, S, front) {
     }
     out.push(p);
   }
-  if (out.length % 2) out.push(blank(S));
+  if (out.length % 2) out.push(page(S));
   return out;
 }

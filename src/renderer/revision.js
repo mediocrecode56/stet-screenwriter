@@ -13,6 +13,7 @@ import {
   CATEGORIES, CATEGORY_LABEL, DECISION_LABEL, MODEL, reviewTypes, elementOrder, reviewableOf, wordsOf, settingKey, pageRange, outsidePages,
 } from '../core/revision.js';
 import { TYPE_LABEL, isProse } from '../core/model.js';
+import { dateText, timeText } from '../core/when.js';
 import { macKeys } from '../core/keys.js';
 import { applyGuidelines, guidelinesPrompt, flagOf, addFlag, cleanFlags, flagsKey, localDirection, directionRequest, cleanDirection, NO_GUIDELINES } from '../core/guidelines.js';
 import { pos } from '../core/editor.js';
@@ -45,7 +46,8 @@ export class Revision {
     this.onDirection = null; // the guidelines window, while it is open
     this.timer = 0;
     this.ticker = 0;
-    host.addEventListener('mousedown', (e) => this.onClick(e));
+    host.addEventListener('mousedown', (e) => { if (e.button === 0) this.onClick(e); });
+    host.addEventListener('click', (e) => { if (!e.detail) this.onClick(e); }); // (from the keyboard)
     host.addEventListener('mouseover', (e) => this.setHover(e.target.closest('.rv-item')?.dataset.id || null));
     host.addEventListener('mouseleave', () => { this.setHover(null); this.nearEnd(false); });
     host.addEventListener('mousemove', (e) => this.nearEnd(this.atListEnd(e)));
@@ -78,9 +80,7 @@ export class Revision {
     if (t.flags && same(this.flags, cleanFlags(how === 'undo' ? t.flags.after : t.flags.before))) this.saveFlags(how === 'undo' ? t.flags.before : t.flags.after);
     if (!n) return;
     this.session.touch();
-    this.relocate();
-    this.render();
-    this.paint();
+    this.refresh();
   }
 
   get visible() { return isOpen(this.host); }
@@ -91,7 +91,7 @@ export class Revision {
   /** A setting kept apart for each form (core/revision.js settingKey()). */
   setting(name) { return this.getSettings()[settingKey(name, this.mode)]; }
   get doc() { return this.session.doc; }
-  get review() { return (this.doc && this.doc.revision && this.doc.revision.review) || null; }
+  get review() { return this.doc?.revision?.review || null; }
   get findings() { return this.review ? this.review.findings : []; }
   lists() { return { ignored: revisionIgnores((this.doc.revision && this.doc.revision.ignored) || []) }; }
   /** The writer's guidelines for this form (every screenplay, or all their prose; core/guidelines.js), as flags. */
@@ -138,16 +138,20 @@ export class Revision {
     this.run = null;
     this.cur = null;
     this.hover = null;
-    if (this.review && this.review.state === 'running') this.review.state = 'interrupted';
-    this.relocate();
-    this.render();
-    this.paint();
+    if (this.review?.state === 'running') this.review.state = 'interrupted';
+    this.refresh();
   }
 
   /** Find every passage again, and keep the list in script order. */
   relocate() {
     this.locs = locateAll(this.findings, this.editor.blocks);
     sortByText(this.findings, this.editor.blocks);
+  }
+  /** The passages found again, the panel and the marks drawn. */
+  refresh() {
+    this.relocate();
+    this.render();
+    this.paint();
   }
   located(f) { return this.locs.get(f.id) || null; }
 
@@ -253,9 +257,7 @@ export class Revision {
       this.session.touch();
     }
     if (r.done >= r.chunks.length && !r.cancelled) r.stage = 'processing';
-    this.relocate();
-    this.render();
-    this.paint();
+    this.refresh();
   }
 
   onDone(m) {
@@ -309,9 +311,7 @@ export class Revision {
     // Reopening keeps what accepting put in, so the suggestion still finds its passage and can be accepted again.
     if (decision && decision !== 'accepted') f.appliedText = null;
     this.session.touch();
-    this.relocate();
-    this.render();
-    this.paint();
+    this.refresh();
   }
 
   accept(ids) {
@@ -338,9 +338,7 @@ export class Revision {
       this.saveFlags(after);
     }
     this.session.touch();
-    this.relocate();
-    this.render();
-    this.paint();
+    this.refresh();
     return plan.applied.length + already.length;
   }
 
@@ -420,7 +418,7 @@ export class Revision {
   show(on) {
     const want = on ?? !this.visible;
     setPanel(this.host, want);
-    if (!want) this.setHover(null);
+    if (!want) { this.closeCard(); this.setHover(null); }
     if (this.onShow) this.onShow(want);
     this.paint();
     if (want) this.render();
@@ -564,10 +562,10 @@ export class Revision {
   /** The element types a review checks (every document of this form). */
   types() { return reviewTypes(this.setting('reviewTypes'), this.mode); }
   /** The scenes left out of reviews in this screenplay: their headings' block ids. */
-  skipped() { return new Set((this.doc && this.doc.revision && this.doc.revision.skip) || []); }
+  skipped() { return new Set(this.doc?.revision?.skip || []); }
 
   /** The pages reviews cover in this screenplay, [from, to], or null for all of them. */
-  pageRange() { return pageRange(this.doc && this.doc.revision && this.doc.revision.pages, this.view.pages.length); }
+  pageRange() { return pageRange(this.doc?.revision?.pages, this.view.pages.length); }
 
   /** SCOPE: which elements Revise reviews (every document of this form) and which scenes (chapters) of this one. */
   async scopeDialog() {
@@ -663,7 +661,7 @@ export class Revision {
     const n = this.open().length;
     if (r && r.fatal) msg = 'Review failed';
     else if (rv) {
-      const when = rv.at ? new Date(rv.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+      const when = rv.at ? `${dateText(rv.at, false)}, ${timeText(rv.at)}` : '';
       const state = { cancelled: 'Review cancelled', interrupted: 'Review interrupted', partial: 'Review incomplete', failed: 'Review failed', running: 'Review interrupted' }[rv.state] || (rv.strict ? 'Strict review' : 'Reviewed');
       const held = this.held().length, shown = this.findings.length - held;
       msg = `${state}${when ? ' ' + when : ''} · ${n ? `${n} of ${shown} open` : `${shown} decided`}`;
@@ -671,7 +669,7 @@ export class Revision {
       if (held) msg += ` · ${held} held back by your guidelines`;
       if (r && r.facts) msg += ` · ${r.facts} fact${r.facts === 1 ? '' : 's'} checked`;
       if (r && r.rejected) msg += ` · ${r.rejected} unverifiable dropped`;
-    } else msg = 'Claude suggests fixes; nothing changes until you accept.';
+    } else msg = 'Nothing changes until you accept it';
     // The two reviews side by side, set alike: the usual one, and the strict one that leaves the guidelines out.
     let html = `<div class="rv-status"><div class="rv-line" title="${esc(msg)}">${esc(msg)}</div><div class="rv-runs"><button class="btn primary rv-run" data-act="run" title="Review the ${this.words.doc}; what your guidelines cover is held back">REVIEW</button><button class="btn rv-run rv-strict" data-act="run-strict" title="Review the ${this.words.doc} without your guidelines: everything Claude finds is shown (passages ignored in this ${this.words.doc} stay ignored)">STRICT REVIEW</button></div></div>`;
     if (r && r.fatal) html += `<div class="rv-fail">${esc(r.fatal.message)}</div>`;
@@ -781,7 +779,7 @@ function elapsed(t0) {
 // ---- dialogs -------------------------------------------------------------------------------
 
 const CONNECTIONS = [
-  ['auto', 'Automatic: an API key if one is set, otherwise your Claude sign-in'],
+  ['auto', 'Automatic: a saved API key, else your sign-in'],
   ['cli', 'Claude sign-in (Claude Code), no API key'],
   ['api', 'API key (billed to an Anthropic API account)'],
 ];
@@ -790,13 +788,13 @@ const CONNECTIONS = [
 function connectionText(st) {
   const via = st.source === 'saved' ? `a saved API key (${st.hint}), encrypted by the operating system`
     : st.source === 'env' ? 'the ANTHROPIC_API_KEY environment variable'
-    : st.source === 'claude-code' ? `${st.cli} on your existing Claude sign-in — no key needed`
+    : st.source === 'claude-code' ? `${st.cli} on your existing Claude sign-in, no key needed`
     : st.source === 'codex' ? `${st.codex} on your OpenAI sign-in, since no Claude is set up` : null;
   const backup = st.codex && st.source !== 'codex' ? ` If Claude has no usage left, ${st.codex} takes over.` : '';
   if (via) return `Reviews use ${via}.${backup}`;
   if (st.provider === 'cli') return 'Claude Code was not found. Install the Claude desktop app (or Claude Code) and sign in; STET then finds it by itself.' + (st.key ? ' Or choose the API key below.' : '');
   if (st.provider === 'api') return 'No API key is set up yet: paste one below (console.anthropic.com).' + (st.cli ? ` Or choose your Claude sign-in (${st.cli} was found).` : '');
-  return 'Claude Code was not found. Install the Claude desktop app or Claude Code and sign in — STET then uses that sign-in automatically. Or paste an Anthropic API key (console.anthropic.com).';
+  return 'Claude Code was not found. Install the Claude desktop app or Claude Code and sign in: STET then uses that sign-in automatically. Or paste an Anthropic API key (console.anthropic.com).';
 }
 
 export async function keyDialog(lead = '') {
@@ -812,13 +810,13 @@ export async function keyDialog(lead = '') {
     },
   }, ...CONNECTIONS.map(([v, label]) => dlg.h('option', { value: v, selected: st.provider === v }, label)));
   const v = await dlg.open({
-    title: 'CLAUDE CONNECTION', sub: 'your choice is kept · a key is stored encrypted, never in your files',
+    title: 'CLAUDE CONNECTION', sub: 'a key is stored encrypted',
     body: dlg.h('div', { class: 'body', style: 'max-width:560px' },
       lead ? dlg.h('p', {}, lead) : null,
       dlg.h('div', { class: 'field' }, dlg.h('label', {}, 'Connect through'), choice),
       where,
       dlg.h('div', { class: 'field' }, dlg.h('label', {}, 'API key (optional)'), input),
-      dlg.h('p', { class: 'hint' }, 'A key stays in this app\'s main process and is only sent to the Anthropic API when you start a review. STET never switches between your sign-in and a key by itself: if the chosen one fails, the review says so.')),
+      dlg.h('p', { class: 'hint' }, 'A key is never in your files, and is only sent to the Anthropic API when you start a review. STET never switches between your sign-in and a key by itself: if the chosen one fails, the review says so.')),
     buttons: [
       ...(st.key === 'saved' ? [{ label: 'Remove key', value: 'clear' }] : []),
       { label: 'Check', value: 'check' },

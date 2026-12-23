@@ -4,6 +4,21 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.16 · 23 Dec 2026
+
+A second line-by-line pass over the app, the browser version and the scripts, then a tour of every screen in the Sandbox (dark and light, script and prose, down to 720 x 480).
+- Buttons: `pressed()` (ui/dialog.js) is the one way a button beside the script is pressed: left button on mousedown, or a click with no mouse behind it. The toolbar, the menu bar, the notes filter and the element buttons use it; the Revise panel and the notes list check the same two things. Before, a right-click ran them (ACCEPT included) and a key did nothing.
+- Find bar: Enter on one of its own buttons presses that button.
+- Import: `core/docx.js` counts marks in UTF-16 units, not characters (an emoji, "ß" in capitals), reads `w:strike` switched off by the run itself, and skips a comment mark without its comment. `core/fdx.js` and `core/convert.js` share `inCapitals` (core/model.js), which keeps the text as typed (`cased`). Screenplay to prose keeps every parenthetical, one with no dialogue after it as a paragraph.
+- Editor: Enter mid-line goes through `_splitAt`; the mark commands share `_parts` and `_remark`, and leave no undo step when nothing changed.
+- `core/timeline.js`: a last timecode at 0:00 leaves the pace at a minute a page (it was 0 seconds a page).
+- `main/drive.js`: `list()` follows `nextPageToken`; `close(ms)` writes drive.json before the app goes. `main/update.js`: an older version downloaded doesn't hide a newer patch already unpacked.
+- `core/when.js`: `dateText` and `timeText` replace seven `toLocaleDateString` calls that wrote months in the computer's language ("23 dic") in an English window. The time of day still follows the computer.
+- Shared instead of repeated: `core/filename.js`, `send`, `homeDir`, `standIn`, `pick` (main.js), `apply` (main/projects.js), `labelOf` (ui/commands.js), `foldAway` (ui/motion.js), `saveSettings` (app.js), `pageShell` (printprose.js, book.js).
+- Interface: `.field` rows with a hint keep the label beside the field, the API key field has the same box as the others, dialog titles never touch their subtitles, and the empty Revise and Restore Backup texts fit and say things once.
+- Checked with TypeScript's checker in plain JavaScript mode (undefined names, missing imports, unused variables), which nothing in the tests does: worth repeating after a refactor.
+- Tests: new ones for each fault above.
+
 ## 0.60.15 · 22 Dec 2026
 
 Drive sync when Google's answer is cut off midway (found while looking into a red Mac job of 0.60.14).

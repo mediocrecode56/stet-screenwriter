@@ -101,6 +101,15 @@ export function withWritten(block, written, marks = block.marks) {
   return extras({ id: block.id, type: block.type, text, marks: text.length === written.length ? marks : EMPTY }, block.align, up ? written : undefined);
 }
 
+/** A screenplay's heading, cue, transition or shot made from text as written, whatever document is open:
+ *  shown in capitals, the case it was written in kept (marks go if capitals change its length). */
+export function inCapitals(block) {
+  const text = block.text.toUpperCase();
+  if (text === block.text) return block;
+  const same = text.length === block.text.length;
+  return extras({ ...block, text, marks: same ? block.marks : EMPTY }, block.align, same ? block.text : undefined);
+}
+
 /** The written text of a fragment piece or block, falling back to its text. */
 export function writtenOf(f) {
   return typeof f.cased === 'string' && f.cased.length === f.text.length && f.cased.toUpperCase() === f.text ? f.cased : f.text;
@@ -248,29 +257,25 @@ export function normalizeMarks(marks) {
   return out;
 }
 
-/** Apply highlight `color` (or null to clear) on [a, b), replacing other highlights there. */
-export function setHighlight(marks, a, b, color) {
+/** The marks of kind `k` on [a, b) replaced by one of value `v`, or (null) just cleared: with none there, `marks` itself comes back. */
+function setMark(marks, a, b, k, v) {
+  const there = (m) => m.k === k && m.e > a && m.s < b;
+  if (v == null && !marks.some(there)) return marks;
   const out = [];
   for (const m of marks) {
-    if (m.k !== 'hl' || m.e <= a || m.s >= b) { out.push(m); continue; }
-    if (m.s < a) out.push({ s: m.s, e: a, k: 'hl', v: m.v });
-    if (m.e > b) out.push({ s: b, e: m.e, k: 'hl', v: m.v });
+    if (!there(m)) { out.push(m); continue; }
+    if (m.s < a) out.push({ ...m, e: a });
+    if (m.e > b) out.push({ ...m, s: b });
   }
-  if (color) out.push({ s: a, e: b, k: 'hl', v: color });
+  if (v != null && b > a) out.push({ s: a, e: b, k, v });
   return normalizeMarks(out);
 }
 
+/** Apply highlight `color` (or null to clear) on [a, b), replacing other highlights there. */
+export const setHighlight = (marks, a, b, color) => setMark(marks, a, b, 'hl', color || null);
+
 /** Turn style `k` on or off across [a, b). */
-export function setStyle(marks, a, b, k, on) {
-  const out = [];
-  for (const m of marks) {
-    if (m.k !== k || m.e <= a || m.s >= b) { out.push(m); continue; }
-    if (m.s < a) out.push({ s: m.s, e: a, k, v: 1 });
-    if (m.e > b) out.push({ s: b, e: m.e, k, v: 1 });
-  }
-  if (on && b > a) out.push({ s: a, e: b, k, v: 1 });
-  return normalizeMarks(out);
-}
+export const setStyle = (marks, a, b, k, on) => setMark(marks, a, b, k, on ? 1 : null);
 
 /** Whether style `k` covers all of [a, b) (b > a). */
 export function hasStyle(marks, a, b, k) {

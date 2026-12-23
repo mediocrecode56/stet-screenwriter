@@ -133,6 +133,11 @@ test('the whole update as a patch: a small download, unpacked, then a restart of
   routes['/patch'] = { body: Buffer.from('gone') };
   const again = await make().check();
   assert.equal(again.ready, true);
+  // An older version downloaded and never restarted for doesn't hide the newer patch waiting.
+  const older = make();
+  older.ready = { version: '0.20.9', mode: 'patch' };
+  assert.equal((await older.check()).ready, true);
+  assert.equal(older.ready.version, '0.21.0');
   // A different Electron, or no place for patches: the full download.
   assert.equal((await make('45.0.0').check()).kind, 'installer');
   assert.equal((await make(ELECTRON, null).check()).kind, 'installer');

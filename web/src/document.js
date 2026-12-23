@@ -5,11 +5,13 @@
 import { serialize, deserialize } from '../../src/core/serialize.js';
 import { parseFdx } from '../../src/core/fdx.js';
 import { newDocument } from '../../src/core/model.js';
+import { fileName as cleaned } from '../../src/core/filename.js';
 import { encode, decode } from './container.js';
 import { VERSION } from './config.js';
 
 export const baseName = (name) => String(name || '').replace(/\.(stet|fdx)$/i, '') || 'Untitled';
-export const fileName = (name) => `${baseName(name)}.stet`;
+/** `name` as a file's, without what no file name may hold (a "/" in it, the save window refuses). */
+export const fileName = (name, ext = 'stet') => `${cleaned(baseName(name)) || 'Untitled'}.${ext}`;
 
 export const toJson = (doc, blocks) => serialize({ ...doc, blocks }, `web-${VERSION}`);
 

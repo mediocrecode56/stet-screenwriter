@@ -1,6 +1,19 @@
-// When something happened, said the way a person would: the day it belongs to ("Today",
-// "Yesterday", "Wed, Oct 22", with the year once it isn't this one) and how long ago ("just now",
-// "12 min ago", "3 h ago", "5 days ago"). Used by File > Restore Backup.
+// When something happened, said the way a person would: the date ("22 Oct 2026"), the day it belongs
+// to ("Today", "Yesterday", "Thu 22 Oct", with the year once it isn't this one) and how long ago
+// ("just now", "12 min ago", "3 h ago", "5 days ago"). Months and days are in English, as the rest of
+// STET is, whatever language the computer is in; the time of day follows the computer (12 or 24 hours).
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** The date of t: "22 Oct", or "22 Oct 2026" with its year. */
+export function dateText(t, year = true) {
+  const d = new Date(t);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year ? ' ' + d.getFullYear() : ''}`;
+}
+
+/** The time of day of t. */
+export const timeText = (t, seconds = false) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
 
 const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
@@ -14,8 +27,8 @@ export function dayLabel(t, now = Date.now()) {
   const n = daysAgo(t, now);
   if (n === 0) return 'Today';
   if (n === 1) return 'Yesterday';
-  const d = new Date(t), sameYear = d.getFullYear() === new Date(now).getFullYear();
-  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
+  const d = new Date(t);
+  return `${DAYS[d.getDay()]} ${dateText(t, d.getFullYear() !== new Date(now).getFullYear())}`;
 }
 
 /** How long ago t was, short. */
