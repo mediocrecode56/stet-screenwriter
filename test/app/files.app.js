@@ -342,7 +342,7 @@ test('File > Restore Backup: this screenplay\'s backups by day, with their words
   assert.equal(await onDisk(), 1, 'nothing taken from its backups');
 });
 
-test('File > Restore Backup for a screenplay never saved: it asks where, starting from the usual folder', async () => {
+test('File > Restore Backup for a screenplay never saved: it asks where, starting where a new one would', async () => {
   await app.load([['action', 'Not saved yet.']]);
   assert.equal(await app.eval('__stet.session.path'), null);
   assert.equal((await app.eval(`__stet.api.invoke('backup:create', { ...__stet.session.ref(), json: __stet.session.serialize() })`)).ok, true);
@@ -351,9 +351,68 @@ test('File > Restore Backup for a screenplay never saved: it asks where, startin
   await app.clickOn('.bk-restore');
   await app.until(`[...document.querySelectorAll('#overlay .dlg')].at(-1)?.textContent.includes('RESTORE AS NEW SCREENPLAY')`, { what: 'the new screenplay asked for' });
   const where = await app.eval(`[...document.querySelectorAll('#overlay .dlg input[type=text]')][1].value`);
-  assert.equal(where, await app.eval(`__stet.api.invoke('path:default-dir')`));
+  assert.equal(where, await app.eval(`__stet.api.invoke('path:new-dir')`));
   await app.key('Escape');
   await app.noDialog();
+});
+
+test('a new document starts in the folder the last one was saved in; that folder gone, or another default chosen, in the usual one', async () => {
+  const field = (i) => app.eval(`document.querySelectorAll('#overlay .dlg input[type=text]')[${i}].value`);
+  const ask = async () => { void app.eval(`__stet.cmd.run('new')`); await app.dialogMatching(/^NEW\b/); return field(1); };
+  const cancel = async () => { await app.press('Cancel'); await app.noDialog(); };
+  const first = path.join(tmp, 'Drafts 2026'), usual = path.join(tmp, 'usual');
+  await fs.mkdir(usual);
+  await ask();
+  await set(0, 'First Light'); await set(1, first);
+  await app.press('Create');
+  await app.until(`__stet.session.path === ${JSON.stringify(path.join(first, 'First Light.stet'))}`, { what: 'the new file' });
+  assert.equal(await ask(), first, 'the next one starts there');
+  await cancel();
+  // Kept across a restart (it is in the settings), and a screenplay written first and saved later starts there too.
+  await app.load([['action', 'Unsaved.']]);
+  void app.eval(`__stet.save()`);
+  await app.dialogMatching(/^SAVE SCREENPLAY/);
+  assert.equal(await field(1), first);
+  // A name that is taken: the window comes back as it was filled in.
+  await set(0, 'First Light');
+  await app.press('Create');
+  await app.dialogMatching(/^FILE EXISTS/);
+  await app.press('OK');
+  await app.dialogMatching(/^SAVE SCREENPLAY/);
+  assert.equal(await field(0), 'First Light');
+  await cancel();
+  // The default folder changed in Preferences: the next one starts there.
+  void app.eval(`__stet.cmd.run('prefs')`);
+  await app.dialogMatching(/^PREFERENCES/);
+  await app.eval(`(() => { const x = [...document.querySelectorAll('#overlay .dlg .field')].find((f) => /Default save folder/.test(f.textContent)).querySelector('input'); x.value = ${JSON.stringify(usual)}; })()`);
+  await app.press('Apply');
+  await app.noDialog();
+  await app.until(`__stet.settings().defaultDir === ${JSON.stringify(usual)}`);
+  await app.load([]);
+  assert.equal(await ask(), usual);
+  // Saved somewhere again, and that folder then removed: back to the usual one. (A folder typed without its drive is inside it.)
+  await set(0, 'Second'); await set(1, 'Later');
+  await app.press('Create');
+  await app.until(`__stet.session.path === ${JSON.stringify(path.join(usual, 'Later', 'Second.stet'))}`, { what: 'the second file' });
+  assert.equal(await ask(), path.join(usual, 'Later'));
+  await cancel();
+  await app.load([]);
+  await fs.rm(path.join(usual, 'Later'), { recursive: true, force: true });
+  assert.equal(await ask(), usual);
+  await cancel();
+});
+
+test('a screenplay opened again saves what is typed next, however much was changed before', async () => {
+  const file = path.join(tmp, 'Again.stet');
+  await app.load([['action', 'One.']]);
+  assert.equal((await app.saveTo(file)).ok, true);
+  await app.eval(`(async () => { for (let i = 0; i < 30; i++) __stet.session.touch(); await __stet.session.flushAll(); })()`); // (the title page, settings, notes)
+  await app.load([]);
+  assert.equal(await app.eval(`__stet.openPath(${JSON.stringify(file)})`), true);
+  await app.key('Mod+End');
+  await app.type(' Two.');
+  await app.until('!__stet.session.dirty', { what: 'the autosave' });
+  assert.match(await decode(await fs.readFile(file)), /One\. Two\./);
 });
 
 test('Tools > Run Performance Probe gives a score and leaves no trace', async () => {
@@ -410,11 +469,12 @@ test('the Performance Probe can be cancelled at once, and a failing step never s
   await app.load([['action', 'Mine.']]);
   assert.equal((await app.saveTo(path.join(tmp, 'Probed.stet'))).ok, true);
   await app.eval('window.__stetPerfSizes = [6]');
-  await app.eval(`void __stet.cmd.run('perf')`);
+  await app.eval(`window.__cancelled = __stet.cmd.get('perf').run(); void 0`);
   await app.until(`/Cancel/i.test(document.querySelector('#overlay')?.innerText || '')`, { what: 'the progress window' });
   await app.key('Escape');
   await app.until(`__stet.session.quiet === false && __stet.editor.blocks[0].text === 'Mine.'`, { what: 'the screenplay back' });
   await app.noDialog();
+  assert.equal(await app.eval('window.__cancelled.then((r) => r.cancelled)'), true); // (over altogether: until then a second run is this same one)
   // A step that breaks in some future version is named, and the rest still score.
   await app.eval(`window.__find = __stet.editor.findAll; __stet.editor.findAll = () => { throw new Error('gone'); }`);
   const r = await app.eval(`(async () => { const x = await __stet.cmd.get('perf').run(); return { failed: x.stages.failed, score: x.score }; })()`);

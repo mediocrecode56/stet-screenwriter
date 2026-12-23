@@ -143,7 +143,7 @@ On a Mac, use Cmd where it says Ctrl.
 
 ## Good to know
 
-- Screenplays are saved as `.stet` files, in **Documents/STET** unless you choose another place.
+- Screenplays are saved as `.stet` files, in **Documents/STET** unless you choose another place. The next new one starts in the folder you chose last.
 - Pages are A4 and look like Final Draft's: the same Courier, spacing, margins and page breaks.
 - STET is young and improving often: see [what's new](CHANGELOG.md).
 

@@ -199,7 +199,7 @@ export function palette() {
       return words.every((w) => label.includes(w));
     });
     sel = Math.min(sel, Math.max(0, items.length - 1));
-    list.replaceChildren(...items.slice(0, 60).map((c, i) => {
+    list.replaceChildren(...items.map((c, i) => {
       const row = h('div', { class: 'mi' + (i === sel ? ' active' : '') },
         h('span', {}, h('span', { style: 'color:var(--ink-3)' }, (c.cat || '') + ' / '), labelOf(c)),
         h('span', { class: 'k' }, keyLabel(c)));

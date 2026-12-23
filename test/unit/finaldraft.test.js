@@ -5,7 +5,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import zlib from 'node:zlib';
 import { wrap, lineText, PAGE, PITCH, ELEMENT } from '../../src/core/format.js';
 import { paginate } from '../../src/core/layout.js';
 import { buildPrintPages } from '../../src/core/printmodel.js';

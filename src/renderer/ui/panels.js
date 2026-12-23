@@ -12,7 +12,7 @@ import { editName } from './editname.js';
 import { keyText, popup } from './commands.js';
 import { rulerLabel, formatTime, readingLabel } from '../../core/timeline.js';
 import { dialogueWords, wordsPerMinute } from '../../core/text.js';
-import { HIGHLIGHT_COLORS } from '../../core/model.js';
+import { HIGHLIGHT_COLORS, isProse } from '../../core/model.js';
 import { daysAgo, dateText, timeText } from '../../core/when.js';
 
 // Scroll a panel's list (only the list) so a row is in view. scrollIntoView would also scroll the
@@ -357,7 +357,7 @@ export class NotesPanel {
       const b = blocks[a.b];
       const quote = b.text.slice(a.s, a.e).replace(/\s+/g, ' ');
       const pg = pageOf(this.view.pages, a.b, lineIndexOf(linesOf(b), a.s)) + 1, sc = this.sceneOf(scenes, a.b);
-      const scene = sc ? sc.text.trim() || `Scene ${sc.n}` : 'Before the first scene';
+      const what = isProse() ? 'chapter' : 'scene', scene = sc ? sc.text.trim() || `${what === 'scene' ? 'Scene' : 'Chapter'} ${sc.n}` : `Before the first ${what}`;
       // When: the time if it was today, else the day (both in full on the pointer).
       const at = c.modified, today = at && daysAgo(at) === 0;
       const when = !at ? '' : today ? timeText(at) : dateText(at, false);

@@ -173,7 +173,7 @@ export async function scheduleDialog(sched) {
 export async function preferencesDialog(settings, doc, { focusOn = false, usualDir = '' } = {}) {
   const sched = scheduleFields({ enabled: false, darkAt: '19:00', lightAt: '07:00', ...(settings.schedule || {}) }, { explain: false });
   const theme = h('select', {}, ...['dark', 'light', 'system'].map((t) => h('option', { value: t, selected: settings.theme === t }, t)));
-  const dirIn = h('input', { type: 'text', value: settings.defaultDir || '', placeholder: usualDir, title: 'Where new documents are saved. Empty: the usual folder', spellcheck: false });
+  const dirIn = h('input', { type: 'text', value: settings.defaultDir || '', placeholder: usualDir, title: 'Where your screenplays are kept. A new one starts in the folder you last saved a new one in, or here. Empty: the usual folder', spellcheck: false });
   const auto = h('input', { type: 'checkbox', checked: settings.autosave });
   const delay = h('input', { type: 'number', min: 300, max: 60000, step: 100, value: settings.autosaveDelayMs, style: 'width:90px' });
   const daily = h('input', { type: 'number', min: 0, max: 100000, value: settings.goals.daily, style: 'width:90px' });

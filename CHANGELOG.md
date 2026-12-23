@@ -2,6 +2,29 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.17 · 23 Dec 2026
+
+### FEATURES
+
+- A new document starts in the folder where you saved the last one, also when you import a file or save an untitled one for the first time. Choosing another default folder in Preferences starts from there again.
+- Spelling works on prose too, not only on screenplays.
+
+### BUGS, PERFORMANCE
+
+- A document closed and opened again in the same session always saves what you type next. In rare cases, after changes to its notes, title page or settings, STET could say it was saved when it was not.
+- Printing prose uses the page size you chose instead of always A4.
+- Double-clicking a script while STET is still starting, or right after it recovers unsaved work, now opens it.
+- STET no longer opens out of sight when the screen it was last on is disconnected.
+- Renaming a project while it is being sent to Google Drive keeps it linked to the same file there.
+- The command palette shows every command; the arrow keys no longer move past what you can see.
+- Pressing Review twice starts one review, not two.
+- Word files: an empty bullet no longer becomes a scene break.
+- Go to Page puts the cursor on that page even when it starts in the middle of a paragraph.
+- A project you locate again is listed once in Open Recent.
+- Saving under a name that is taken keeps what you typed so you can change it.
+- Checking the connection works when Revise runs through Codex.
+- Notes and the timeline say chapter, not scene, while you write prose.
+
 ## 0.60.16 · 23 Dec 2026
 
 ### BUGS, PERFORMANCE

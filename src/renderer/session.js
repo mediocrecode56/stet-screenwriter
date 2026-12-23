@@ -51,7 +51,7 @@ export class Session {
     useSheet(sheetOf(doc)); // (a screenplay's page or a prose sheet: core/sheet.js)
     this.editor.reset(doc.blocks);
     this.editor.autoCapitalize = doc.settings.autoCapitalize;
-    this.metaRev = 0;
+    this.metaRev++; // (grows from one document to the next too: a file opened again is never "already saved")
     this.savedRev = dirty ? -1 : this.rev;
     this.lastBackupRev = dirty ? -1 : this.rev;
     this.lastBackupAt = Date.now();

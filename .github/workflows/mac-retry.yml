@@ -1,0 +1,38 @@
+# A release whose Mac job GitHub dropped for want of a free Mac is asked for again, by itself, until
+# it has run (scripts/mac-retry.js says when, and when not). Without it the release keeps the previous
+# version's STET-macOS.dmg until someone presses "Re-run failed jobs".
+
+name: Mac retry
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: 'Id of the Release run whose Mac job never started'
+        required: true
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency: # one for each release run (each new attempt that ends can start this again: the newest carries on)
+  group: mac-retry-${{ github.event.workflow_run.id || inputs.run }}
+  cancel-in-progress: true
+
+jobs:
+  retry:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id || inputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          out=$(node scripts/mac-retry.js "$RUN")
+          if [ "$out" = again ]; then gh workflow run mac-retry.yml -f run="$RUN"; fi

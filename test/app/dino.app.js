@@ -133,7 +133,6 @@ test('its ink follows the theme; the weather and scenery are drawn whole: a rain
 
 test('when AUTO turns the theme, it sees the sun set and rise; a manual switch leaves it be', async () => {
   const wall = (min) => { const n = new Date(), m = (((n.getHours() * 60 + n.getMinutes() + Math.round(min)) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; }; // (on the wall clock: the night the clocks go back, an hour on can read as now)
-  const now = Date.now();
   await app.eval(`__stet.cmd.run('theme-light')`);
   await doing('look');
   await app.until(`__stet.dino.c.activity === 'look'`);

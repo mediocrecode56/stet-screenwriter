@@ -34,7 +34,7 @@ test('positions run through the script in pages, and a position leads back to it
 });
 
 test('the timeline shows each scene, highlights (one across blocks) and notes', () => {
-  const { blocks, pages } = script(3, 4);
+  const { blocks } = script(3, 4);
   blocks[1] = { ...blocks[1], marks: [{ s: 5, e: blocks[1].text.length, k: 'hl', v: 'yellow' }] };
   blocks[2] = { ...blocks[2], marks: [{ s: 0, e: 4, k: 'hl', v: 'yellow' }, { s: 0, e: 4, k: 'cm', v: 'n1' }] };
   blocks[7] = { ...blocks[7], marks: [{ s: 0, e: 3, k: 'hl', v: 'pink' }] };

@@ -107,7 +107,9 @@ export class ClaudeService {
   }
 
   async testKey() {
-    if ((await this.keyStatus()).source === 'claude-code') return signedIn(await findClaudeCode());
+    const { source } = await this.keyStatus();
+    if (source === 'claude-code') return signedIn(await findClaudeCode());
+    if (source === 'codex') return await codexSignedIn(await findCodex()) ? { ok: true } : { ok: false, code: 'auth', message: 'Codex is not signed in. Open a terminal, run "codex login", then try again.' };
     try {
       const c = await this.client();
       await c.models.retrieve(MODEL);

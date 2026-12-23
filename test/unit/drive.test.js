@@ -345,3 +345,28 @@ test('a Drive folder longer than one of Google’s pages is listed whole', async
   for (const n of ['Long 1', 'Long 2', 'Long 3']) assert.ok(r.files.some((f) => f.name === n), n);
   d.stop();
 });
+
+test('renamed while it is being sent: the same file in Drive, under its new name, and nothing left of the old', async () => {
+  for (const first of [true, false]) {
+    let hold = null, held = null;
+    const d = make({ fetch: async (url, o) => { if (hold && /upload/.test(url)) { const h = hold; hold = null; held(); await h; } return fetch(url, o); } });
+    await connect(d);
+    const file = await screenplay('Moving ' + first, 'a'), to = path.join(dir, 'Moved ' + first + '.stet');
+    if (!first) { await d.upload(file); await atomicWrite(file, await doc('b')); }
+    let go;
+    const sending = new Promise((r) => { held = r; });
+    hold = new Promise((r) => { go = r; });
+    const up = d.upload(file);
+    await sending;
+    await fs.rename(file, to);
+    d.renamed(file, to);
+    go();
+    await up;
+    await until(() => d.stateOf(to).state === 'synced' && [...g.files.values()].some((f) => f.name === 'Moved ' + first + '.stet'), 'the new name in Drive');
+    assert.equal(d.link(file), null, 'the old path is linked to nothing');
+    assert.ok(d.link(to));
+    assert.deepEqual(d.data().sending || {}, {});
+    assert.equal([...g.files.values()].filter((f) => /^Mov(ing|ed) /.test(f.name) && f.name.includes(String(first))).length, 1, 'one copy');
+    d.stop();
+  }
+});

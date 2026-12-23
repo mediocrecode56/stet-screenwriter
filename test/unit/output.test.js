@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { buildPrintPages, parseRange, hasTitlePage } from '../../src/core/printmodel.js';
 import { buildPdf, pdfString } from '../../src/core/pdf.js';
-import { printHTML } from '../../src/core/printhtml.js';
+import { printHTML, printerPage } from '../../src/core/printhtml.js';
 import { paginate } from '../../src/core/layout.js';
 import { sampleDocument, generateScript } from '../../src/dev/sample.js';
 import { newDocument } from '../../src/core/model.js';
@@ -158,4 +158,12 @@ test('aligned paragraphs print where the editor shows them; a justified line fil
     assert.equal(t[colIn(gaps, k)], long[k]);
     assert.equal(offsetAtCol(gaps, colIn(gaps, k), starts[1] - 1), k);
   }
+});
+
+test('a page is printed on its own paper: A4, US Letter or a book size', () => {
+  assert.equal(printerPage(null), 'A4');
+  assert.equal(printerPage({ w: 595.28, h: 841.89 }), 'A4');
+  assert.equal(printerPage({ w: 612, h: 792 }), 'Letter');
+  assert.deepEqual(printerPage({ w: 432, h: 648 }), { width: 152400, height: 228600 });
+  for (const bad of [{}, { w: 'x', h: 1 }, { w: 1e9, h: 1e9 }, { w: -5, h: 10 }]) assert.equal(printerPage(bad), 'A4');
 });

@@ -1,6 +1,8 @@
 # Checks on real Windows and Mac machines that .stet screenplays open in STET with its icon:
 # Help > Open .stet Files with STET (src/main/assoc.js) and the installer's box, ticked,
 # unticked and uninstalled (scripts/installer/STET.iss). See scripts/check-file-links.mjs.
+# The Mac half runs only when started by hand (Actions > File links > Run workflow): every release's Mac
+# job links .stet files with the real STET.app (test/app/links.app.js), and a Mac is often hours away.
 
 name: File links
 
@@ -20,8 +22,8 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Help > Open .stet Files with STET
@@ -35,11 +37,12 @@ jobs:
         run: node scripts/check-file-links.mjs installer
 
   mac:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15 # as the release's Mac job
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Help > Open .stet Files with STET

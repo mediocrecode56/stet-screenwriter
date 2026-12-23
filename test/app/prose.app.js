@@ -229,3 +229,10 @@ test('reading time: a slim timeline with nothing to pin, each chapter its readin
   await app.until(`document.getElementById('scene-wpm').textContent === '250 WPM'`);
   await app.eval('__stet.cmd.run("panel-scenes")');
 });
+
+test('spelling works on prose: slips in the text underlined, chapter titles left alone', async () => {
+  await app.load([['scene', 'Teh Harbour'], ['prose', 'Rain on teh glass.'], ['speech', '“I recieve nothing,” she said.']], NOVEL);
+  await app.until('__stet.spelling.marks.length >= 2', { what: 'the slips' });
+  assert.deepEqual(await app.eval('__stet.spelling.marks.map((m) => m.word)'), ['teh', 'recieve']);
+  await app.until(`document.querySelectorAll('.spr').length === 2`, { what: 'two underlines' });
+});

@@ -148,7 +148,10 @@ export class Projects {
     if (st) this.queue.known(to, st.mtimeMs);
     this.drive.renamed(from, to);
     const s = this.settings.get();
-    const recent = (s.recent || []).map((r) => (this.key(r.path) === this.key(from) ? { ...r, path: to, name: docBase(to) } : r));
+    const old = this.key(from), now = this.key(to);
+    // (a file found again that Open Recent has already, under its new place: one entry, not two)
+    const list = s.recent || [], twice = now !== old && list.some((r) => this.key(r.path) === old);
+    const recent = list.filter((r) => !(twice && this.key(r.path) === now)).map((r) => (this.key(r.path) === old ? { ...r, path: to, name: docBase(to) } : r));
     this.settings.set({ recent, ...(s.lastEdited && this.key(s.lastEdited) === this.key(from) ? { lastEdited: to } : {}) });
     this.commit(P.retarget(this.state, this.key(from), this.key(to), to));
     this.cache.delete(this.key(from));

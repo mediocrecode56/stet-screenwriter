@@ -4,6 +4,20 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.17 · 23 Dec 2026
+
+Last folder for new documents (owner), the test and release pipeline, and a third pass over the code.
+- `settings.lastNewDir`, `path:new-dir`, `path:target` (docs/ARCHITECTURE.md, "Where new documents go"). `saveUntitled` reuses `chooseTarget`. A typed folder that is not a whole path was resolved against the folder STET ran from; so was a custom backup folder.
+- Data loss: `SaveQueue` (main/files.js) skipped a save whose revision was not above the last one written to that path, for as long as the app ran, and `Session.load` started the revisions of notes, title page and settings again at 0. A file reopened after such changes could have its next saves skipped and reported as done. `known()` now resets the revision, a file missing from the disk is always written, and `metaRev` never goes back.
+- `main/drive.js`: `upload` is queued and holds `{ file }`, which `renamed` updates (`going`); an upload under way used to link the old path again when it ended.
+- `main/main.js`: `openInWindow` keeps a file until the window asks (`app:pending-open`), which it now always does; `inReach` (main/bounds.js) checks the saved window place against the connected screens; `print:html` takes the sheet's size (`printerPage`).
+- `core/spell.js`: `SPELLED` listed only screenplay elements, so prose was never checked.
+- `core/docx.js`: empty list items are left out (a lone bullet read as a scene break). `Projects.moved`: one entry in Open Recent. Revision `start` is guarded while its questions are up. `testKey` asks Codex when Codex is the connection.
+- Browser: a dropped file keeps its handle when STET asks about unsaved changes first; a reconnection that fails says so.
+- Pipeline: the Mac job of 0.60.14, 0.60.15 and 0.60.16 was dropped by GitHub after 15 minutes without a Mac, up to seven times, and waited for someone to rerun it. `mac-retry.yml` and `scripts/mac-retry.js` (`decide`, unit-tested) do it. The DMG upload is tried three times. Electron's cache is keyed by its version, not by the lock file, which every release changes. Actions updated from their Node 20 versions. File links runs its Mac half only by hand (every release's Mac job links files for real). `npm run quick` and `e2e` include the browser tests.
+- `npm test` stays in one process: a file per process takes 9 s instead of 22, but brings back the runner children that never exit on Windows.
+- Tests: new ones for each fault above that can be reached without a real printer, second screen or account.
+
 ## 0.60.16 · 23 Dec 2026
 
 A second line-by-line pass over the app, the browser version and the scripts, then a tour of every screen in the Sandbox (dark and light, script and prose, down to 720 x 480).

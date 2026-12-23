@@ -4,6 +4,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { check, decode, encode } from './container.js';
 
@@ -80,15 +81,16 @@ export class SaveQueue {
     return s;
   }
 
-  /** Record the mtime we last saw on disk (after open or save). */
-  known(file, mtimeMs) { this._get(file).mtimeMs = mtimeMs; }
+  /** The file as it is on the disk now (opened, pulled from Google Drive, moved there). What was saved to it
+   *  before no longer counts: the revisions of what is saved next start again. */
+  known(file, mtimeMs) { Object.assign(this._get(file), { mtimeMs, lastRev: -1 }); }
 
   forget(file) { this.state.delete(file); }
 
   save(file, rev, json, { force = false } = {}) {
     const s = this._get(file);
     const job = s.chain.then(async () => {
-      if (rev <= s.lastRev) return { ok: true, skipped: true, rev: s.lastRev };
+      if (rev <= s.lastRev && await exists(file)) return { ok: true, skipped: true, rev: s.lastRev }; // (deleted since: written again)
       if (!force && s.mtimeMs != null) {
         const st = await fs.stat(file).catch(() => null);
         if (st && Math.abs(st.mtimeMs - s.mtimeMs) > 1) {
@@ -113,9 +115,27 @@ const STAMP_RE = / (\d{4})-(\d{2})-(\d{2}) (\d{2})(\d{2})(\d{2})(?:-(\d+))?\.ste
 
 export function docBase(file) { return path.basename(file).replace(/\.stet$/i, ''); }
 
+/** The folder a writer typed: "~" is their own, and one that is not a whole path is inside `base`
+ *  (never inside the folder STET happens to run from). Nothing typed: `base` itself. */
+export function folderFrom(typed, base, home = os.homedir()) {
+  const s = String(typed || '').trim();
+  if (!s) return base;
+  const own = /^~(?:[\\/]+|$)/.exec(s);
+  if (own) return path.join(home, s.slice(own[0].length));
+  if (process.platform === 'win32' && /^[a-z]:$/i.test(s)) return s + path.sep; // ("D:" is the drive, not STET's place in it)
+  return path.isAbsolute(s) ? s : path.join(base, s);
+}
+
+/** Whether `dir` is a folder that answers within `ms` (a network drive that is gone can take half a minute to say so). */
+export function folderThere(dir, ms = 1000) {
+  let t;
+  const late = new Promise((r) => { t = setTimeout(r, ms, false); });
+  return Promise.race([fs.stat(dir).then((st) => st.isDirectory(), () => false), late]).finally(() => clearTimeout(t));
+}
+
 /** Default backup directory: "<Name> Backups" next to the document. */
 export function backupDirFor(file, customDir) {
-  if (customDir) return path.join(customDir, docBase(file) + ' Backups');
+  if (customDir) return path.join(folderFrom(customDir, path.dirname(file)), docBase(file) + ' Backups');
   return path.join(path.dirname(file), docBase(file) + ' Backups');
 }
 

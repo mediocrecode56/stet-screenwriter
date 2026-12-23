@@ -19,6 +19,14 @@ function ptPage(p) {
   return s + '</div>';
 }
 
+/** The paper a page is printed on, as Electron takes it: a prose sheet's own size ({ w, h } in points), else A4. */
+export function printerPage(page) {
+  const w = Math.round(page?.w * 25400 / 72), h = Math.round(page?.h * 25400 / 72); // (points to microns)
+  const ok = (v) => v >= 50000 && v <= 1000000;
+  if (!ok(w) || !ok(h) || (Math.abs(w - 210000) < 100 && Math.abs(h - 297000) < 100)) return 'A4';
+  return w === 215900 && h === 279400 ? 'Letter' : { width: w, height: h };
+}
+
 export function printHTML(pages, title = 'Screenplay', fonts = '') {
   let body = '';
   const pt = pages.length && pages[0].pt;

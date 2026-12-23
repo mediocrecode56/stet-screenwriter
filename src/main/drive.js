@@ -82,6 +82,7 @@ export class Drive {
     this.current = null;   // { file, sync } the screenplay open in the window
     this.wait = 0;         // the current back-off, after a refusal
     this.lastCheck = 0;
+    this.going = new Set(); // uploads waiting or under way: { file }
     this.signingIn = null; // { cancel }
     this.ready = this.load();
     this.poller = setInterval(() => this.checkCurrent(), timing.poll);
@@ -429,7 +430,14 @@ export class Drive {
     if (!j) return Promise.resolve();
     clearTimeout(j.timer);
     this.jobs.delete(k);
-    return (this.chain = this.chain.then(() => this.upload(j.file)));
+    return this.upload(j.file);
+  }
+
+  /** Uploads go one after the other. One that waits or is under way follows its file when it is renamed (renamed()). */
+  upload(file, opts) {
+    const up = { file };
+    this.going.add(up);
+    return (this.chain = this.chain.then(() => this.sendNow(up, opts)).finally(() => this.going.delete(up)));
   }
 
   /** Everything not sent yet goes now (quitting). */
@@ -452,40 +460,47 @@ export class Drive {
     return this.link(file);
   }
 
-  async upload(file, { force = false } = {}) {
+  async sendNow(up, { force = false } = {}) {
     if (!this.refresh) return;
-    this.setState(file, 'syncing');
+    const from = up.file, key = () => fileKey(up.file, this.platform); // (up.file: it can be renamed at any await)
+    this.setState(from, 'syncing');
     try {
-      const bytes = await fs.readFile(file);
-      const sum = md5(bytes), name = path.basename(file), k = fileKey(file, this.platform);
-      const linked = this.link(file), id = linked?.id || this.sent(k)?.id;
+      const bytes = await fs.readFile(from);
+      const sum = md5(bytes), name = path.basename(from);
+      const linked = this.link(up.file), id = linked?.id || this.sent(key())?.id;
       if (id) {
         const remote = await this.meta(id);
         if (remote && !remote.trashed) {
-          const link = this.settle(file, linked, remote);
+          const link = this.settle(up.file, linked, remote);
           // Changed in Drive from somewhere else since STET last saw it: never overwritten unasked.
           if (!force && remote.md5Checksum && remote.md5Checksum !== link.md5 && remote.md5Checksum !== sum) {
-            this.setState(file, 'conflict');
-            this.emit('drive:remote', { path: file, modified: remote.modifiedTime, conflict: true });
+            this.setState(up.file, 'conflict');
+            this.emit('drive:remote', { path: up.file, modified: remote.modifiedTime, conflict: true });
             return;
           }
-          if (remote.md5Checksum === sum && remote.name === name) this.setLink(file, { id: link.id, md5: sum });
+          if (remote.md5Checksum === sum && remote.name === name) this.setLink(up.file, { id: link.id, md5: sum });
           else {
-            this.note(k, { id: link.id, sums: [sum] });
+            this.note(key(), { id: link.id, sums: [sum] });
             const r = await this.put(link.id, name, bytes);
-            this.setLink(file, { id: r.id, md5: r.md5Checksum || sum });
+            this.setLink(up.file, { id: r.id, md5: r.md5Checksum || sum });
           }
-          return this.done(file);
+          return this.done(up.file);
         }
-        if (linked || remote) this.setLink(file, null); // (gone from Drive: a new file, with an id of its own)
+        if (linked || remote) this.setLink(up.file, null); // (gone from Drive: a new file, with an id of its own)
       }
-      const parent = await this.dirId(this.dirOf(file)); // (its Project Manager folder)
+      const parent = await this.dirId(this.dirOf(up.file)), k = key(); // (its Project Manager folder)
       this.note(k, { sums: [sum] });
       const r = await this.create(k, (own) => this.put(null, name, bytes, { ...own, parents: [parent] }));
-      this.setLink(file, { id: r.id, md5: r.md5Checksum || sum });
-      if (r.md5Checksum && r.md5Checksum !== sum) return this.saved(file); // (an earlier try had arrived: this version goes next)
-      this.done(file);
-    } catch (e) { this.failed(file, e, () => this.saved(file)); }
+      if (key() !== k) this.note(k, null); // (renamed meanwhile: nothing of it stays under the old name)
+      this.setLink(up.file, { id: r.id, md5: r.md5Checksum || sum });
+      if (r.md5Checksum && r.md5Checksum !== sum) return this.saved(up.file); // (an earlier try had arrived: this version goes next)
+      this.done(up.file);
+    } catch (e) {
+      if (e.code === 'ENOENT' && up.file !== from) return; // (renamed before it was read: it goes under its new name, below)
+      this.failed(up.file, e, () => this.saved(up.file));
+    } finally {
+      if (up.file !== from) { this.states.delete(fileKey(from, this.platform)); this.saved(up.file); } // (its new name goes to Drive too)
+    }
   }
 
   done(file) { this.wait = 0; this.setState(file, 'synced'); }
@@ -554,7 +569,7 @@ export class Drive {
   focused() { if (Date.now() - this.lastCheck > this.timing.focusGap) this.checkCurrent(); }
 
   /** Keep this one: it goes to Drive over the other (which Drive keeps in the file's version history). */
-  keepLocal(file) { this.forgetJob(file); return (this.chain = this.chain.then(() => this.upload(file, { force: true }))); }
+  keepLocal(file) { this.forgetJob(file); return this.upload(file, { force: true }); }
 
   /** Take the Drive version: written over the file on this computer (the window backs it up first). */
   async pull(file) {
@@ -656,6 +671,7 @@ export class Drive {
   renamed(from, to) {
     if (this.current && fileKey(this.current.file, this.platform) === fileKey(from, this.platform)) this.current.file = to; // (the open one: the window reports it again too)
     const link = this.link(from), k = fileKey(from, this.platform), sent = this.sent(k);
+    for (const up of this.going) if (fileKey(up.file, this.platform) === k) up.file = to;
     if (!link && !sent) return;
     if (link) { this.setLink(from, null); this.setLink(to, link); }
     this.note(k, null);

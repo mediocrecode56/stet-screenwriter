@@ -25,7 +25,8 @@
 # release's STET-macOS.dmg, so the download link always works; that STET updates itself
 # when opened) and deletes the older releases. The Mac job builds and tests this version's
 # STET-macOS.dmg at the same time, whenever GitHub has a Mac free, and puts it in place as
-# soon as the Windows job has published (never before: that would be overwritten).
+# soon as the Windows job has published (never before: that would be overwritten). A Mac job that GitHub
+# dropped because no Mac was free is asked for again by itself (mac-retry.yml).
 #
 # Run by hand with "publish" unticked, it only builds and tests the Mac app, and keeps
 # STET-macOS.dmg with the run (Artifacts), to try a change to the Mac build.
@@ -59,8 +60,9 @@ jobs:
       tag: ${{ steps.which.outputs.tag }}
       build: ${{ steps.which.outputs.build }}
       create: ${{ steps.which.outputs.create }}
+      electron: ${{ steps.which.outputs.electron }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Which version, and is there anything to do
         id: which
@@ -92,6 +94,7 @@ jobs:
               echo "$tag is on main; main's run releases it."
             fi
           fi
+          echo "electron=$(node -p "require('./package.json').devDependencies.electron")" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "create=$create" >> "$GITHUB_OUTPUT"
@@ -111,7 +114,7 @@ jobs:
       TAG: ${{ needs.check.outputs.tag }}
       CREATE_TAG: ${{ needs.check.outputs.create }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # build-exe.js builds from the tag via a git worktree
           filter: blob:none # (all the history, the files' contents only as they are needed: a faster checkout)
@@ -122,16 +125,16 @@ jobs:
         if: env.CREATE_TAG == 'true'
         run: git tag $env:TAG $env:GITHUB_SHA
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
 
       # Electron itself (a 100 MB download for npm ci, and again for packaging), kept between runs.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/AppData/Local/electron/Cache
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: electron-${{ runner.os }}-${{ needs.check.outputs.electron }}
           restore-keys: electron-${{ runner.os }}-
 
       - run: npm ci
@@ -222,7 +225,8 @@ jobs:
     needs: check
     # Alongside the Windows job (it never holds the release up); only its last step waits for it.
     if: needs.check.outputs.build == 'true'
-    runs-on: macos-15 # Apple silicon
+    # Apple silicon.
+    runs-on: macos-15
     timeout-minutes: 60
     concurrency: # a newer version's disk image replaces one still waiting for a Mac
       group: release-mac
@@ -230,7 +234,7 @@ jobs:
     env:
       TAG: ${{ needs.check.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # build-mac.js builds from the tag via a git worktree
           filter: blob:none
@@ -239,16 +243,16 @@ jobs:
       - name: Tag the new version here, unless the release already did
         run: git rev-parse -q --verify "refs/tags/$TAG" > /dev/null || git tag "$TAG" "$GITHUB_SHA"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
 
       # Electron itself (a 100 MB download for npm ci, and again for packaging), kept between runs.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/Library/Caches/electron
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: electron-${{ runner.os }}-${{ needs.check.outputs.electron }}
           restore-keys: electron-${{ runner.os }}-
 
       - run: npm ci
@@ -286,7 +290,7 @@ jobs:
           mkdir -p ~/Applications && ditto "$app" ~/Applications/STET.app
           STET_E2E_LINK=1 STET_E2E_EXE=~/Applications/STET.app/Contents/MacOS/STET STET_E2E_START_MS=120000 node --test test/app/links.app.js
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: STET-macOS
           path: STET-macOS.dmg
@@ -309,4 +313,6 @@ jobs:
             [ "$i" = 180 ] && { echo "::error::The Windows job did not finish in 30 minutes."; exit 1; }
             sleep 10
           done
-          gh release upload "$TAG" STET-macOS.dmg --clobber
+          # (--clobber deletes the old one first: an upload cut off is tried again, or the link would lead nowhere)
+          for i in 1 2 3; do gh release upload "$TAG" STET-macOS.dmg --clobber && exit 0; sleep 15; done
+          exit 1

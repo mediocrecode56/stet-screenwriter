@@ -2,8 +2,8 @@
 // owner's desktop (E:\CODING\WinTest). On a Mac, on Linux, in CI, or already inside the guest, the
 // same command runs the tests right here.
 //
-//   node scripts/wintest.js quick            unit tests and the smoke test (before any push)
-//   node scripts/wintest.js e2e              unit tests and every app test (before a version)
+//   node scripts/wintest.js quick            unit and web tests, and the smoke test (before any push)
+//   node scripts/wintest.js e2e              unit and web tests, and every app test (before a version)
 //   node scripts/wintest.js unit|smoke|app|web   one part (web: the browser version's tests)
 //   node scripts/wintest.js app test/app/look.app.js [--test-name-pattern=fit]   chosen files
 //   node scripts/wintest.js script scripts/mem.js [--type]   a script that drives the app (measurements, probes)
@@ -24,6 +24,7 @@ const flags = rest.filter((a) => a.startsWith('--'));
 
 // (node --test options go before the files: after them they are taken as more files)
 const UNIT = ['--test', '--test-isolation=none', '--test-timeout=30000', ...flags, 'test/unit/*.test.js'];
+const WEB = ['--test', ...flags, 'web/test/*.test.js']; // the browser version's own tests (web/README.md)
 const SMOKE = ['--test', '--test-force-exit', ...flags, 'test/app/smoke*.app.js'];
 const APP = (list, n = process.env.STET_TEST_CONCURRENCY || 4) => ['--test', '--test-force-exit', '--test-timeout=120000', `--test-concurrency=${n}`, ...flags, ...list];
 // Lanes run side by side; the runs in a lane one after the other. The app tests' windows never take the
@@ -33,8 +34,8 @@ const SOLO = ['test/app/smoke.app.js', 'test/app/window.app.js'];
 const BACKGROUND = fs.readdirSync(path.join(ROOT, 'test', 'app')).filter((f) => f.endsWith('.app.js')).map((f) => `test/app/${f}`).filter((f) => !SOLO.includes(f));
 const ALL_APP = [[APP(BACKGROUND), APP(['test/app/window.app.js'], 1)], [APP(['test/app/smoke.app.js'], 1)]];
 const PLAN = {
-  unit: [[UNIT]], smoke: [[SMOKE]], quick: [[UNIT], [SMOKE]], e2e: [[UNIT], ...ALL_APP], app: files.length ? [[APP(files)]] : ALL_APP,
-  web: [[['--test', ...flags, 'web/test/*.test.js']]], // the browser version's own tests (web/README.md)
+  unit: [[UNIT]], smoke: [[SMOKE]], quick: [[UNIT, WEB], [SMOKE]], e2e: [[UNIT, WEB], ...ALL_APP], app: files.length ? [[APP(files)]] : ALL_APP,
+  web: [[WEB]],
   script: [[rest]], // any script that drives the app (scripts/mem.js, a probe): node <file> <args>
 };
 if (!PLAN[mode]) { console.error(`unknown mode ${mode}: ${Object.keys(PLAN).join(', ')}`); process.exit(2); }

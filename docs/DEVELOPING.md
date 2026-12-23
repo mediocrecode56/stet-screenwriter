@@ -63,6 +63,10 @@ raises `version` in `package.json` and adds its `## X.Y.Z · date` section to
    STET.app's signature, version and document icon, runs the end-to-end tests against
    it, and puts it in the release. The release never waits for this: until it is done,
    the previous release's `STET-macOS.dmg` stands in (that STET updates itself).
+   GitHub drops a job that waited 15 minutes for a Mac; `mac-retry.yml` then asks again by
+   itself, for as long as it takes, until the job has run or a newer version is out
+   (`scripts/mac-retry.js`).
+   A Mac job that did run and failed is left red: that one needs a look.
 
 A push whose version is already released does nothing; one that follows a failed
 release tries it again. Only one release publishes at a time. A release can also be started by pushing a tag `vX.Y.Z`, or from
@@ -157,13 +161,13 @@ workflow would remove that warning.
 | command | what it does |
 |---|---|
 | `npm test` | the unit tests (`test/unit/*.test.js`, about 490, in seconds, all in one process: on Windows a test runner child process now and then failed to exit, spinning at full CPU, after its tests had passed): formatting and pagination, editing and undo, file format round-trips and repair, safe saving, backups and crash recovery, PDF output, word counting and writing statistics, the streak, updates and patches, packaging, file links, the writing companion. Each file says what it covers |
-| `npm run quick` | the routine check, in WinTest's hidden Sandbox (`scripts/wintest.js`, never on the desktop), about 25 seconds warm: every unit test and, beside them, the smoke test (`test/app/smoke.app.js`: one start of the real app, then writing, the Tab cycle, element and alignment changes, scene navigation, the timeline with Ctrl held, timecodes and a scene's own, a changed shortcut, saving, reopening and the PDF). Run it before every push |
+| `npm run quick` | the routine check, in WinTest's hidden Sandbox (`scripts/wintest.js`, never on the desktop), about 25 seconds warm: every unit test and the browser version's tests and, beside them, the smoke test (`test/app/smoke.app.js`: one start of the real app, then writing, the Tab cycle, element and alignment changes, scene navigation, the timeline with Ctrl held, timecodes and a scene's own, a changed shortcut, saving, reopening and the PDF). Run it before every push |
 | `npm run smoke` | the smoke test alone, about six seconds |
-| `npm run e2e` | the real app, every area, in WinTest's Sandbox, about 60 seconds warm (the unit tests; the app files four at a time with windows that never take the focus; beside them the smoke test; then `window.app.js`, which presses a real Alt+Tab): the smoke test, writing (completion, styles, alignment, shortcuts, notes, the caret at every scale, zoom, the word count), files (saving, autosave, backups, Final Draft, renaming, Open Recent, the performance probe, reopening on launch, crash recovery), statistics and the streak, the companion, the look (header, status bar, themes and their schedule, slides and easing), the English review (a mock API and a fake Claude Code), updates and patches, file links. Run it before a release or after a change to an area the smoke test doesn't reach. `STET_E2E_EXE=path\to\STET.exe npm run e2e` runs it against a packaged build |
+| `npm run e2e` | the real app, every area, in WinTest's Sandbox, about 60 seconds warm (the unit tests and the browser version's; the app files four at a time with windows that never take the focus; beside them the smoke test; then `window.app.js`, which presses a real Alt+Tab): the smoke test, writing (completion, styles, alignment, shortcuts, notes, the caret at every scale, zoom, the word count), files (saving, autosave, backups, Final Draft, renaming, Open Recent, the performance probe, reopening on launch, crash recovery), statistics and the streak, the companion, the look (header, status bar, themes and their schedule, slides and easing), the English review (a mock API and a fake Claude Code), updates and patches, file links. Run it before a release or after a change to an area the smoke test doesn't reach. `STET_E2E_EXE=path\to\STET.exe npm run e2e` runs it against a packaged build |
 | `npm run bench` | engine benchmarks (Node) |
 | `npm run perf` | in-app performance probe, in WinTest; prints the results it writes to `.perf/renderer-results.json` there (how it scores: [Performance](PERFORMANCE.md)) |
 | `npm run startup` | when each step of starting is reached, a few starts in a row (in WinTest; [Performance](PERFORMANCE.md), "Startup") |
-| `npm run web-test` | the browser version's tests (`web/test`), in WinTest |
+| `npm run web-test` | the browser version's tests alone (`web/test`), in WinTest |
 
 Results and test conditions: [docs/PERFORMANCE.md](PERFORMANCE.md).
 

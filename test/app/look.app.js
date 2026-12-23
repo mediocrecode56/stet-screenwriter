@@ -127,7 +127,6 @@ test('AUTO applies the scheduled theme at once; a manual pick turns it off; a ti
 });
 
 test('the schedule is kept across a restart and applies at launch; the manual choice waits for AUTO to be turned off', async () => {
-  const now = new Date();
   const sched = { enabled: true, darkAt: wall(-60), lightAt: wall(60) };
   await app.eval(`window.stet.invoke('settings:set', { theme: 'light', schedule: ${JSON.stringify(sched)} })`);
   await app.close();
@@ -511,4 +510,15 @@ test('starting: the contents fade up once, 280 ms on the calm ease-out, every fr
   // repeated frame is allowed: with every other test window busy beside it the guest drops one now and then.)
   assert.ok(f.frames >= 8, `enough frames to see it move (${f.frames})`);
   assert.ok(f.worst < 2.5 * f.median && f.long <= 1, `no stutter while it fades (${JSON.stringify(f)})`);
+});
+
+test('the command palette lists every command: the arrows never leave what is shown', async () => {
+  void app.eval(`__stet.cmd.run('palette')`);
+  await app.until(`document.querySelectorAll('.palette .mi').length > 60`, { what: 'every command' });
+  const n = await app.eval(`document.querySelectorAll('.palette .mi').length`);
+  for (let i = 0; i < n + 3; i++) await app.key('ArrowDown');
+  const last = await app.eval(`(() => { const l = document.querySelector('.palette .list').getBoundingClientRect(), a = document.querySelector('.palette .mi.active'), r = a?.getBoundingClientRect(); return { last: a === [...document.querySelectorAll('.palette .mi')].at(-1), seen: !!r && r.top >= l.top - 1 && r.bottom <= l.bottom + 1 }; })()`);
+  assert.deepEqual(last, { last: true, seen: true });
+  await app.key('Escape');
+  await app.noDialog();
 });

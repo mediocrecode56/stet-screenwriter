@@ -432,6 +432,15 @@ JavaScript, and slower on accented and non-Latin text. The JavaScript version sh
 git history (`git checkout v0.18.5 -- bench/native-experiment`). A future native-shaped workload
 would follow the same shape: one batched call, behind a worker like `src/main/pdf-worker.js`.
 
+## Where new documents go
+
+File > New, an import and the first save of an untitled document start in the folder the last new
+document was saved in (`settings.lastNewDir`, asked with `path:new-dir`), while that folder answers
+within a second; otherwise in the default save folder (Preferences), Documents/STET until it is
+changed. Choosing another default there clears the remembered one. A restored backup goes beside the
+one it came from and is not remembered. What is typed in "Save in" goes through `folderFrom`
+(`main/files.js`): `~` is the home folder, and a folder that is not a whole path is inside the default one.
+
 ## Spelling
 
 Spelling uses the dictionaries already installed on the computer: Hunspell `.dic`

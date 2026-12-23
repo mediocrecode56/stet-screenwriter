@@ -1,7 +1,7 @@
 // Electron main process: window, app protocol, and all disk I/O on behalf of
 // the renderer (which is sandboxed and never touches the filesystem).
 
-import { app, BrowserWindow, ipcMain, dialog, protocol, net, nativeTheme, shell, Menu, powerMonitor, safeStorage } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, protocol, net, nativeTheme, shell, screen, Menu, powerMonitor, safeStorage } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -15,8 +15,9 @@ import { effectiveTheme, DEFAULT_SCHEDULE } from '../core/schedule.js';
 import { ClaudeService } from './claude.js';
 import {
   SaveQueue, Recovery, readDocument, isValidDocument, atomicWrite, cleanTemps, exists,
-  backupDirFor, createBackup, listBackups, pruneBackups, deleteBackup, docBase,
+  backupDirFor, createBackup, listBackups, pruneBackups, deleteBackup, docBase, folderFrom, folderThere,
 } from './files.js';
+import { inReach } from './bounds.js';
 import { Updater, installKind, cleanupPortable, UpdateError, urlFor } from './update.js';
 import { Drive, URLS as DRIVE_URLS, TIMING as DRIVE_TIMING } from './drive.js';
 import { GOOGLE_DESKTOP } from './drive-config.js';
@@ -26,6 +27,7 @@ import { patchRoot, confirmLaunch, cleanupPatches } from './patch.js';
 import { linkFiles } from './assoc.js';
 import { zipEntries, ZipError } from './zip.js';
 import { DOCX_PARTS } from '../core/docx.js';
+import { printerPage } from '../core/printhtml.js';
 import { serifFonts } from './fonts.js';
 import { SpellService, findDictionaries, pickDictionary, dictionaryDirs } from './spell.js';
 import { installDictionary, localeCode } from './dictinstall.js';
@@ -75,7 +77,12 @@ const spell = new SpellService();
 
 const defaultDir = () => path.join(app.getPath('documents'), 'STET');
 /** The screenplays folder: the writer's (Preferences), or Documents/STET. */
-const homeDir = () => settings.get().defaultDir || defaultDir();
+const homeDir = () => folderFrom(settings.get().defaultDir, defaultDir());
+/** Where a new document starts: the folder the last one was saved in, while it is there, or the screenplays folder. */
+async function newDir() {
+  const last = settings.get().lastNewDir;
+  return last && await folderThere(last) ? last : homeDir();
+}
 
 /** Something for the window to hear about, while there is one. */
 function send(channel, payload) { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); }
@@ -100,8 +107,10 @@ function createWindow() {
   const s = settings.get();
   const theme = resolvedTheme();
   const b = s.window || {};
+  // (where it was, unless that screen is no longer connected: then the system places it)
+  const at = inReach(b, screen.getAllDisplays().map((d) => d.workArea)) ? { x: b.x, y: b.y } : {};
   win = new BrowserWindow({
-    width: b.width || 1280, height: b.height || 860, x: b.x, y: b.y,
+    width: b.width || 1280, height: b.height || 860, ...at,
     minWidth: 720, minHeight: 480,
     icon: path.join(ROOT, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     show: false,
@@ -292,6 +301,8 @@ function registerIpc() {
   handle('spell:off', () => { spell.stop(); win.webContents.session.setSpellCheckerEnabled(false); });
 
   handle('path:default-dir', () => homeDir());
+  handle('path:new-dir', newDir);
+  handle('path:target', async (dir, name) => path.join(folderFrom(dir, homeDir()), name)); // (a new file, in the folder typed)
   handle('path:join', (...parts) => path.join(...parts));
 
   // The system's own pickers: the path chosen, or null.
@@ -481,7 +492,7 @@ function registerIpc() {
     } catch (e) { return { ok: false, error: e.message }; }
   });
 
-  handle('print:html', async ({ html }) => {
+  handle('print:html', async ({ html, page }) => {
     // In a folder of its own (only this user can read it), gone once printed.
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'stet-print-'));
     const tmp = path.join(tmpDir, 'print.html');
@@ -494,7 +505,7 @@ function registerIpc() {
     try {
       await pw.loadFile(tmp);
       return await new Promise((resolve) => {
-        pw.webContents.print({ silent: false, printBackground: true, margins: { marginType: 'none' }, pageSize: 'A4' }, (success, reason) => {
+        pw.webContents.print({ silent: false, printBackground: true, margins: { marginType: 'none' }, pageSize: printerPage(page) }, (success, reason) => {
           resolve({ ok: success, error: success ? null : reason });
         });
       });
@@ -581,15 +592,17 @@ app.on('second-instance', (_e, args) => {
   if (win.isMinimized()) win.restore();
   win.focus();
   const f = fileArg(args);
-  if (f) send('app:open-file', f);
+  if (f) openInWindow(f);
 });
 
 app.on('open-file', (e, file) => { // macOS
   e.preventDefault();
-  if (win) send('app:open-file', file);
-  else pendingOpen = file;
+  openInWindow(file);
 });
-let pendingOpen = fileArg(argv);
+// A screenplay STET was started with, or asked to open before its window could listen: the window asks for it
+// once it is ready (app:pending-open), and from then on is told of each.
+let pendingOpen = fileArg(argv), listening = false;
+function openInWindow(file) { if (win && listening) send('app:open-file', file); else pendingOpen = file; }
 
 if (process.platform === 'win32') app.setAppUserModelId('app.stet.screenwriting');
 
@@ -597,7 +610,7 @@ app.whenReady().then(async () => {
   trace('electron ready');
   const ud = app.getPath('userData');
   settings = new JsonStore(path.join(ud, 'settings.json'), {
-    theme: 'dark', zoom: 1, defaultDir: null, recent: [], autosave: true, autosaveDelayMs: 1200,
+    theme: 'dark', zoom: 1, defaultDir: null, lastNewDir: null, recent: [], autosave: true, autosaveDelayMs: 1200,
     goals: { daily: 1000, weekly: 5000 }, schedule: DEFAULT_SCHEDULE, dictionary: [], guidelines: [], reviewConsent: false, showTitlePage: true, focusDino: false, noteLines: true, timeline: true, panels: { scenes: false, notes: false },
     updateCheck: true, updateNotified: null,
   });
@@ -675,7 +688,7 @@ app.whenReady().then(async () => {
   registerIpc();
   handle('app:ready', () => { trace('renderer started: window shown'); revealWin(); return true; });
   handle('app:trace', (what) => { trace('renderer: ' + String(what).slice(0, 80)); return true; });
-  handle('app:pending-open', () => { const f = pendingOpen; pendingOpen = null; return f; });
+  handle('app:pending-open', () => { const f = pendingOpen; pendingOpen = null; listening = true; return f; });
   createWindow();
   trace('window created');
   if (STARTUP_TRACE) {

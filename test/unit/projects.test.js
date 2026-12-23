@@ -384,3 +384,14 @@ test('Google Drive: a project filed in a folder moves to the same folder in Driv
   assert.equal(g.files.get(g.files.get('solo2').parents[0]).name, 'Scripts');
   drive.stop();
 });
+
+test('a project found again at a file Open Recent has already: one entry, not two', async () => {
+  const f = path.join(dir, 'twice', 'Gone.stet'), to = await project('twice/Here.stet');
+  const s = service(path.join(dir, 'twice'));
+  s.settings.set({ recent: [{ path: f, name: 'Gone' }, { path: to, name: 'Here' }], lastEdited: f });
+  assert.equal((await s.locate(f, to)).ok, true);
+  assert.deepEqual(s.settings.get().recent.map((r) => r.path), [to]);
+  assert.equal(s.settings.get().lastEdited, to);
+  await s.moved(path.join(dir, 'twice', 'Never listed.stet'), to);
+  assert.deepEqual(s.settings.get().recent.map((r) => r.path), [to], 'one not in Open Recent takes nothing off it');
+});

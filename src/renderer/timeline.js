@@ -11,7 +11,7 @@ import { pos } from '../core/editor.js';
 import { linesOf } from '../core/layout.js';
 import { dialogueWords, wordsPerMinute } from '../core/text.js';
 import { readingTimes, READING_WPM, timelineOf, anchorsOf, timeScale, scriptPos, placeAt, flowAt, formatTime, rulerLabel, parseTime, rulerStep, minorStep, snapTo, fineTime, makeTimecode, placeLabels, clearOf, isSceneTimecode, onSeconds, onSecond, maxScale, keyBand, bandTravel } from '../core/timeline.js';
-import { HIGHLIGHT_COLORS } from '../core/model.js';
+import { HIGHLIGHT_COLORS, isProse } from '../core/model.js';
 import { h, esc } from './ui/dialog.js';
 import { menuAt } from './ui/commands.js';
 import { reducedMotion } from './ui/motion.js';
@@ -936,7 +936,7 @@ export class Timeline {
     const sceneAt = () => {
       let sc = -1;
       for (let i = 0; i < this.tl.scenes.length && this.tl.scenes[i].x <= x + 1e-6; i++) sc = i;
-      return sc >= 0 ? this.tl.scenes[sc].text || 'SCENE' : '';
+      return sc >= 0 ? this.tl.scenes[sc].text || (isProse() ? 'CHAPTER' : 'SCENE') : '';
     };
     let more;
     if (near && near.kind === 'tc') more = [near.scene ? sceneAt() : '', near.tag].filter(Boolean).join(' · ') || sceneAt();

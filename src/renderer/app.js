@@ -3,6 +3,7 @@
 
 import './ui/wake.js'; // (first: the click that wakes the window reaches nothing else)
 import { Editor, pos, cmp } from '../core/editor.js';
+import { linesOf } from '../core/layout.js';
 import { makeBlock, TYPES, TYPE_LABEL, HIGHLIGHT_COLORS, STYLES, newDocument, uuid, typesOf, isProse } from '../core/model.js';
 import { useSheet, sheetOf, PRESETS, PRESET_ORDER, TRIMS, TRIM_ORDER, switchPreset, proseSettings, alignOf } from '../core/sheet.js';
 import { convertDocument, isBlank } from '../core/convert.js';
@@ -584,7 +585,7 @@ const ALIGN_CMDS = [
 
 // Tooltips name each command's shortcut as it is now, so they follow changes made in Help > Keyboard Shortcuts.
 const tips = [];
-const tip = (el, text, id, after = '') => tips.push({ el, text, id, after });
+const tip = (el, text, id, after = '') => { const t = { el, text, id, after }; tips.push(t); return t; };
 function renderTips() {
   for (const t of tips) { const k = cmd.keyText(t.id); t.el.title = k ? `${t.text} (${k}${t.after})` : t.text; }
 }
@@ -610,6 +611,7 @@ const modeBtn = dlg.h('button', { class: 'tb', id: 'btn-mode', 'data-m': 'script
 dlg.pressed(modeBtn, () => cmd.run(isProse() ? 'mode-script' : 'mode-prose'));
 $('modebar').appendChild(modeBtn);
 
+const scenesTip = tip($('btn-scenes'), 'Scene navigator', 'panel-scenes'); // (or Chapter)
 /** The toolbar, panel and status for the document's mode. */
 function renderMode() {
   const prose = isProse();
@@ -622,7 +624,8 @@ function renderMode() {
   buildTypeButtons();
   $('scene-head').textContent = prose ? 'CHAPTERS' : 'SCENES';
   $('btn-scenes').textContent = prose ? 'CHAPTERS' : 'SCENES';
-  $('btn-scenes').title = prose ? 'Chapter navigator (Ctrl+\\)' : 'Scene navigator (Ctrl+\\)';
+  scenesTip.text = prose ? 'Chapter navigator' : 'Scene navigator';
+  renderTips();
   statusKey = '';
   if ($('elbar').offsetWidth) fitToolbar(); else renderTabTypes();
 }
@@ -861,7 +864,6 @@ function renderSpelling() {
 }
 tip($('btn-comment'), 'Comment on selection', 'note-add');
 tip($('btn-rev'), 'Revise with Claude', 'revise-next', ' next suggestion');
-tip($('btn-scenes'), 'Scene navigator', 'panel-scenes');
 tip($('btn-notes'), 'Comments', 'panel-notes');
 tip($('th-light'), 'Light mode', 'theme-toggle', ' toggles');
 tip($('th-dark'), 'Dark mode', 'theme-toggle', ' toggles');
@@ -1009,21 +1011,23 @@ async function releaseCurrent() {
 /** The new file a setup window chose (`cfg`: its folder and name), or null when a file is there already:
  *  then the writer is told (`hint`: what to do instead) and chooses again. A new file never replaces one. */
 async function newTarget(cfg, hint = 'Choose another name or folder.') {
-  const file = await api.invoke('path:join', cfg.dir, cfg.name + '.stet');
+  const file = await api.invoke('path:target', cfg.dir, cfg.name + '.stet');
   if (!(await api.invoke('doc:exists', file))) return file;
   await dlg.alertBox('FILE EXISTS', `${file} already exists. ${hint}`);
   return null;
 }
 
+/** The next new document starts in the folder this one was just saved in. */
+const keepNewDir = (file) => saveSettings({ lastNewDir: folderOf(file) });
+
 async function saveUntitled() {
-  const dir = await api.invoke('path:default-dir');
-  const cfg = await dialogs.setupDialog({ title: isProse() ? 'SAVE DOCUMENT' : 'SAVE SCREENPLAY', name: (session.doc.titlePage.title || (isProse() ? 'Untitled' : 'Untitled Screenplay')).trim(), dir, backup: session.doc.settings.backup, allowUntitled: false });
-  if (!cfg) return false;
-  const file = await newTarget(cfg, 'Choose another name or folder: STET never overwrites an existing screenplay from this dialog.');
-  if (!file) return false;
-  session.doc.settings.backup = cfg.backup;
-  const r = await session.saveTo(file);
+  const to = await chooseTarget({ title: isProse() ? 'SAVE DOCUMENT' : 'SAVE SCREENPLAY', name: (session.doc.titlePage.title || (isProse() ? 'Untitled' : 'Untitled Screenplay')).trim(), backup: session.doc.settings.backup, allowUntitled: false },
+    'Choose another name or folder: STET never overwrites an existing screenplay from this dialog.');
+  if (!to) return false;
+  session.doc.settings.backup = to.cfg.backup;
+  const r = await session.saveTo(to.target);
   if (!r.ok) { await dlg.alertBox('SAVE FAILED', 'The screenplay could not be saved.', r.error); return false; }
+  await keepNewDir(to.target);
   await session.clearRecovery();
   return true;
 }
@@ -1046,13 +1050,15 @@ async function save() {
 }
 
 async function saveAs() {
-  const file = await api.invoke('doc:save-dialog', { name: session.name, dir: null });
+  const first = !session.path; // (never saved: a new document's first file)
+  const file = await api.invoke('doc:save-dialog', { name: session.name, dir: first ? await api.invoke('path:new-dir') : null });
   if (!file) return false;
   if (file === session.path) return save();
   const oldId = session.doc.meta.id;
   session.doc.meta.id = uuid(); // a copy is a new document (own recovery & statistics)
   const r = await session.saveTo(file, { force: true });
   if (!r.ok) { session.doc.meta.id = oldId; await dlg.alertBox('SAVE FAILED', 'The copy could not be saved.', r.error); return false; }
+  if (first) await keepNewDir(file);
   api.invoke('recovery:clear', oldId);
   writing.describe(session.doc.meta.id, { title: session.name, path: session.path, from: oldId });
   renderTitle();
@@ -1136,7 +1142,7 @@ async function openPath(file, { quiet = false, onlyOver = null } = {}) {
 /** Where a new document goes: the setup window (`opts`: its settings), back with everything as chosen
  *  while its name is taken. { cfg, target } (no target: left untitled), or null when cancelled. */
 async function chooseTarget(opts, hint) {
-  let ask = { backup: newDocument().settings.backup, ...opts, dir: opts.dir || await api.invoke('path:default-dir') };
+  let ask = { backup: newDocument().settings.backup, ...opts, dir: opts.dir || await api.invoke('path:new-dir') };
   for (;;) {
     const cfg = await dialogs.setupDialog(ask);
     if (!cfg) return null;
@@ -1147,10 +1153,11 @@ async function chooseTarget(opts, hint) {
 }
 
 /** A document just made, opened and saved there. False (once said: `failed`) when it is open but not saved. */
-async function openNew(doc, target, failed) {
+async function openNew(doc, target, failed, { keepDir = true } = {}) {
   session.load(doc, null);
   const r = await session.saveTo(target);
   if (!r.ok) await dlg.alertBox('COULD NOT CREATE FILE', failed, r.error);
+  else if (keepDir) await keepNewDir(target);
   return r.ok;
 }
 
@@ -1246,7 +1253,7 @@ async function restoreFromBackups(ref, asNew = false) {
   if (!to) return;
   doc.meta.id = uuid(); // (a screenplay of its own: its own recovery, statistics and backups)
   doc.settings.backup = to.cfg.backup;
-  await openNew(doc, to.target, 'The backup is open as a new screenplay but not saved yet.');
+  await openNew(doc, to.target, 'The backup is open as a new screenplay but not saved yet.', { keepDir: false }); // (it went beside the one it came from)
 }
 
 async function checkRecovery(auto = true) {
@@ -1360,7 +1367,7 @@ async function preview() {
   lastPrintOpts = v.options;
   if (v.action === 'pdf') return exportPdf(v.options);
   const { pages } = buildPrintPages(snapshot, v.options);
-  const r = await api.invoke('print:html', { html: printHTML(pages, session.name) });
+  const r = await api.invoke('print:html', { html: printHTML(pages, session.name), page: pages[0]?.pt ? { w: pages[0].w, h: pages[0].h } : null });
   // (closing the system's print window is no failure: "Print job canceled")
   if (!r.ok && r.error && !/cancel/i.test(r.error)) dlg.alertBox('PRINT FAILED', 'The document could not be printed.', r.error);
 }
@@ -1513,7 +1520,8 @@ cmd.register([
   { id: 'prefs', cat: 'File', label: 'Preferences…', keys: 'Ctrl+,', global: true, run: async () => {
     const v = await dialogs.preferencesDialog(settings, session.doc, { focusOn: focus.on, usualDir: info.defaultDir });
     if (!v) return;
-    await saveSettings(v.app);
+    // (a default folder chosen now is where the next new document starts, wherever the last one went)
+    await saveSettings({ ...v.app, ...(v.app.defaultDir !== (settings.defaultDir || null) ? { lastNewDir: null } : {}) });
     refreshTheme();
     session.autosave = settings.autosave; session.autosaveDelay = settings.autosaveDelayMs;
     const spacingChanged = v.doc.sceneSpacing !== session.doc.settings.sceneSpacing;
@@ -1592,7 +1600,8 @@ cmd.register([
     const n = parseInt(v, 10);
     if (!n) return;
     const i = Math.max(0, Math.min(view.pages.length - 1, n - 1)), p = view.pages[i];
-    jump(pos(p.items[0]?.bi ?? p.startBi, 0));
+    const it = p.items[0], b = editor.blocks[it?.bi]; // (a page can start in the middle of a paragraph)
+    jump(b ? pos(it.bi, linesOf(b)[it.l0] || 0) : pos(p.startBi, 0));
     view.scrollToPage(i);
   } },
   { id: 'scene-next', cat: 'View', label: 'Next Scene', keys: 'Alt+ArrowDown', run: () => sceneStep(1) },
@@ -1758,14 +1767,11 @@ if (info.sample) {
   session.load(sampleDocument(), null);
 } else if (!info.perf && !info.shot) {
   const recovered = await checkRecovery(true);
-  if (!recovered) {
-    // A file STET was launched with, or else the last screenplay edited (then the newest entry in
-    // Open Recent) that can still be opened.
-    const pending = await api.invoke('app:pending-open');
-    const blank = session.doc;
-    if (pending) await openPath(pending);
-    else await reopenLast(blank);
-  }
+  // A file STET was launched with, or else the last screenplay edited (then the newest entry in
+  // Open Recent) that can still be opened. (What was recovered is saved before another takes its place.)
+  const pending = await api.invoke('app:pending-open');
+  if (pending) await openPath(pending);
+  else if (!recovered) await reopenLast(session.doc);
 }
 trace('screenplay open');
 // Shown once it is all in place, the fonts in (main.js keeps the window hidden till then). Not waiting for

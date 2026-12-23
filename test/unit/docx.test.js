@@ -216,3 +216,10 @@ test('struck text switched off by its own run, and a comment mark whose comment 
   const r = parseDocx({ document: doc(text), styles });
   assert.deepEqual(r.blocks.flatMap((b) => b.marks), []);
 });
+
+test('an empty list item brings in no lone bullet or number, which would read as a scene break', () => {
+  const numbering = `<w:numbering ${W}><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>`;
+  const r = parseDocx({ document: doc(para(LONG), para('Milk', { num: '1' }), para('', { num: '1' }), para(LONG2)), styles: STYLES, numbering });
+  assert.ok(!r.blocks.some((b) => b.type === 'break' || b.text.trim() === '•'), JSON.stringify(shape(r).map((x) => x[0])));
+  assert.ok(r.blocks.some((b) => b.text === '• Milk'));
+});

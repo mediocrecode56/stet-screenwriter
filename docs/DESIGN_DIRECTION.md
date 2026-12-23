@@ -226,6 +226,8 @@ and live in core/format.js; change them only on the owner's word.
 - Revise checks facts as well as language: a factual claim found wrong or out of date by a small
   checker searching the web is a suggestion like any other (FACTUAL ERROR, a double underline), with
   its source. One that checks out, or can't be settled, adds nothing.
+- A new document starts in the folder the last new one was saved in (owner, 0.60.17). Documents/STET
+  stays the first default, and choosing another default in Preferences starts from there again.
 - All testing runs in WinTest's hidden Sandbox, never on the owner's desktop (owner, 0.60.2).
 - Before every release: unit tests, the full app suite (timed, see stet test timings), the Mac traps.
 - Privacy: nothing personal in the repository (handle only, no real name, no local paths); the

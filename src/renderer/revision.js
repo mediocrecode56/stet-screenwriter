@@ -158,8 +158,13 @@ export class Revision {
   // ---- running a review ------------------------------------------------------------
 
   /** Review the script. A strict review leaves the writer's guidelines out: nothing is held back or marked by them. */
-  async start({ strict = false } = {}) {
-    if (this.run && !this.run.finished) return;
+  async start(opts) {
+    if (this.starting || (this.run && !this.run.finished)) return; // (one at a time, its questions included)
+    this.starting = true;
+    try { await this.begin(opts); } finally { this.starting = false; }
+  }
+
+  async begin({ strict = false } = {}) {
     let status = await api.invoke('claude:key-status');
     if (status.source === 'none') {
       const ok = await keyDialog(status.provider === 'api' ? 'Revise is set to use an API key, and none is set up.' : 'Revise needs Claude. Claude Code was not found on this computer.');
@@ -834,8 +839,8 @@ export async function keyDialog(lead = '') {
   if (v === 'check' || (v === 'save' && st.key === 'saved' && st.source === 'saved')) {
     if (st.source === 'none') { await dlg.alertBox('NOT SET UP', connectionText(st)); return false; }
     const t = await api.invoke('claude:key-test');
-    if (!t.ok) { await dlg.alertBox(st.source === 'claude-code' ? 'CLAUDE CODE CHECK FAILED' : 'KEY TEST FAILED', t.message); return st.source !== 'none'; }
-    if (v === 'check') await dlg.alertBox('READY', st.source === 'claude-code' ? `${st.cli} is signed in. Reviews use your Claude plan.` : 'The API key works.');
+    if (!t.ok) { await dlg.alertBox(st.source === 'claude-code' ? 'CLAUDE CODE CHECK FAILED' : st.source === 'codex' ? 'CODEX CHECK FAILED' : 'KEY TEST FAILED', t.message); return st.source !== 'none'; }
+    if (v === 'check') await dlg.alertBox('READY', st.source === 'claude-code' ? `${st.cli} is signed in. Reviews use your Claude plan.` : st.source === 'codex' ? 'Codex is signed in. Reviews use your OpenAI plan.' : 'The API key works.');
   }
   return (await api.invoke('claude:key-status')).source !== 'none';
 }

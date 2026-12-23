@@ -189,8 +189,8 @@ export class Speller {
 
 // ---- the words of a script ------------------------------------------------------------------------
 
-/** The elements spelling looks at: what is written in sentences (headings, cues, transitions are all caps). */
-export const SPELLED = new Set(['action', 'dialogue', 'paren']);
+/** The elements spelling looks at: what is written in sentences, in a screenplay and in prose (not headings, cues, transitions, chapter titles). */
+export const SPELLED = new Set(['action', 'dialogue', 'paren', 'prose', 'speech', 'quote', 'epigraph']);
 const WORD = /\p{L}+(?:['’]\p{L}+)*/gu;
 
 /**

@@ -5,8 +5,9 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { atomicWrite, SaveQueue, createBackup, listBackups, pruneBackups, deleteBackup, backupTime, Recovery, cleanTemps, readDocument, backupDirFor } from '../../src/main/files.js';
+import { folderFrom, folderThere, atomicWrite, SaveQueue, createBackup, listBackups, pruneBackups, deleteBackup, backupTime, Recovery, cleanTemps, readDocument, backupDirFor } from '../../src/main/files.js';
 import { encode, decode, check } from '../../src/main/container.js';
+import { inReach } from '../../src/main/bounds.js';
 import { serialize } from '../../src/core/serialize.js';
 import { newDocument, makeBlock } from '../../src/core/model.js';
 
@@ -152,4 +153,40 @@ test('deleting a backup from Restore Backup removes only a backup of this screen
   assert.equal(await deleteBackup(bdir, path.join(bdir, '..', 'Other 2026-10-24 100000.stet')), false, 'no way out of the folder');
   assert.deepEqual((await listBackups(bdir)).map((b) => b.file), [keep]);
   await fs.access(other); await fs.access(notes);
+});
+
+test('a file opened again, or deleted since, is always written: never taken for one saved already', async () => {
+  const f = path.join(dir, 'again.stet'), q = new SaveQueue();
+  assert.ok((await q.save(f, 40, docJson('first'))).ok);
+  q.known(f, (await fs.stat(f)).mtimeMs); // opened again: its revisions start over
+  const r = await q.save(f, 3, docJson('second'));
+  assert.ok(r.ok && !r.skipped);
+  assert.match(await decode(await fs.readFile(f)), /second/);
+  await fs.rm(f);
+  assert.ok(!(await q.save(f, 1, docJson('third'))).skipped, 'gone from the disk: written');
+  assert.match(await decode(await fs.readFile(f)), /third/);
+});
+
+test('a folder typed: whole, from the home folder, or inside the usual one, never where STET runs from', async () => {
+  const base = path.join(dir, 'usual'), home = path.join(dir, 'me');
+  assert.equal(folderFrom('', base, home), base);
+  assert.equal(folderFrom(null, base, home), base);
+  assert.equal(folderFrom(' ' + dir + ' ', base, home), dir);
+  assert.equal(folderFrom('Drafts', base, home), path.join(base, 'Drafts'));
+  assert.equal(folderFrom('~', base, home), home);
+  assert.equal(folderFrom('~/Scripts', base, home), path.join(home, 'Scripts'));
+  assert.equal(folderFrom('~old', base, home), path.join(base, '~old'));
+  assert.equal(await folderThere(dir), true);
+  assert.equal(await folderThere(path.join(dir, 'nowhere')), false);
+  assert.equal(await folderThere(fileURLToPath(import.meta.url)), false, 'a file is not a folder');
+});
+
+test('the window comes back where it was only while that screen is there', () => {
+  const one = { x: 0, y: 0, width: 1920, height: 1040 }, left = { x: -1920, y: 0, width: 1920, height: 1040 };
+  const at = { x: -1500, y: 100, width: 1200, height: 800 };
+  assert.equal(inReach(at, [one, left]), true);
+  assert.equal(inReach(at, [one]), false, 'its screen was unplugged');
+  assert.equal(inReach({ x: -7, y: 0, width: 960, height: 1040 }, [one]), true, 'snapped to the edge');
+  assert.equal(inReach({ x: 100, y: 1500, width: 900, height: 700 }, [one]), false);
+  assert.equal(inReach({}, [one]), false, 'never placed yet');
 });

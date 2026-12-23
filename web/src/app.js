@@ -201,8 +201,10 @@ async function saveToDrive() {
 /** After an hour Google's sign-in ends: the status button brings it back, and saving goes on. */
 async function reconnect() {
   if (saver.status !== 'offline') return;
-  if (saver.place?.kind === 'drive') { const g = await google(); await g.signIn(); }
-  else if (saver.place?.kind === 'handle') await saver.place.allowed(true);
+  try {
+    if (saver.place?.kind === 'drive') { const g = await google(); await g.signIn(); }
+    else if (saver.place?.kind === 'handle') await saver.place.allowed(true);
+  } catch (e) { return dlg.alertBox('NOT CONNECTED', 'Your changes are still kept in this browser. Click the save status to try again.', e.message); }
   saver.save();
 }
 
@@ -366,9 +368,10 @@ addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', async (e) => {
   e.preventDefault();
   const f = e.dataTransfer.files[0];
+  // (asked for at once: what was dropped can no longer be read after a wait)
+  const asked = [...e.dataTransfer.items].find((i) => i.kind === 'file')?.getAsFileSystemHandle?.().catch(() => null);
   if (!f || !(await mayLeave())) return;
-  const item = [...e.dataTransfer.items].find((i) => i.kind === 'file');
-  const handle = await item?.getAsFileSystemHandle?.().catch(() => null);
+  const handle = await asked;
   await openBytes(new Uint8Array(await f.arrayBuffer()), f.name, handle?.kind === 'file' && /\.stet$/i.test(f.name) ? new HandlePlace(handle, f.lastModified) : new CopyPlace(f.name));
 });
 

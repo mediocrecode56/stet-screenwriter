@@ -61,7 +61,6 @@ function readRpr(rPr) {
   const caps = onOff(child(rPr, 'w:caps')); if (caps !== undefined) o.caps = caps;
   const sz = num(val(child(rPr, 'w:sz'))); if (sz) o.sz = sz;
   const hl = val(child(rPr, 'w:highlight')); if (hl) o.hl = hl;
-  const vanish = onOff(child(rPr, 'w:vanish')); if (vanish !== undefined) o.vanish = vanish;
   return o;
 }
 
@@ -634,7 +633,11 @@ export function parseDocx(parts) {
 
   let paras = splitParagraphs(readBody(body, ctx));
   // A list's number or bullet is part of what was written there.
-  for (const p of paras) if (p.label) p.chars = [...p.label].map((c) => ({ c, b: false, i: false, u: false, s: false, hl: null, cm: null })).concat([{ c: ' ' }], p.chars);
+  // (an empty list item is nothing: its lone bullet or the gap it leaves would read as a scene break; a chapter
+  // heading whose whole text is its number is one)
+  const nothing = (p) => p.label && p.p.outline == null && !/\p{L}{2}/u.test(p.label) && !p.chars.some((x) => x.c.trim());
+  paras = paras.filter((p) => !nothing(p) || p.pageBreak || p.breakAfter);
+  for (const p of paras) if (p.label && !nothing(p)) p.chars = [...p.label].map((c) => ({ c, b: false, i: false, u: false, s: false, hl: null, cm: null })).concat([{ c: ' ' }], p.chars);
 
   // The text's own size: the one most of the longer paragraphs are set in.
   const bodySize = mode(paras, (p) => { let s = null, n = -1; for (const [k, v] of p.sizes) if (v > n) { n = v; s = k; } return s; }, (p) => (p.chars.length >= 40 ? p.chars.length : 0));
