@@ -10,6 +10,7 @@
   --ui: "Cascadia Mono", "Consolas", "SF Mono", ui-monospace, monospace;
   --script: "STET Courier", "Courier New", Courier, "Liberation Mono", monospace;
   --serif: "Times New Roman", Times, "Liberation Serif", "Nimbus Roman", serif;
+  color-scheme: light; /* (what the system draws itself: a dropdown's list) */
   --desk: #d9d9d5;
   --page: #ffffff;
   --ink: #000000;
@@ -47,7 +48,7 @@
   --tl-green: #6dc88f;
   --spell: rgba(206, 38, 38, .74); /* a misspelling's underline: a clear red line under the word */
   --find: rgba(0, 0, 0, .10);
-  --find-cur: rgba(0, 0, 0, .32);
+  --find-cur: rgba(0, 0, 0, .12);
   --note-line: #000;
   --page-shadow: 0 0 0 1px rgba(0, 0, 0, .16);
   --ph: #8e8e89;
@@ -84,6 +85,7 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --desk: #0f0f0f;
   --page: #1e1e1e;
   --ink: #f0f0ed;
@@ -112,7 +114,7 @@
   --tl-green: #8ed8a8;
   --spell: rgba(255, 102, 102, .78);
   --find: rgba(255, 255, 255, .12);
-  --find-cur: rgba(255, 255, 255, .34);
+  --find-cur: rgba(255, 255, 255, .16);
   --note-line: #f0f0ed;
   --page-shadow: 0 0 0 1px rgba(255, 255, 255, .10);
   --ph: #6b6b67;
@@ -226,6 +228,9 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea { curso
 .mi:hover, .mi.active, .mi.sub-open { background: var(--hover-on); color: var(--ink); }
 .mi .k { color: var(--ink-3); }
 .mi:hover .k, .mi.active .k { color: var(--ink-2); }
+/* One row lit at a time: while the keys choose (ui/menukeys.js, the palette) a resting pointer lights nothing. */
+.menu.by-keys > .mi:hover:not(.active, .sub-open), .palette .mi:hover:not(.active) { background: none; }
+.mi:active, .row:active, .ra:active { background: color-mix(in srgb, var(--ink) 20%, transparent); }
 .mi.disabled { color: var(--ink-3); pointer-events: none; }
 .sp-menu .sp-fix { min-width: 120px; }
 .sp-acts { display: flex; gap: 2px; margin-top: 3px; padding: 3px 4px 0; border-top: 1px solid var(--rule); }
@@ -246,7 +251,9 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea { curso
 .selb svg { display: block; }
 .selb .gb { font: 700 13px/1 var(--script); }
 .selb .tl { min-width: 74px; text-align: left; font-size: 10px; letter-spacing: .12em; }
-.selb .dn { display: inline-block; font-size: 8px; color: var(--ink-3); transition: transform var(--dur-panel) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+/* A dropdown's arrow, drawn (the font's own is a speck at this size): 7 by 4, in the text's colour. */
+.dn { display: inline-block; flex: none; width: 7px; height: 4px; font-size: 0; background: currentColor; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.selb .dn { color: var(--ink-3); transition: transform var(--dur-panel) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .selb:hover .dn, .selb.open .dn { color: var(--ink-2); }
 .selb.open .dn { transform: rotate(180deg); }
 .seldrop { min-width: 190px; }
@@ -302,7 +309,9 @@ body.cyc-dragging, body.cyc-dragging * { cursor: ew-resize !important; }
 .tb.mbtn { display: flex; align-items: center; gap: 4px; padding: 0 7px; }
 .tb.mbtn.open { color: var(--ink); background: var(--hover-on); }
 .tb.mbtn svg { display: block; }
-.tb.mbtn .dn { font-size: 8px; color: var(--ink-3); }
+.tb.mbtn .dn { color: var(--ink-3); }
+.tb.mbtn:hover .dn, .tb.mbtn.open .dn { color: var(--ink-2); }
+.tb.mbtn.pressed .dn { color: inherit; }
 .tb.st { font: 13px/1 var(--script); text-transform: none; letter-spacing: 0; }
 /* An icon button (a swatch, a text style, the title page, the lock): a cell of one width, its icon
    exactly in the middle, so every icon group keeps the same rhythm. Narrow windows shrink the cell. */
@@ -337,6 +346,7 @@ body.cyc-dragging, body.cyc-dragging * { cursor: ew-resize !important; }
 /* Pressed feedback is painted at pointerdown, before the command's own result. */
 .tb.pressed, .btn.pressed { background: var(--inv-bg); color: var(--inv-fg); }
 .tb.pressed sup { color: inherit; }
+.btn.primary.pressed { opacity: .7; } /* (already filled: it gives a little instead) */
 .tb.on { background: var(--inv-bg); color: var(--inv-fg); }
 #btn-spell.off { color: var(--ink-3); } /* spelling off, or no dictionary */
 #btn-spell.need { position: relative; }
@@ -369,6 +379,7 @@ body.cyc-dragging, body.cyc-dragging * { cursor: ew-resize !important; }
 #findbar.narrow #find-close { margin-left: auto; }
 #findbar input:focus { border-color: var(--rule-strong); }
 .chk { display: flex; align-items: center; gap: 3px; color: var(--ink-2); }
+#findbar .chk + .chk { margin-left: 4px; }
 /* (one width whatever it says, "3 / 12" or "no matches": the bar, held by its right edge, never shifts as you type) */
 #find-count { color: var(--ink-3); flex: none; width: 13ch; overflow: hidden; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 
@@ -541,13 +552,13 @@ aside.rs-near[data-edge="right"] { box-shadow: inset -1px 0 0 var(--ink-3); }
 aside.rs-near[data-edge="left"] { box-shadow: inset 1px 0 0 var(--ink-3); }
 body.rs-drag, body.rs-drag * { cursor: col-resize !important; user-select: none; }
 .panel-head { display: flex; align-items: center; gap: 4px; min-height: 30px; box-sizing: border-box; padding: 6px 6px 5px 10px; letter-spacing: .2em; color: var(--ink-3); border-bottom: 1px solid var(--rule); white-space: nowrap; flex: none; }
+#scene-count, #note-count { margin-left: 4px; } /* (the dot stands midway) */
 /* Small header buttons (the notes' filter and CLEAR ALL), at the right. */
 .ph-acts { margin-left: auto; display: flex; gap: 2px; }
 .ph-b { display: flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border: 1px solid transparent; background: none; color: var(--ink-3); font-size: 9px; letter-spacing: .14em; transition: color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
 .ph-b:hover, .ph-b.open { color: var(--ink); border-color: var(--rule-strong); }
 .ph-b:disabled { opacity: .4; pointer-events: none; }
 .ph-b .sw { width: 9px; height: 9px; vertical-align: 0; }
-.ph-b .dn { font-size: 7px; }
 .ph-b.on { color: var(--ink); border-color: var(--rule); }
 .sw.all { background: linear-gradient(to right, var(--hl-blue) 0 20%, var(--hl-yellow) 20% 40%, var(--hl-pink) 40% 60%, var(--hl-red) 60% 80%, var(--hl-green) 80%); }
 .mi-sw { display: flex; align-items: center; gap: 7px; }
@@ -657,7 +668,8 @@ body.note-drag, body.note-drag * { cursor: grabbing !important; user-select: non
 .layer { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 4; }
 .selr { position: absolute; background: var(--sel); backdrop-filter: var(--sel-filter); }
 .findr { position: absolute; background: var(--find); }
-.findr.cur { background: var(--find-cur); }
+/* The match you are on: a hairline box, never a heavier wash (over a yellow highlight that turned khaki). */
+.findr.cur { background: var(--find-cur); box-shadow: 0 0 0 1px var(--ink); }
 /* A suggested character name: the rest of it, in grey after the caret. */
 .ghost { position: absolute; white-space: pre; line-height: 1; font-family: var(--script); color: var(--ink-3); z-index: 5; pointer-events: none; }
 #caret { position: absolute; width: 1.5px; background: var(--caret); z-index: 5; pointer-events: none; }
@@ -768,7 +780,24 @@ body.note-drag, body.note-drag * { cursor: grabbing !important; user-select: non
 .field .inline { display: flex; gap: 6px; align-items: center; }
 .field .inline input { flex: 1; }
 .field .inline input[type=number] { flex: none; }
-input[type=checkbox] { accent-color: var(--ink); margin: 0 4px 0 0; }
+/* A checkbox and a dropdown, drawn square like everything else (the system's own are rounded). */
+input[type=checkbox] { appearance: none; flex: none; display: inline-grid; place-items: center; width: 13px; height: 13px; margin: 0 5px 0 0; border: 1px solid var(--ink-3); background: transparent; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+input[type=checkbox]::before { content: ''; width: 9px; height: 8px; background: var(--inv-fg); clip-path: polygon(12% 42%, 0 56%, 38% 100%, 100% 16%, 87% 2%, 37% 72%); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+input[type=checkbox]:checked { background: var(--inv-bg); border-color: var(--inv-bg); }
+input[type=checkbox]:checked::before { opacity: 1; }
+input[type=checkbox]:hover, label:hover > input[type=checkbox] { border-color: var(--ink); }
+input[type=checkbox]:focus-visible { box-shadow: 0 0 0 2px var(--hover-on); }
+input[type=checkbox]:disabled { opacity: .35; }
+select, .field select { appearance: none; padding: 3px 20px 3px 6px; background: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%) right 10px center / 4px 4px no-repeat, linear-gradient(135deg, var(--ink-2) 50%, transparent 50%) right 6px center / 4px 4px no-repeat, var(--page); transition: border-color var(--dur-fast) var(--ease-out); }
+option { background: var(--page); color: var(--ink); }
+.field input:not([type=checkbox]):hover:not(:focus, :disabled), .field select:hover:not(:focus, :disabled) { border-color: var(--ink-3); }
+/* No little steppers in a number field: the arrow keys step it. */
+input[type=number] { -moz-appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* What a checkbox says is read, not scanned: plain letters, not the capitals of the names beside it. */
+.field label.chk { color: var(--ink); text-transform: none; letter-spacing: .02em; font-size: 11px; }
+.preview .opts .chk { padding: 2px 0; }
+.sched-dlg { max-width: min(540px, 92vw); }
 .hint { color: var(--ink-3); font-size: 10px; }
 /* Preferences: each section headed by its name over a rule, with the same room above every one. */
 .pref-sec { margin: 0 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--rule); color: var(--ink-3); font-size: 10px; letter-spacing: .14em; }
@@ -783,6 +812,7 @@ table.t td, table.t th { text-align: left; padding: 3px 8px 3px 0; border-bottom
 table.t th { color: var(--ink-3); text-transform: uppercase; letter-spacing: .1em; font-size: 10px; }
 /* A list that ends a dialog leaves its last rule to the dialog's foot: never two lines in a row. */
 .dlg .body > table.t:last-child tr:last-child td { border-bottom: 0; }
+table.t td.hint:only-child { border-bottom: 0; } /* (nothing listed: no rule under nothing) */
 table.t tr.pick { cursor: default; }
 table.t tr.pick td { transition: background-color var(--dur-fast) var(--ease-out); }
 table.t tr.pick:hover td { background: var(--hover); }
@@ -852,6 +882,7 @@ table.t tr.missing td:first-child { text-decoration: line-through; color: var(--
 .revr.r-fact { border-bottom: 3px double var(--ink); }
 /* The suggestion you point at or clicked: only a soft highlight, no outline or underline over the text. */
 .revr.hov, .revr.cur { box-shadow: none; border-bottom: 0; }
+.revr.hov, .revr.cur { backdrop-filter: var(--sel-filter); } /* (over a highlight: its own colour, deeper) */
 .revr.hov { background: var(--rev-hover); z-index: 1; }
 .revr.cur { background: var(--rev-cur); }
 /* The top: the last review in one quiet line, the button centred under it, clear of the edges. */
@@ -964,9 +995,8 @@ table.t tr.missing td:first-child { text-decoration: line-through; color: var(--
 .sc-note, .sc-count { letter-spacing: .08em; text-transform: none; font-size: 10px; }
 .sc-k .tb { padding: 1px 7px; font-size: 9px; letter-spacing: .12em; border: 1px solid var(--rule); }
 .sc-els { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--rule); }
-.sc-row { display: flex; align-items: baseline; gap: 6px; padding: 4px 8px; min-width: 0; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
+.sc-row { display: flex; align-items: center; gap: 6px; padding: 4px 8px; min-width: 0; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
 .sc-row:hover { background: var(--hover); }
-.sc-row input { flex: none; position: relative; top: 1px; }
 .sc-main { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sc-meta { margin-left: auto; flex: none; color: var(--ink-3); font-size: 10px; }
 .sc-list { flex: 1; min-height: 120px; overflow: auto; border: 1px solid var(--rule); }
@@ -1003,9 +1033,9 @@ table.t tr.missing td:first-child { text-decoration: line-through; color: var(--
 .wk-axis-r .wk-tick { left: 5px; }
 .wk-goal-t { color: var(--ink-2); }
 .wk-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--rule); opacity: .6; pointer-events: none; }
-.wk-goal { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--ink-2); z-index: 2; pointer-events: none; }
+.wk-goal { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--ink-2); /* (behind the bars and their numbers, never through them) */ pointer-events: none; }
 .wk-col { position: relative; min-width: 0; z-index: 1; }
-.wk-val { position: absolute; left: 50%; transform: translateX(-50%); padding: 0 2px; text-shadow: 0 0 2px var(--page), 0 0 2px var(--page), 0 0 3px var(--page); text-align: center; font-size: 11px; line-height: 13px; white-space: nowrap; color: var(--ink); font-variant-numeric: tabular-nums; z-index: 3; }
+.wk-val { position: absolute; left: 50%; transform: translateX(-50%); padding: 0 3px; background: var(--page); text-align: center; font-size: 11px; line-height: 13px; white-space: nowrap; color: var(--ink); font-variant-numeric: tabular-nums; z-index: 3; }
 .wk-bar { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: min(100%, 34px); background: var(--ink-3); }
 .wk-col.met .wk-bar { background: var(--ink); }
 /* A day far above the rest: drawn to the top of the scale with a break in the bar. */
@@ -1018,8 +1048,7 @@ table.t tr.missing td:first-child { text-decoration: line-through; color: var(--
 .wk-days small { font-size: 10px; letter-spacing: 0; }
 .wk-goals { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--rule); padding-top: 8px; }
 .wk-goals .wk-g { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.wk-in { width: 72px; border: 1px solid var(--rule); padding: 1px 5px; text-align: center; -moz-appearance: textfield; }
-.wk-in::-webkit-inner-spin-button, .wk-in::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.wk-in { width: 72px; border: 1px solid var(--rule); padding: 1px 5px; text-align: center; }
 .wk-in:focus { border-color: var(--rule-strong); }
 .wk-reset { color: var(--ink-3); font-size: 10px; letter-spacing: .1em; }
 .wk-reset:hover { color: var(--ink); }
@@ -1040,6 +1069,7 @@ table.t tr.missing td:first-child { text-decoration: line-through; color: var(--
 .pv-cell.pv-scene::before { content: ""; position: absolute; left: 0; bottom: -4px; width: 2px; height: 4px; background: var(--ink); }
 .pv-cell.on { background: var(--ink); }
 .pv-cell.on:hover { background: var(--ink-2); }
+.pv-cell.pv-scene.tick::after { left: 5px !important; } /* (clear of the scene's mark) */
 .pv-cell.pv-tp { flex: 0 0 14px; margin-right: 4px; }
 .pv-cell.tick::after, .pv-cell.pv-tp::after { content: attr(data-n); position: absolute; top: 20px; left: 0; font-size: 9px; line-height: 1; color: var(--ink-3); pointer-events: none; }
 .pv-bar .tb { flex: none; height: 18px; padding: 0 7px; font-size: 9px; letter-spacing: .12em; border: 1px solid var(--rule); }
@@ -1259,8 +1289,7 @@ html.focus #timeline, html.focus #status, html.focus:not(.focus-dino) #dino { di
 /* Tools > Reading Speed… (app.js readingSpeedDialog): one row, − speed +, nothing to scroll. */
 .dlg.wpm-dlg { min-width: 0; }
 .dlg .body.wpm { display: flex; align-items: center; gap: 6px; padding: 16px 14px; overflow: visible; }
-.body.wpm input[type=number] { width: 7ch; border: 1px solid var(--rule); background: var(--page); padding: 3px 6px; text-align: center; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
-.body.wpm input[type=number]::-webkit-inner-spin-button, .body.wpm input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.body.wpm input[type=number] { width: 7ch; border: 1px solid var(--rule); background: var(--page); padding: 3px 6px; text-align: center; font-variant-numeric: tabular-nums; }
 .body.wpm input[type=number]:focus { border-color: var(--rule-strong); outline: 0; }
 .wpm-step { width: 26px; padding: 3px 0; text-align: center; letter-spacing: 0; }
 .wpm-unit { margin-left: 6px; color: var(--ink-2); white-space: nowrap; }

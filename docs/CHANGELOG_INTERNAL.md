@@ -4,6 +4,14 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.19 · 24 Dec 2026
+
+A look at every window, menu and panel in both themes (owner: polish the interface, no extra testing).
+- `ui/menukeys.js` (new): the arrows, Home, End and Enter in every menu; `ui/commands.js` adds the flyouts (Right, Left) and the menu bar, `ui/selmenu.js` and `spelling.js` use it too. Keys typed with a menu open used to go into the script behind it with the menu still up.
+- `ui/commands.js`: the palette lit the pointer's row and the chosen one alike; the pointer now chooses by moving (`movementX/Y`: Chromium sends moves of no distance after a layout). The arrows move a class instead of building the list again. A flyout the pointer leaves fades.
+- `style.css`: checkboxes, selects and number fields drawn by STET, `color-scheme` per theme, `.dn` a clipped 7 by 4 box, `.wk-goal` under the columns, `.findr.cur` a box with a light wash, the Revise passage under the pointer deepens a highlight with `--sel-filter`. The menu and list rows and the filled buttons answer a press.
+- `ui/dialogs.js`: "1 script page", window titles as their commands, a narrower Theme Schedule.
+
 ## 0.60.18 · 24 Dec 2026
 
 A fourth pass over the code (src, web, scripts, workflows), on what happens when things overlap or fail.

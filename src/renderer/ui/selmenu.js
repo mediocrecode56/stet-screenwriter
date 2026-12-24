@@ -8,6 +8,7 @@
 import { h } from './dialog.js';
 import * as cmd from './commands.js';
 import { arrive, leave, DUR_FAST } from './motion.js';
+import { menuKey, isModifier, take } from './menukeys.js';
 import { TEXT_STYLE, HIGHLIGHT, NOTE, DROP, alignIcon, toolIcon } from './icons.js';
 
 // Every icon in a slot of one size (style.css .selb .ico).
@@ -51,7 +52,12 @@ export function selectionMenu(x, y, { types, typeLabel, styles, aligns, highligh
   const off = new AbortController();
   open = { el, off, drop: null };
   addEventListener('mousedown', (e) => { if (!el.contains(e.target)) closeSelectionMenu(); }, { capture: true, signal: off.signal });
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (open.drop) hideDrop(); else closeSelectionMenu(); } }, { capture: true, signal: off.signal });
+  addEventListener('keydown', (e) => {
+    if (e.isComposing || isModifier(e)) return;
+    if (e.key === 'Escape') { take(e); if (open.drop) hideDrop(); else closeSelectionMenu(); }
+    else if (open.drop && menuKey(open.drop.el, e, open.drop.el.classList.contains('icons'))) take(e);
+    else { if (/^(Arrow|Enter$|Tab$)/.test(e.key)) take(e); closeSelectionMenu(); } // (typing goes on in the script)
+  }, { capture: true, signal: off.signal });
   addEventListener('blur', () => closeSelectionMenu(), { signal: off.signal });
   return el;
 }

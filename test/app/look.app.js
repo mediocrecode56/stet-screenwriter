@@ -455,7 +455,7 @@ test('Focus Mode from Preferences; the element buttons at the top left on Tab al
   assert.equal(await app.eval(`document.getElementById('pref-focus').checked`), true);
   await app.clickOn('#pref-focus');
   await app.clickOn('#pref-keys');
-  await app.until(`!document.getElementById('pref-focus') && /^KEYS/.test(document.querySelector('.dlg h2')?.textContent || '')`, { what: 'the shortcuts' });
+  await app.until(`!document.getElementById('pref-focus') && /^KEYBOARD SHORTCUTS/.test(document.querySelector('.dlg h2')?.textContent || '')`, { what: 'the shortcuts' });
   await app.until(`!document.documentElement.classList.contains('focus')`, { what: 'what was changed is kept' });
   await app.key('Escape');
   await app.until(`!document.querySelector('.dlg')`, { what: 'closed' });
@@ -521,6 +521,32 @@ test('the command palette lists every command: the arrows never leave what is sh
   assert.deepEqual(last, { last: true, seen: true });
   await app.key('Escape');
   await app.noDialog();
+});
+
+test('an open menu takes the arrows and Enter: one row lit, along the bar and into a flyout; typing closes it and goes on in the script', async () => {
+  await app.load([['action', 'Rain.']]);
+  await app.caret(0, 5);
+  const lit = () => app.eval(`(() => { const m = [...document.querySelectorAll('.menu:not(.msub)')].at(-1); return m && { btn: document.querySelector('.mb.open')?.textContent, on: [...m.querySelectorAll(':scope > .mi.active')].map((r) => r.firstChild.textContent), sub: m.querySelectorAll('.msub:not(.leaving) .mi.active').length }; })()`);
+  const gone = () => app.until(`!document.querySelector('.menu')`, { what: 'the menu to close' });
+  const press = async (name) => { const r = await app.eval(`(() => { const b = [...document.querySelectorAll('.mb')].find((x) => x.textContent === '${name}').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`); await app.click(...r); await app.until(`!!document.querySelector('.menu .mi')`); };
+  await press('Edit');
+  await app.key('ArrowDown');
+  await app.key('ArrowDown');
+  assert.deepEqual(await lit(), { btn: 'Edit', on: ['Redo'], sub: 0 });
+  await app.key('ArrowRight'); await app.key('ArrowRight');
+  assert.equal((await lit()).btn, 'Format', 'along the menu bar');
+  for (let i = 0; i < 20 && (await lit()).on[0] !== 'Text Style'; i++) await app.key('ArrowDown');
+  await app.until(async () => { await app.key('ArrowRight'); const l = await lit(); if (l.btn !== 'Format') await app.key('ArrowLeft'); return l.sub === 1; }, { what: 'the flyout, its first row lit' });
+  await app.key('ArrowLeft');
+  assert.deepEqual(await lit(), { btn: 'Format', on: ['Text Style'], sub: 0 }, 'back on its row');
+  assert.deepEqual(await app.blocks(), [['action', 'Rain.']], 'the script left alone');
+  await app.type('!');
+  await gone();
+  assert.deepEqual(await app.blocks(), [['action', 'Rain.!']], 'typed into the script');
+  await press('Edit');
+  await app.key('ArrowDown'); await app.key('Enter'); // Undo
+  await gone();
+  await app.until(`__stet.editor.block.text === 'Rain.'`, { what: 'the marked row to run' });
 });
 
 test('a right button let go over a menu chooses nothing; Enter and Escape while an input method composes are its own', async () => {

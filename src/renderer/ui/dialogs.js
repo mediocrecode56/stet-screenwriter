@@ -166,13 +166,13 @@ function scheduleFields(sched, { explain = true } = {}) {
 
 export async function scheduleDialog(sched) {
   const f = scheduleFields({ ...sched, enabled: true });
-  const v = await open({ title: 'THEME SCHEDULE', sub: 'local time', body: h('div', { class: 'body' }, ...f.nodes), buttons: [{ label: 'Cancel', value: null }, { label: 'Apply', value: true, primary: true }] });
+  const v = await open({ title: 'THEME SCHEDULE', sub: 'local time', cls: 'sched-dlg', body: h('div', { class: 'body' }, ...f.nodes), buttons: [{ label: 'Cancel', value: null }, { label: 'Apply', value: true, primary: true }] });
   return v ? f.value() : null;
 }
 
 export async function preferencesDialog(settings, doc, { focusOn = false, usualDir = '' } = {}) {
   const sched = scheduleFields({ enabled: false, darkAt: '19:00', lightAt: '07:00', ...(settings.schedule || {}) }, { explain: false });
-  const theme = h('select', {}, ...['dark', 'light', 'system'].map((t) => h('option', { value: t, selected: settings.theme === t }, t)));
+  const theme = h('select', {}, ...['dark', 'light', 'system'].map((t) => h('option', { value: t, selected: settings.theme === t }, t[0].toUpperCase() + t.slice(1))));
   const dirIn = h('input', { type: 'text', value: settings.defaultDir || '', placeholder: usualDir, title: 'Where your screenplays are kept. A new one starts in the folder you last saved a new one in, or here. Empty: the usual folder', spellcheck: false });
   const auto = h('input', { type: 'checkbox', checked: settings.autosave });
   const delay = h('input', { type: 'number', min: 300, max: 60000, step: 100, value: settings.autosaveDelayMs, style: 'width:90px' });
@@ -657,7 +657,7 @@ export async function previewDialog(doc, initial) {
       h('div', { class: 'pv-bar' }, strip, allBtn, h('span', { class: 'pv-zoom' }, out, zoomLabel, inn)),
       sheets));
   const v = await open({
-    title: 'PRINT / EXPORT', sub: sheetNow.prose ? `${total} pages · ${TRIMS[sheetNow.trim].label} · ${sheetNow.mono ? 'Courier' : 'Times'} ${sheetNow.size}` : `${total} script pages · A4 · Courier 12`, cls: 'preview', body,
+    title: 'PRINT / EXPORT', sub: sheetNow.prose ? `${total} page${total === 1 ? '' : 's'} · ${TRIMS[sheetNow.trim].label} · ${sheetNow.mono ? 'Courier' : 'Times'} ${sheetNow.size}` : `${total} script page${total === 1 ? '' : 's'} · A4 · Courier 12`, cls: 'preview', body,
     buttons: [{ label: 'Cancel', value: null }, { label: 'Print…', value: 'print' }, { label: 'Export PDF…', value: 'pdf', primary: true }],
     init: (d, close, b) => { btns = b.slice(1); setTimeout(render, 0); },
   });
@@ -883,7 +883,7 @@ export async function shortcutsDialog({ cmds, keymap, save }) {
   const resetAll = h('button', { class: 'btn', onclick: () => { if (rec) clearTimeout(rec.timer); rec = null; keymap.reset(); save(keymap.over); render(); say('All shortcuts are back to their defaults.'); } }, 'Reset All');
   render();
   try {
-    return await open({ title: 'KEYS', body, foot: hint, buttons: [{ label: 'Close', value: null, primary: true }], init: (dlg) => dlg.querySelector('.foot').insertBefore(resetAll, dlg.querySelector('.foot .btn')) });
+    return await open({ title: 'KEYBOARD SHORTCUTS', body, foot: hint, buttons: [{ label: 'Close', value: null, primary: true }], init: (dlg) => dlg.querySelector('.foot').insertBefore(resetAll, dlg.querySelector('.foot .btn')) });
   } finally {
     if (rec) clearTimeout(rec.timer);
     rec = null;
@@ -951,7 +951,7 @@ export async function recentDialog(api) {
   };
   const show = () => {
     render();
-    open({ title: 'RECENT', body, cls: 'recent-dlg', buttons: [{ label: 'Cancel', value: null }, { label: 'Open', value: () => chosen, primary: true, disabled: !chosen }], init: (_d, _c, btns) => { openBtn = btns[1]; } })
+    open({ title: 'OPEN RECENT', body, cls: 'recent-dlg', buttons: [{ label: 'Cancel', value: null }, { label: 'Open', value: () => chosen, primary: true, disabled: !chosen }], init: (_d, _c, btns) => { openBtn = btns[1]; } })
       .then((v) => { if (!inSub) done(v); });
   };
   show();

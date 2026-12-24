@@ -21,6 +21,7 @@ import { normalize } from '../core/revision.js';
 import { BlockMemo } from '../core/blockmemo.js';
 import { h, esc, open as openDialog } from './ui/dialog.js';
 import { closeMenu } from './ui/commands.js';
+import { menuKey, isModifier, take } from './ui/menukeys.js';
 import { arrive, leave, DUR_FAST } from './ui/motion.js';
 
 const DEFAULTS = { on: true, lang: null, suggest: true, auto: false, noOffer: false }; // (noOffer: never offer to download a dictionary again)
@@ -319,7 +320,12 @@ export class Spelling {
     arrive(pop, { dist: 2, dur: DUR_FAST, scale: 0.98 });
     const off = this.popOff = new AbortController();
     addEventListener('mousedown', (e) => { if (!pop.contains(e.target)) this.closeMenu(); }, { capture: true, signal: off.signal });
-    addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closeMenu(); } }, { capture: true, signal: off.signal });
+    addEventListener('keydown', (e) => {
+      if (e.isComposing || isModifier(e)) return;
+      if (menuKey(pop, e)) return take(e); // (the arrows and Enter pick a fix)
+      if (/^(Escape|Arrow|Enter$|Tab$)/.test(e.key)) take(e);
+      this.closeMenu();
+    }, { capture: true, signal: off.signal });
     addEventListener('blur', () => this.closeMenu(), { signal: off.signal });
   }
 
@@ -380,8 +386,8 @@ export class Spelling {
     const render = () => {
       const dict = this.getSettings().dictionary || [], ign = this.ignored();
       const row = (text, act, i) => `<tr><td>${esc(text)}</td><td style="text-align:right"><button class="tb" data-x="${act}" data-i="${i}">REMOVE</button></td></tr>`;
-      return `<p class="hint">Dictionary, for every screenplay (${dict.length})</p><table class="t">${dict.map((d, i) => row(d, 'd', i)).join('') || '<tr><td class="hint">empty</td></tr>'}</table>
-        <p class="hint" style="margin-top:14px">Ignored in this screenplay (${ign.length})</p><table class="t">${ign.map((x, i) => row(x.text, 'i', i)).join('') || '<tr><td class="hint">none</td></tr>'}</table>`;
+      return `<p class="hint">Dictionary, for every screenplay (${dict.length})</p><table class="t">${dict.map((d, i) => row(d, 'd', i)).join('') || '<tr><td class="hint">No words yet.</td></tr>'}</table>
+        <p class="hint" style="margin-top:14px">Ignored in this screenplay (${ign.length})</p><table class="t">${ign.map((x, i) => row(x.text, 'i', i)).join('') || '<tr><td class="hint">No words ignored.</td></tr>'}</table>`;
     };
     const body = h('div', { class: 'body', style: 'width:480px', html: render() });
     body.addEventListener('click', async (e) => {

@@ -4,6 +4,7 @@
 import { recentCloud } from './cloud.js';
 import { arrive, leave, DUR_FAST } from './motion.js';
 import { h, open, pressed } from './dialog.js';
+import { menuKey, mark, marked, markFirst, isModifier, take } from './menukeys.js';
 import { Keymap, comboOf, showKeys, MAC } from '../../core/keys.js';
 
 const SUB_GRACE = 110; // ms a flyout waits before closing, so the pointer can cross a neighbouring row to reach it
@@ -73,19 +74,43 @@ export const keyText = (id) => { const c = commands.get(id); return c ? keyLabel
 // ---- menu bar ---------------------------------------------------------------
 
 let openMenu = null;
+let bar = []; // the menu bar's own: [{ btn, items }]
 
 export function buildMenubar(host, menus) {
   host.replaceChildren();
+  bar = [];
   for (const m of menus) {
     const b = h('button', { class: 'mb' }, m.label);
     pressed(b, () => popup(b, m.items));
     b.addEventListener('mouseenter', () => { if (openMenu && openMenu.btn !== b) showMenu(b, m.items); });
     host.appendChild(b);
+    bar.push({ btn: b, items: m.items });
   }
   window.addEventListener('mousedown', (e) => { if (openMenu && !openMenu.el.contains(e.target) && !e.target.closest('.mb, .mbtn')) closeMenu(); });
-  // Escape closes the menu only: a window it was opened from stays open.
-  window.addEventListener('keydown', (e) => { if (openMenu && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } }, true);
+  window.addEventListener('keydown', onMenuKey, true);
   window.addEventListener('blur', closeMenu);
+}
+
+/** A key while a menu is open. The arrows and Enter are the menu's (ui/menukeys.js); Right opens a
+ *  row's flyout, Left leaves it, and both go along the menu bar. Escape closes the menu only: a window it
+ *  was opened from stays open. Any other key closes the menu and does what it always does. */
+function onMenuKey(e) {
+  if (!openMenu || e.isComposing || isModifier(e)) return;
+  const el = openMenu.el, sub = flyout(el), inSub = sub && marked(sub), row = marked(el);
+  if (e.key === 'Escape') { take(e); return closeMenu(); }
+  if (inSub && e.key === 'ArrowLeft') { take(e); return hideSub(el); }
+  if (menuKey(inSub ? sub : el, e)) { take(e); if (openMenu && !inSub && sub && marked(el) !== sub._row) hideSub(el); return; }
+  if (e.key === 'ArrowRight' && !inSub && row?._open) { take(e); row._open(); const s = flyout(el); if (s) markFirst(s); return; }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    take(e);
+    const i = bar.findIndex((m) => m.btn === openMenu.btn);
+    if (i < 0) return;
+    const to = bar[(i + (e.key === 'ArrowRight' ? 1 : -1) + bar.length) % bar.length];
+    showMenu(to.btn, to.items);
+    return markFirst(openMenu.el);
+  }
+  if (e.key === 'Enter' || e.key === 'Tab') take(e); // (nothing marked: the menu closes, the script is left alone)
+  closeMenu();
 }
 
 /** A small menu under a toolbar button (class mbtn); pressing the button again closes it. */
@@ -140,13 +165,17 @@ function showMenu(btn, items) {
 // while the row is hovered. Clicking the row itself still runs its command.
 function quickSub(menu, row, load) {
   let items = null;
+  row._open = () => { if (items) showSub(menu, row, items); }; // (the Right arrow)
   load.then((list) => { items = list; if (row.matches(':hover')) showSub(menu, row, items); }, () => {});
   row.addEventListener('mouseenter', () => { if (items) showSub(menu, row, items); });
 }
 
+/** The flyout showing in `menu` (not one already on its way out). */
+const flyout = (menu) => menu.querySelector('.msub:not(.leaving)');
+
 function showSub(menu, row, items) {
   clearTimeout(menu._hide);
-  const open = menu.querySelector('.msub');
+  const open = flyout(menu);
   if (open && open._row === row) return; // already showing
   if (open) hideSub(menu); // (another row's)
   if (!items.length) return;
@@ -175,7 +204,8 @@ function showSub(menu, row, items) {
 // Hidden after a short grace, so the pointer can cross a neighbouring row on its way into the flyout.
 function hideSub(menu, delay = 0) {
   clearTimeout(menu._hide);
-  const go = () => { const s = menu.querySelector('.msub'); if (s) s.remove(); for (const r of menu.querySelectorAll('.sub-open')) r.classList.remove('sub-open'); };
+  // (left behind by the pointer it fades as every menu does; another taking its place, it is simply gone)
+  const go = () => { const s = flyout(menu); if (s && delay) { s.classList.add('leaving'); leave(s, () => s.remove(), { dist: 0 }); } else s?.remove(); for (const r of menu.querySelectorAll('.sub-open')) r.classList.remove('sub-open'); };
   if (delay) menu._hide = setTimeout(go, delay); else go();
 }
 
@@ -204,22 +234,32 @@ export function palette() {
     });
     sel = Math.min(sel, Math.max(0, items.length - 1));
     list.replaceChildren(...items.map((c, i) => {
-      const row = h('div', { class: 'mi' + (i === sel ? ' active' : '') },
+      const row = h('div', { class: 'mi' },
         h('span', {}, h('span', { style: 'color:var(--ink-3)' }, (c.cat || '') + ' / '), labelOf(c)),
         h('span', { class: 'k' }, keyLabel(c)));
       row.addEventListener('mousedown', (e) => { e.preventDefault(); pick(i); });
+      // One row is lit, the one Enter runs: the pointer chooses it too, by moving (not by resting where the list opened).
+      row.addEventListener('mousemove', (e) => { if ((e.movementX || e.movementY) && sel !== i) { sel = i; show(false); } });
       return row;
     }));
-    const a = list.querySelector('.active');
-    if (a) a.scrollIntoView({ block: 'nearest' });
+    if (!items.length) list.append(h('div', { class: 'empty' }, 'No command by that name.'));
+    show();
+  };
+  /** Light the chosen row, and bring it into sight when the keys chose it. */
+  const show = (reveal = true) => {
+    list.querySelector('.active')?.classList.remove('active');
+    const a = items.length && list.children[sel];
+    if (!a) return;
+    a.classList.add('active');
+    if (reveal) a.scrollIntoView({ block: 'nearest' });
   };
   let closeFn = null;
   const pick = (i) => { const c = items[i]; if (!c) return; closeFn(null); setTimeout(() => run(c.id), 0); };
   input.addEventListener('input', () => { sel = 0; render(); });
   input.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
-    if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); render(); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); render(); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { sel = Math.max(0, Math.min(items.length - 1, sel + 1)); show(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); show(); e.preventDefault(); }
     else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); pick(sel); }
   });
   render();

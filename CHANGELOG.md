@@ -2,6 +2,22 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.19 · 24 Dec 2026
+
+### FEATURES
+
+- Every menu works from the keyboard: the arrows move through it, along the menu bar and into its submenus, and Enter picks.
+- Checkboxes, dropdowns and number fields have STET's own square look, and Preferences is easier to read.
+- The match you are on in Find is a clear thin box, also over a highlight.
+
+### BUGS, PERFORMANCE
+
+- Typing with a menu open closes the menu and goes on in the script.
+- The command palette lights one row at a time, the one Enter runs, and says so when nothing matches.
+- The goal line no longer crosses a day's word count in Writing Goals & Statistics.
+- Buttons, menu rows and scenes answer the moment you press them, and submenus fade away instead of vanishing.
+- The arrows on dropdown buttons are easier to see.
+
 ## 0.60.18 · 24 Dec 2026
 
 ### BUGS, PERFORMANCE

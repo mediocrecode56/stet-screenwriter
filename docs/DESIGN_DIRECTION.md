@@ -29,8 +29,18 @@ lessons go at the end of their section. Update this file whenever new feedback a
 - A button in a group is set exactly like its neighbours (same type, size, width); no stray dividers.
 - Icon buttons are cells of one width with the icon exactly in the middle (the toolbar's --cell, the
   selection menu's icon slot), so swatches, B I U S and the small icons keep one rhythm.
+- Nothing the system draws shows its own style: checkboxes, dropdowns and number fields are square and
+  hairline like the rest, and a small mark (a dropdown's arrow) is drawn, never a glyph too small to read.
+- Capitals name things (a field, a button, a section); what a choice says is in plain letters beside it.
+- A line or a wash never crosses a number or a word: the goal line passes behind the week's figures, and
+  the Find match you are on is a hairline box, not a heavier grey over a highlight.
+- A window is titled with the name of the command that opens it (KEYBOARD SHORTCUTS, OPEN RECENT).
 
 ## Interaction
+
+- One row is lit at a time, and it is the one Enter runs: in a menu or the palette, whichever of the
+  keys and the pointer moved last chooses it; a pointer merely resting there chooses nothing.
+- Every menu takes the arrows, Home, End and Enter (ui/menukeys.js). Typing closes it and goes on in the script.
 
 - Menus: hover only lights the icon/label; a dropdown opens on a click (like the top menu bar).
 - Anything clickable inside a card or row shows the same hand pointer as the card. The pointer must
