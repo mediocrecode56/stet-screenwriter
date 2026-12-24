@@ -63,7 +63,7 @@ export function initUpdates({ api, button, getSettings, saveSettings, prepareQui
         buttons: [{ label: 'Cancel', value: null }], init: (_d, close) => { closeChecking = close; },
       }).then((v) => { if (v !== 'done') dismissed = true; });
     }, 250) : null;
-    const r = await api.invoke('update:check');
+    const r = await api.invoke('update:check').catch((e) => ({ status: 'error', message: e.message }));
     clearTimeout(waiting);
     if (manual) { if (dismissed) return; if (closeChecking) closeChecking('done'); }
     if (r.status === 'available') {
@@ -176,7 +176,7 @@ export function initUpdates({ api, button, getSettings, saveSettings, prepareQui
     state = 'downloading';
     progress = { received: 0, total: 0 };
     renderButton();
-    downloading = api.invoke('update:download').then(async (res) => {
+    downloading = api.invoke('update:download').catch((e) => ({ ok: false, error: e.message })).then(async (res) => {
       downloading = null;
       const inWindow = !!closeProgress;
       if (closeProgress) closeProgress('done');
@@ -240,7 +240,7 @@ export function initUpdates({ api, button, getSettings, saveSettings, prepareQui
     renderButton();
     if (!(await prepareQuit())) { state = 'ready'; renderButton(); return; }
     open({ title: 'UPDATE', sub: 'v' + found.version, body: body(p(found.kind === 'installer' ? 'Updating… STET opens again in a moment.' : 'Restarting…'), h('div', { class: 'upd-bar indet' }, h('i'))), buttons: [] });
-    const res = await api.invoke('update:install');
+    const res = await api.invoke('update:install').catch((e) => ({ ok: false, error: e.message }));
     if (res.ok) return; // STET quits now
     state = 'ready';
     renderButton();

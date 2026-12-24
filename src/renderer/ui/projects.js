@@ -106,6 +106,7 @@ export async function projectManager(app) {
   search.addEventListener('input', () => { query = search.value; render(); });
   search.setAttribute('data-own-enter', ''); // (Enter in the search opens the project chosen: handled below)
   search.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); }
     else if (e.key === 'Enter') { e.preventDefault(); const ps = shown(); if (!ps.some((p) => p.key === chosen)) chosen = ps[0]?.key || null; openChosen(); }
   });

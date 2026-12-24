@@ -109,7 +109,7 @@ export async function guidelinesDialog(rev) {
 
   field.addEventListener('input', () => { state.q = field.value; renderList(); });
   // Enter in the field adds what is written (and never closes the window: data-own-enter, ui/dialog.js).
-  note.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  note.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(); } });
   body.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-x]');
     if (!b) return;

@@ -57,6 +57,7 @@ export function open({ title, sub = '', body, buttons = [{ label: 'Close', value
     ov.hidden = false;
     if (!swap) arrive(dlg, { dist: 4, scale: 0.97 });
     const onKey = (e) => {
+      if (e.isComposing) return; // (Enter and Escape are the input method's while it composes)
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null); }
       else if (e.key === 'Enter' && !e.shiftKey && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON' && !e.target.closest('[data-own-enter]')) { // (a field with a job of its own for Enter keeps it)
         const i = buttons.findIndex((b) => b.primary);
@@ -84,7 +85,9 @@ export function open({ title, sub = '', body, buttons = [{ label: 'Close', value
       active = null;
       dlg.inert = true;
       if (!reducedMotion()) dlg.animate([{ translate: '0 0' }, { translate: '0 -4px' }], { duration: DUR_FAST, easing: EASE_IN_OUT, fill: 'forwards' });
-      leaving = leave(ov, () => { leaving = null; ov.hidden = true; ov.replaceChildren(); }, { dist: 0 });
+      let gone = false; // (with reduced motion it is gone before leave() returns: nothing left to cancel)
+      const cancel = leave(ov, () => { gone = true; leaving = null; ov.hidden = true; ov.replaceChildren(); }, { dist: 0 });
+      if (!gone) leaving = cancel;
       restoreTo = prevFocus;
       if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true });
       resolve(v);

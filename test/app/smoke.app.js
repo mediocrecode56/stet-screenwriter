@@ -150,7 +150,7 @@ const LOCKS = process.platform === 'linux';
 // second one: the first may still be measured from before the lock.
 const locked = async (x, y) => {
   const lock = 'document.pointerLockElement === __stet.timeline.inner';
-  await app.until(lock, { what: 'the pointer locked to the bar', ...(LOCKS ? {} : { timeout: 1500 }) }).catch(() => {});
+  await app.until(lock, { what: 'the pointer locked to the bar', ...(LOCKS ? {} : { timeout: process.env.STET_WINTEST ? 5000 : 1500 }) }).catch(() => {});
   const on = await app.eval(lock);
   if (on) for (let i = 0; i < 2; i++) { await app.move(x, y); await app.frame(); }
   return on;
@@ -488,7 +488,14 @@ test('the timeline: holding Ctrl steps a second at a time with the pointer locke
 });
 
 test('the timeline: a click on a timecode edits it; a right-click on a scene gives it its own, shown beside the heading', async () => {
-  await app.until('!__stet.timeline.inner.getAnimations().length', { what: 'the bar settled' });
+  // Stepping leaves the strip slid to where the pointer let go of it, until the pointer is off the bar:
+  // over it and off it, so that nothing measured here moves later.
+  const strip = await app.rect('#timeline .tl-inner'), host = await app.rect('#timeline');
+  await app.until(async () => {
+    await app.move(host.x, strip.top + 12); await app.frame();
+    await app.move(host.x, host.bottom + 200); await app.frame();
+    return app.eval('!__stet.timeline.shift && !__stet.timeline.inner.getAnimations().length');
+  }, { what: 'the bar back in its place' });
   if (!(await app.eval('__stet.session.doc.timecodes?.length'))) await tl(`t.setTimecodes([{ id: __stet.editor.blocks[2].id, line: 0, t: 100 }])`);
   await app.frame();
   const t0 = await app.eval('__stet.session.doc.timecodes[0].t');

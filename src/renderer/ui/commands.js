@@ -4,7 +4,7 @@
 import { recentCloud } from './cloud.js';
 import { arrive, leave, DUR_FAST } from './motion.js';
 import { h, open, pressed } from './dialog.js';
-import { Keymap, comboOf, showKeys } from '../../core/keys.js';
+import { Keymap, comboOf, showKeys, MAC } from '../../core/keys.js';
 
 const SUB_GRACE = 110; // ms a flyout waits before closing, so the pointer can cross a neighbouring row to reach it
 const commands = new Map();
@@ -104,6 +104,10 @@ export function menuAt(x, y, items) {
   el.style.top = Math.max(0, Math.min(y, window.innerHeight - el.offsetHeight)) + 'px';
 }
 
+/** A release that picks a row: the left button's only. On a Mac a context menu opens on the press, so
+ *  letting go of that right-click (or Control-click) over the menu must not choose what is under it. */
+const chooses = (e) => e.button === 0 && !(MAC && e.ctrlKey);
+
 function showMenu(btn, items) {
   const switching = !!openMenu; // moving along the menu bar: the next menu is simply there
   closeMenu(false);
@@ -117,7 +121,7 @@ function showMenu(btn, items) {
     const disabled = c.disabled === true || (c.enabled && !c.enabled());
     const label = labelOf(c);
     const row = h('div', { class: 'mi' + (disabled ? ' disabled' : '') + (c.sub ? ' has-sub' : '') + (c.checked && c.checked() ? ' cur' : '') + (c.highlight ? ' hi' : ''), title: c.title || '' }, h('span', {}, label), h('span', { class: 'k' }, keyLabel(c)));
-    row.addEventListener('mouseup', () => { if (disabled) return; closeMenu(); if (c.run) setTimeout(() => (c.id ? run(c.id) : c.run()), 0); });
+    row.addEventListener('mouseup', (e) => { if (disabled || !chooses(e)) return; closeMenu(); if (c.run) setTimeout(() => (c.id ? run(c.id) : c.run()), 0); });
     if (c.sub && !disabled) quickSub(el, row, c.sub()); else row.addEventListener('mouseenter', () => hideSub(el, SUB_GRACE));
     el.appendChild(row);
   }
@@ -155,7 +159,7 @@ function showSub(menu, row, items) {
     if (it === '-') { sub.appendChild(h('div', { class: 'msep' })); continue; }
     const r = h('div', { class: 'mi' + (it.disabled ? ' disabled' : '') + (it.current ? ' cur' : ''), title: it.title || '' }, h('span', { class: 'mi-t' }, it.label), ...(it.keys ? [h('span', { class: 'k' }, it.keys)] : []));
     if (it.driveState) r.prepend(recentCloud(it.driveState));
-    r.addEventListener('mouseup', (e) => { e.stopPropagation(); if (it.disabled) return; closeMenu(); setTimeout(it.run, 0); });
+    r.addEventListener('mouseup', (e) => { e.stopPropagation(); if (it.disabled || !chooses(e)) return; closeMenu(); setTimeout(it.run, 0); });
     sub.appendChild(r);
   }
   menu.appendChild(sub);
@@ -213,6 +217,7 @@ export function palette() {
   const pick = (i) => { const c = items[i]; if (!c) return; closeFn(null); setTimeout(() => run(c.id), 0); };
   input.addEventListener('input', () => { sel = 0; render(); });
   input.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
     if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); render(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); render(); e.preventDefault(); }
     else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); pick(sel); }

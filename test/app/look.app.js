@@ -522,3 +522,44 @@ test('the command palette lists every command: the arrows never leave what is sh
   await app.key('Escape');
   await app.noDialog();
 });
+
+test('a right button let go over a menu chooses nothing; Enter and Escape while an input method composes are its own', async () => {
+  await app.eval(`(() => { const b = [...document.querySelectorAll('#menubar *')].find((x) => x.textContent === 'View' && !x.children.length); b.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true })); })()`);
+  await app.until(`!!document.querySelector('.menu .mi')`, { what: 'the menu' });
+  const toolbar = `document.getElementById('elbar').className + document.documentElement.className`;
+  const before = await app.eval(toolbar);
+  await app.eval(`document.querySelector('.menu .mi:not(.disabled)').dispatchEvent(new MouseEvent('mouseup', { button: 2, bubbles: true }))`);
+  await app.frame();
+  assert.equal(await app.eval(`!!document.querySelector('.menu .mi')`), true, 'the menu stays');
+  assert.equal(await app.eval(toolbar), before);
+  await app.key('Escape');
+  await app.until(`!document.querySelector('.menu')`, { what: 'the menu to close' });
+
+  void app.eval(`__stet.cmd.run('palette')`);
+  await app.until(`!!document.querySelector('.palette input')`, { what: 'the palette' });
+  for (const key of ['Enter', 'Escape']) await app.eval(`document.querySelector('.palette input').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', isComposing: true, bubbles: true, cancelable: true }))`);
+  await app.frame();
+  assert.equal(await app.eval(`!!document.querySelector('#overlay:not([hidden]) .dlg:not([inert]) .palette, #overlay:not([hidden]) .palette')`), true, 'still open');
+  await app.key('Escape');
+  await app.noDialog();
+});
+
+test('the find bar stays inside the script, whole, beside two open panels and in a narrow window', async () => {
+  const state = await app.eval(`['btn-rev', 'btn-notes'].map((id) => document.getElementById(id).classList.contains('on'))`);
+  const toggle = async () => { for (const [i, id] of ['revise-panel', 'panel-notes'].entries()) if (!state[i]) await app.eval(`void __stet.cmd.run('${id}')`); await app.until(`!document.getAnimations().some((a) => a.effect.target?.dataset?.side)`, { what: 'the panels in place' }); };
+  await toggle();
+  await app.eval(`void __stet.cmd.run('replace')`);
+  for (const width of [1280, 1024]) {
+    await app.size({ width });
+    await app.until(`innerWidth === ${width} && !document.getElementById('findbar').getAnimations().length`, { what: 'the window that size' });
+    await app.frame();
+    const r = await app.eval(`(() => { const b = document.getElementById('findbar'), q = b.getBoundingClientRect(), s = document.getElementById('scroller').getBoundingClientRect(); return { bar: [q.left, q.right], script: [s.left, s.right], out: [...b.children].filter((e) => { const c = e.getBoundingClientRect(); return c.left < q.left - 1 || c.right > q.right + 1 || c.bottom > q.bottom + 1; }).map((e) => e.id), field: document.getElementById('find-q').offsetWidth }; })()`);
+    assert.ok(r.bar[0] >= r.script[0] - 1 && r.bar[1] <= r.script[1] + 1, `over the script alone at ${width} px (${JSON.stringify(r)})`);
+    assert.deepEqual(r.out, [], `nothing cut off at ${width} px`);
+    assert.ok(r.field >= 100, `room to type at ${width} px (${r.field})`);
+  }
+  await app.standardSize();
+  await app.key('Escape');
+  await app.until(`document.getElementById('findbar').hidden`);
+  await toggle();
+});

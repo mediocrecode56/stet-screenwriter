@@ -260,6 +260,7 @@ test('the Open Recent window: a folder, × and bin on each row, all visible on h
   await app.send('Emulation.setEmulatedMedia', { features: [] });
   // Not hovered, the icons stay out of sight; × and the bin are kept well apart.
   await openRecent();
+  await app.until(`!document.querySelector('#overlay .dlg').getAnimations().length`, { what: 'the window in place' }); // (it grows in from 97%: measured on the way, everything is 3% smaller)
   const ui = await app.eval(`(() => { const row = document.querySelector('#overlay .recent-row:not(:hover)'), d = row.querySelector('.ra-dismiss'), t = row.querySelector('.ra-trash'); return { op: getComputedStyle(d).opacity, gap: t.getBoundingClientRect().left - d.getBoundingClientRect().right }; })()`);
   assert.equal(ui.op, '0');
   assert.ok(ui.gap >= 6, `× and the bin ${ui.gap}px apart`);

@@ -46,7 +46,8 @@ export class HandlePlace {
     this.modified = (await this.handle.getFile()).lastModified;
   }
 
-  remember() { return { kind: 'handle', handle: this.handle }; }
+  /** (with the file's time when last read or written here: a draft brought back must not overwrite what changed since) */
+  remember() { return { kind: 'handle', handle: this.handle, modified: this.modified }; }
 }
 
 /** A file picked the plain way: it can be read, and saving hands over a new copy. */

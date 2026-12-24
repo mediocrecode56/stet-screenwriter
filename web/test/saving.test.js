@@ -264,3 +264,36 @@ test('saves asked for while one runs go one at a time', async () => {
   assert.equal(most, 1);
   assert.equal(p.writes.length, 3);
 });
+
+test('writing that goes on while a copy is saved somewhere new is still unsaved, and follows', () => {
+  let armed = 0;
+  const { s, edit, bump } = setup(place(), { timers: { setTimeout: () => ++armed, clearTimeout() {} } });
+  edit();
+  const rev = s.rev();
+  bump(); // (typed while the new file was being written)
+  armed = 0;
+  s.savedAs(place({ label: 'y' }), rev);
+  assert.equal(s.dirty, true);
+  assert.equal(s.status, 'unsaved');
+  assert.equal(armed, 1, 'the next save is on its way');
+});
+
+test('a save that ends after the screenplay got a new place leaves that place\'s state alone', async () => {
+  let fail;
+  const slow = place({ write: () => new Promise((_, r) => { fail = r; }) }), { s, edit } = setup(slow);
+  edit();
+  const saving = s.save();
+  await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
+  s.savedAs(place(), s.rev());
+  fail(new Error('gone'));
+  assert.equal(await saving, false);
+  assert.equal(s.status, 'saved');
+  assert.equal(s.error, null);
+});
+
+test('a draft remembers when its file was last read, so bringing it back cannot overwrite a later change', async () => {
+  const handle = { name: 'A.stet', getFile: async () => ({ lastModified: 20 }) };
+  const kept = new HandlePlace(handle, 10).remember();
+  assert.equal(await new HandlePlace(kept.handle, kept.modified).changedElsewhere(), true);
+});

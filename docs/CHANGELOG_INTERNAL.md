@@ -4,6 +4,20 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.18 · 24 Dec 2026
+
+A fourth pass over the code (src, web, scripts, workflows), on what happens when things overlap or fail.
+- `renderer/session.js`: every call goes through `ask`, which answers a rejected IPC call like any refusal (`saving` stayed set and the state stayed at 'saving' before). `writeFile` checks `held` and `saving` again after each wait, so several waiting saves run one at a time. `writeFile`, `saveTo`, `writeRecovery` and `maybeBackup` note the document they began with and leave the state alone if another was opened meanwhile.
+- Input methods: every field that acts on Enter, Escape or the arrows ignores keys while `isComposing` (ui/dialog.js, editname.js, find.js, commands.js, projects.js, guidelines.js, timeline.js).
+- `ui/commands.js`: `chooses`, only the left button's release picks a row (on a Mac the menu opens on the press of the right button).
+- `ui/dialog.js`: with reduced motion `leave` ends before it returns; its cancel function was kept as if the dialog were still leaving.
+- `ui/find.js`: the bar is never wider than the script; under 660 px (`ONE_LINE`) the two fields take a line of their own.
+- `ui/update.js`: rejected check, download and install calls are shown as errors.
+- `core/pdf.js`: underline and strikethrough count characters as they are drawn.
+- Browser: `Saver.savedAs` saves again when writing went on meanwhile, and the draft is dropped only when nothing is unsaved; a save that ends after the place changed leaves the new one's state alone; a draft keeps its file's last-read time, so `changedElsewhere` works after it is brought back; the status bar called a method the View does not have (always PAGE 1); the scene list is built again only when a heading changed; the save status uses the interface font.
+- Checked with TypeScript's checker in plain JavaScript mode, as in 0.60.16: it found the PAGE 1 fault.
+- Tests: test/unit/session.test.js, three in web/test/saving.test.js, two in test/app/look.app.js. Flakes that came with a busy guest, on 0.60.17 as well (4 of 5 full runs): the timecode test measured the bar while it was still slid from stepping; the Open Recent test measured the window while it grew in; the print test and the pointer lock wait longer.
+
 ## 0.60.17 · 23 Dec 2026
 
 Last folder for new documents (owner), the test and release pipeline, and a third pass over the code.

@@ -64,8 +64,9 @@ test('serialising existing notes is unchanged: sorted, unreferenced ones left ou
 async function session() {
   const calls = [];
   // (session.js keeps the bridge it found when first loaded: one bridge, each test's own record)
-  globalThis.window ??= { stet: { invoke: async (ch, arg) => { window.stet.calls.push([ch, arg && arg.path]); return { ok: true }; } } };
-  window.stet.calls = calls;
+  globalThis.window ??= {};
+  window.stet ??= {};
+  window.stet.invoke = async (ch, arg) => { calls.push([ch, arg && arg.path]); return { ok: true }; };
   globalThis.performance ??= { now: () => Date.now() };
   const { Session } = await import('../../src/renderer/session.js');
   const ed = new Editor([makeBlock('action', 'One')]);

@@ -6,6 +6,8 @@
 import { pos, cmp } from '../../core/editor.js';
 import { setPanel, isOpen } from './motion.js';
 
+const ONE_LINE = 660; // px the bar needs to be a single line
+
 export class FindBar {
   constructor({ editor, view, jump, focusEditor, onFound }) {
     this.ed = editor; this.view = view; this.jump = jump; this.focusEditor = focusEditor; this.onFound = onFound || (() => {});
@@ -23,9 +25,16 @@ export class FindBar {
     $('find-close').addEventListener('click', () => this.close());
     // The box's right edge on the script's (the side panels beside it stay uncovered).
     const main = $('main'), sc = $('scroller');
-    this.place = () => { this.bar.style.right = Math.max(0, main.getBoundingClientRect().right - sc.getBoundingClientRect().right) + 'px'; };
+    // No wider than the script either: beside two open panels the fields take a line of their own.
+    this.place = () => {
+      const m = main.getBoundingClientRect(), s = sc.getBoundingClientRect(), room = s.width - 16;
+      this.bar.style.right = Math.max(0, m.right - s.right) + 'px';
+      this.bar.style.maxWidth = room + 'px';
+      this.bar.classList.toggle('narrow', room < ONE_LINE);
+    };
     new ResizeObserver(() => { if (this.open) this.place(); }).observe(sc);
     this.bar.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
       if (e.key === 'Escape') { e.preventDefault(); this.close(); }
       else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { // (Enter on a button presses it)
         e.preventDefault();

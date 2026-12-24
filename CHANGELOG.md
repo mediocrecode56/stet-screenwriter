@@ -2,6 +2,19 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.18 · 24 Dec 2026
+
+### BUGS, PERFORMANCE
+
+- A save that goes wrong is always tried again and shown. In rare cases it could seem to go on for ever.
+- Opening another document while the last one is still saving never mixes up the two.
+- Writing in Japanese, Chinese or Korean: Enter and Escape finish the word in every field and no longer close the window or start a search.
+- Mac: letting go of a right-click over a menu no longer picks a command.
+- The find bar is never cut off when two side panels are open.
+- An update that cannot be checked, downloaded or installed always says so.
+- Printing: the line under text with emoji is as long as the text.
+- Browser version: the page number at the bottom follows the cursor, what you type while a copy is being saved stays protected, and unsaved work you bring back never replaces a newer file without asking.
+
 ## 0.60.17 · 23 Dec 2026
 
 ### FEATURES

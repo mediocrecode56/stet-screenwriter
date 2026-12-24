@@ -3,6 +3,7 @@
 // Ctrl+wheel), with the sheets drawn as they come into view.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { App, scratch, userData } from './harness.js';
 
 let app;
@@ -18,6 +19,11 @@ const state = () => app.eval(`(() => {
   return { range: d.querySelector('.opts input[type=text]').value, on: [...d.querySelectorAll('.pv-cell:not(.pv-tp)')].map((c, i) => c.classList.contains('on') ? i + 1 : 0).filter(Boolean),
     sheets: d.querySelectorAll('.sheet[data-n]').length, title: !!d.querySelector('.sheet:not([data-n])'), drawn: d.querySelectorAll('.sheet .l').length > 0, zoom: d.querySelector('.pv-z').textContent, w: d.querySelector('.sheet')?.getBoundingClientRect().width };
 })()`);
+/** Waits for the state to give `want` (a busy machine may draw it later), then says what it is instead. */
+const shows = async (get, want, what) => {
+  await app.until(async () => isDeepStrictEqual(get(await state()), want), { what, timeout: 3000 }).catch(() => {});
+  assert.deepEqual(get(await state()), want, what);
+};
 const cell = (n) => app.rect('#overlay .pv-cell:not(.pv-tp)', n - 1);
 const settle = () => app.eval('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
 
@@ -27,7 +33,7 @@ test('the row of pages picks what is printed, and the Pages field always says th
   await app.load(blocks);
   await app.eval('void __stet.cmd.run("print")');
   await app.until(`!!document.querySelector('#overlay .preview .sheet .l')`, { what: 'the preview drawn' });
-  let s = await state();
+  const s = await state();
   const total = s.on.length;
   assert.ok(total >= 10, `a long script (${total} pages), every page picked`);
   assert.equal(s.range, '');
@@ -36,29 +42,21 @@ test('the row of pages picks what is printed, and the Pages field always says th
   // A click picks only that page.
   let c = await cell(3);
   await app.click(c.x, c.y);
-  await settle();
-  s = await state();
-  assert.deepEqual([s.range, s.on, s.sheets], ['3', [3], 1]);
+  await shows((s) => [s.range, s.on, s.sheets], ['3', [3], 1]);
   // A drag adds a run.
   const a = await cell(5), b = await cell(7);
   await app.drag(a.x, a.y, b.x, b.y);
-  await settle();
-  s = await state();
-  assert.deepEqual([s.range, s.on], ['3, 5-7', [3, 5, 6, 7]]);
+  await shows((s) => [s.range, s.on], ['3, 5-7', [3, 5, 6, 7]]);
   // A click on a picked page leaves it out.
   c = await cell(6);
   await app.click(c.x, c.y);
-  await settle();
-  assert.equal((await state()).range, '3, 5, 7');
+  await shows((s) => s.range, '3, 5, 7');
   // Typed in the field: the row follows.
   await app.eval(`(() => { const x = document.querySelector('#overlay .preview .opts input[type=text]'); x.value = '2-4'; x.dispatchEvent(new Event('input')); })()`);
-  await settle();
-  assert.deepEqual((await state()).on, [2, 3, 4]);
+  await shows((s) => s.on, [2, 3, 4]);
   // ALL: every page again.
   await app.clickOn('#overlay .pv-all');
-  await settle();
-  s = await state();
-  assert.deepEqual([s.range, s.on.length], ['', total]);
+  await shows((s) => [s.range, s.on.length], ['', total]);
 });
 
 test('the preview zooms with − and +, and with Ctrl+wheel over the sheets', async () => {

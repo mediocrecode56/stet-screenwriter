@@ -145,7 +145,7 @@ async function saveAs() {
     dlg.alertBox('NOT SAVED', `${e.message || 'It could not be saved.'} Your work is kept in this browser.`);
     return false;
   }
-  await dropDraft(doc.meta.id);
+  if (!saver.dirty) await dropDraft(doc.meta.id);
   renderTitle();
   return true;
 }
@@ -193,7 +193,7 @@ async function saveToDrive() {
     await d.g.signIn();
     const rev = saver.rev(), made = await d.client.create(fileName(name), await toBytes(doc, editor.blocks));
     saver.savedAs(new DrivePlace(d.client, made), rev);
-    await dropDraft(doc.meta.id);
+    if (!saver.dirty) await dropDraft(doc.meta.id);
     renderTitle();
   } catch (e) { dlg.alertBox('GOOGLE DRIVE', `${e.message} Your work is kept in this browser.`); }
 }
@@ -303,7 +303,7 @@ let statusKey = '';
 function renderStatus() {
   const b = editor.block;
   if (!b) return;
-  const page = (view.caretPage?.() ?? 0) + 1;
+  const page = view.currentPage() + 1;
   const styles = STYLES.filter((k) => editor.styleActive(k)).join('');
   const key = `${b.type}|${page}|${view.pages.length}|${editor.words}|${styles}`;
   if (key === statusKey) return;
@@ -315,9 +315,13 @@ function renderStatus() {
   for (const btn of $('stbar').children) btn.classList.toggle('on', styles.includes(btn.dataset.s));
 }
 
+let scenesKey = '';
 function renderScenes() {
   if ($('left').hidden) return;
-  $('scenes').replaceChildren(...editor.scenes().map((s, i) => {
+  const scenes = editor.scenes(), key = isProse() + scenes.map((s) => `${s.b} ${s.text}`).join('\n');
+  if (key === scenesKey) return; // (most typing changes no heading: a long script's list is not built again for each key)
+  scenesKey = key;
+  $('scenes').replaceChildren(...scenes.map((s, i) => {
     const row = h('div', { class: 'w-scene' }, h('span', { class: 'w-n' }, String(i + 1)), s.text || (isProse() ? 'UNTITLED CHAPTER' : 'UNTITLED SCENE'));
     press(row, () => {
       editor.setSel(pos(s.b, 0));
@@ -392,8 +396,8 @@ async function offerDraft() {
   if (v === 'discard') return dropDraft(draft.id);
   if (v !== 'restore') return;
   const { deserialize } = await import('../../src/core/serialize.js');
-  const place = draft.place?.kind === 'handle' ? new HandlePlace(draft.place.handle) : null;
-  load(deserialize(draft.json).doc, draft.name, place, { saved: false });
+  const place = draft.place?.kind === 'handle' ? new HandlePlace(draft.place.handle, draft.place.modified ?? null) : null;
+  try { load(deserialize(draft.json).doc, draft.name, place, { saved: false }); } catch (e) { dlg.alertBox('COULD NOT OPEN', 'The unsaved work could not be read. It is still kept in this browser.', e.message); }
 }
 
 load(doc, 'Untitled', null);

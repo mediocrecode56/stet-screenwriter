@@ -1089,6 +1089,7 @@ export class Timeline {
       pop.classList.remove('bad');
     }, { passive: false });
     pop.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closeEditor(); }
       else if (e.key === 'Enter') { e.preventDefault(); commit(); }
       else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target === time) {

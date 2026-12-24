@@ -16,7 +16,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 #elbar > .tb { flex: none; }
 #eltypes .tb { white-space: nowrap; }
 
-#st-save { flex: none; letter-spacing: .1em; }
+#st-save { flex: none; font: inherit; letter-spacing: .1em; } /* (.tb.st is a style button on the desktop, set in the script's font) */
 #st-save.warn { background: var(--inv-bg); color: var(--inv-fg); }
 
 .w-scene { display: flex; gap: 8px; padding: 6px 10px; cursor: pointer; font: 11px/1.4 var(--script); border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }

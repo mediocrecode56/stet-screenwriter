@@ -70,6 +70,7 @@ export class Saver {
         this.status = 'saving';
       }
       await place.write(await this.read());
+      if (this.place !== place) return true; // (it was given a new place meanwhile, whose state is its own)
       if (rev > this.savedRev) this.savedRev = rev;
       this.status = this.dirty ? 'unsaved' : 'saved';
       this.error = null;
@@ -79,6 +80,7 @@ export class Saver {
       return true;
     } catch (e) {
       await this.draft();
+      if (this.place !== place) return false;
       this.status = 'offline';
       this.error = e;
       this.onState(this);
@@ -93,6 +95,7 @@ export class Saver {
     this.status = this.dirty ? 'unsaved' : 'saved';
     this.error = null;
     this.onState(this);
+    if (this.dirty) this.changed(); // (written on while it was saved: that follows, and its draft stays)
   }
 }
 

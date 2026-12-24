@@ -12,6 +12,10 @@ import { stetName } from '../core/filename.js';
 
 const api = window.stet;
 
+/** Ask the main process, a call that fails outright answered like any other refusal: it is tried again
+ *  and said in the status bar, never left as a save that seems to go on for ever. */
+const ask = (channel, arg) => Promise.resolve(api.invoke(channel, arg)).catch((e) => ({ ok: false, error: e?.message || String(e) }));
+
 export class Session {
   constructor({ editor, onState, onLoaded, appVersion }) {
     this.editor = editor;
@@ -101,11 +105,11 @@ export class Session {
   }
 
   async writeRecovery() {
-    const rev = this.rev;
+    const rev = this.rev, doc = this.doc;
     if (rev === this.recoveryRev) return;
     const json = this.serialize();
-    const r = await api.invoke('recovery:write', { id: this.doc.meta.id, info: { path: this.path, name: this.name, rev }, json });
-    if (r.ok) { this.recoveryRev = rev; this.ownsRecovery = true; }
+    const r = await ask('recovery:write', { id: doc.meta.id, info: { path: this.path, name: this.name, rev }, json });
+    if (r.ok && this.doc === doc) { this.recoveryRev = rev; this.ownsRecovery = true; } // (another document opened meanwhile: the copy is not its own)
   }
 
   /** Remove this document's recovery copy, if this session is responsible for it. */
@@ -122,8 +126,7 @@ export class Session {
    */
   async holdWrites(work) {
     clearTimeout(this.timer);
-    while (this.held) await this.held;
-    if (this.saving) await this.saving;
+    while (this.held || this.saving) await (this.held || this.saving);
     const p = Promise.resolve().then(work);
     const held = this.held = p.then(() => {}, () => {});
     try { return await p; } finally {
@@ -133,19 +136,25 @@ export class Session {
   }
 
   async writeFile({ force = false } = {}) {
-    while (this.held) await this.held;
-    // A save already under way covers this one only if it went to the same file (a Save As
-    // meanwhile still has to write the new one).
-    if (this.saving) { const to = this.savingTo; await this.saving; if (!this.dirty && to === this.path) return { ok: true }; }
-    const rev = this.rev;
+    // One write at a time, looked at again after each wait: several saves may have been waiting for the same one.
+    while (this.held || this.saving) {
+      if (this.held) { await this.held; continue; }
+      // A save already under way covers this one only if it went to the same file (a Save As
+      // meanwhile still has to write the new one).
+      const to = this.savingTo;
+      await this.saving;
+      if (!this.dirty && to === this.path) return { ok: true };
+    }
+    const rev = this.rev, doc = this.doc;
     const json = this.serialize();
     this.status = 'saving';
     this.emit();
-    const p = api.invoke('doc:save', { path: this.path, rev, json, force, sync: this.doc.drive !== false }); // (sync: to Google Drive as well, unless left out)
+    const p = ask('doc:save', { path: this.path, rev, json, force, sync: this.doc.drive !== false }); // (sync: to Google Drive as well, unless left out)
     this.saving = p;
     this.savingTo = this.path;
-    let r;
-    try { r = await p; } finally { this.saving = null; }
+    const r = await p;
+    if (this.saving === p) this.saving = null;
+    if (this.doc !== doc) return r; // (another document was opened meanwhile: its state is its own)
     if (r.ok) {
       if (rev > this.savedRev) this.savedRev = rev;
       this.error = null;
@@ -170,10 +179,11 @@ export class Session {
 
   /** Explicit save to a known path. */
   async saveTo(path, { force = false } = {}) {
-    const prev = this.path;
+    const prev = this.path, doc = this.doc;
     this.path = path;
-    if (prev !== path) { this.savedRev = -1; if (prev) api.invoke('doc:forget', prev); }
+    if (prev !== path) { this.savedRev = -1; if (prev) ask('doc:forget', prev); }
     const r = await this.writeFile({ force });
+    if (this.doc !== doc) return r; // (another document opened meanwhile: this path is not its own)
     if (r.ok) {
       if (prev !== path) this.lastBackupRev = -1;
     } else if (prev !== path && !r.conflict) {
@@ -185,7 +195,7 @@ export class Session {
   /** Make sure everything is on disk (before close / switching documents). */
   async flushAll() {
     clearTimeout(this.timer);
-    if (this.saving) await this.saving;
+    while (this.saving) await this.saving;
     if (!this.dirty) return true;
     if (this.path) {
       const r = await this.writeFile();
@@ -205,12 +215,11 @@ export class Session {
     if (rev === this.lastBackupRev && !force) return;
     if (!force && Date.now() - this.lastBackupAt < b.intervalMin * 60000) return;
     if (!this.path && this.editor.blocks.length === 1 && !this.editor.blocks[0].text) return; // nothing to protect
-    const json = this.serialize();
-    const r = await api.invoke('backup:create', { ...this.ref(), json });
+    const json = this.serialize(), doc = this.doc, ref = this.ref();
+    const r = await ask('backup:create', { ...ref, json });
     if (r.ok) {
-      this.lastBackupRev = rev;
-      this.lastBackupAt = Date.now();
-      api.invoke('backup:prune', { ...this.ref(), retentionDays: b.retentionDays });
+      if (this.doc === doc) { this.lastBackupRev = rev; this.lastBackupAt = Date.now(); }
+      ask('backup:prune', { ...ref, retentionDays: b.retentionDays });
     }
     return r;
   }

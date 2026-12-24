@@ -26,7 +26,7 @@ export function editName(el, was, { onEnd, onOutside = null }) {
   };
   el.addEventListener('keydown', (e) => {
     e.stopPropagation(); // (the script's shortcuts, a list's own keys)
-    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return; // (an input method's own Enter picks a word)
     e.preventDefault();
     finish(e.key === 'Enter');
   }, { signal });

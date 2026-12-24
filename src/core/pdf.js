@@ -91,8 +91,8 @@ function pageStream(page, embedded, used) {
       s += `${n(px - lx)} ${n(y - ly)} Td (${pdfString(t)}) Tj\n`;
       lx = px; ly = y; px += [...t].length * PT_CHAR;
     }
-    if (l.st && l.st.includes('u')) rules.push([x, y + UNDER, l.text.length]);
-    if (l.st && l.st.includes('s')) rules.push([x, y + STRIKE, l.text.length]);
+    if (l.st && l.st.includes('u')) rules.push([x, y + UNDER, [...l.text].length]); // (as many as are drawn: an emoji is one)
+    if (l.st && l.st.includes('s')) rules.push([x, y + STRIKE, [...l.text].length]);
   }
   s += 'ET\n';
   if (rules.length) {

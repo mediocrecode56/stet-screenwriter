@@ -364,6 +364,9 @@ body.cyc-dragging, body.cyc-dragging * { cursor: ew-resize !important; }
 #main { position: relative; }
 #findbar { position: absolute; top: 0; right: 0; z-index: 6; display: flex; gap: 6px; align-items: center; padding: 4px 6px 4px 8px; border: 1px solid var(--rule); border-top: 0; background: var(--bar); box-shadow: 3px 3px 0 var(--rule); max-width: calc(100% - 16px); }
 #findbar input[type=text], #findbar input:not([type]) { border: 1px solid var(--rule); padding: 2px 6px; width: 150px; min-width: 0; flex: 0 1 150px; }
+#findbar.narrow { flex-wrap: wrap; }
+#findbar.narrow > input { flex: 1 1 calc(50% - 6px); }
+#findbar.narrow #find-close { margin-left: auto; }
 #findbar input:focus { border-color: var(--rule-strong); }
 .chk { display: flex; align-items: center; gap: 3px; color: var(--ink-2); }
 /* (one width whatever it says, "3 / 12" or "no matches": the bar, held by its right edge, never shifts as you type) */
