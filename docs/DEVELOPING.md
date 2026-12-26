@@ -203,6 +203,28 @@ How the tests stay fast and dependable:
   of walking, autosave off, an undo keeping its word credit, a streak day counted twice, a burp
   without a meal, Save As during an autosave): each made the tests that cover it fail, and only those.
 
+### Traps in app tests
+
+While working, run only the file that covers the change (`npm run app -- test/app/x.app.js`), once.
+
+- **The Mac runner** is slower and its window is 1024 px wide: buttons at the right of the toolbar can be out of reach, so use the command
+  or the shortcut. The context menu opens at mousedown there, the first click after a window comes forward can be lost, pointer lock may be
+  refused, and Cmd+M minimises. Use `Mod+` in tests.
+- **Wait for the real state,** not a count or a shape that the previous screen already met, and for one element's own animation. A panel
+  that was just opened is still sliding: wait for its place before clicking in it.
+- **One failure cascades.** Read the first ✖, not the last.
+- **A red Mac job with no clear cause:** push a scratch branch that logs the state around the step and run the Release workflow on it by hand
+  with `publish=false`. A job cancelled after 15 minutes without steps is GitHub's capacity, not STET.
+- **A whole file fails about half a second after starting** (`crypto_context.cc`, `(x509) != nullptr`): Electron's own crash. Rerun that file.
+- **Every app test times out starting:** a syntax error in the renderer. `node --check` the edited files first.
+- **Toolbar changes:** measure it at 720 and 1024 px after adding a button. Menu class names must not match the script's style classes
+  (`.sb`, `.si`, `.su`, `.ss`).
+- **An untitled script with changes** leaves a recovery copy that the next launch offers: save to a file first.
+- **No `|` in `--test-name-pattern`:** the guest's shell takes it as a pipe. "Copy into the guest failed (70)" needs
+  `WinTest.ps1 start -Fresh`, not a retry.
+- **Comparing speed:** run both versions alternately in one guest, three times or more; single runs differ up to 1.7 times.
+- **"The fix doesn't work":** check that the running STET is not an old build.
+
 ## Writing
 
 | key | action |

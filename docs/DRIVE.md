@@ -87,4 +87,5 @@ For a development run: set `STET_DRIVE_CLIENT` and `STET_DRIVE_SECRET` in the en
   (`STET_DRIVE_URL`, honoured only in tests and development runs, where the "browser" is a fetch).
 - Checked against the real Google on 2026-11-27 with the shipped client (sign-in, upload, a later save,
   a change from elsewhere noticed and opened, listing, download on a second computer, disconnect). Repeat
-  that after any change to the sign-in or the requests.
+  that after any change to the sign-in or the requests, in a temporary folder the run deletes. Signed in with an account a real STET
+  uses, never revoke: it would disconnect that STET.

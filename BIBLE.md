@@ -27,13 +27,14 @@ Free screenplay editor for Windows and macOS (Electron). It formats as you type 
 - Verify: all four assets are present and the notes match the CHANGELOG section.
 - Page: the README's Download buttons link to `releases/latest/download/<fixed asset name>`, so asset names never change. CHANGELOG.md is newest first, with `## X.Y.Z · D Mon YYYY` headings and FEATURES / BUGS sections. A release's notes are that section: short lines for writers, nothing technical. The technical record of each version goes in `docs/CHANGELOG_INTERNAL.md`.
 - Rollback: a new patch version. Never reuse a version number, move or delete tags.
+- No local .exe after a release: the owner tests through Check for Updates. If asked for one: `npm run exe -- vX.Y.Z`, never without the version (it rebuilds every tag).
 
 ## Browser (`web/`, ALPHA)
 - Its own version (`web/package.json`), README and tests; it reads the shared core and renderer. The desktop never depends on `web/`: fix browser needs there, never with browser conditions in `src/`. Keep the separation tests passing.
 - `build.mjs` copies the code its imports reach into `web/dist/` (not committed); no runtime install step.
 - Tests: `npm run web-test` from the root (in WinTest); in `web/`, `npm run build`; `npm run serve` serves port 8127. Run its tests after any change to `src/core` or the shared renderer.
-- Test saves and IndexedDB drafts with disposable documents only. Read `docs/CLOUD.md` before changing cloud storage.
+- Test saves and IndexedDB drafts with disposable documents only. Read `web/docs/CLOUD.md` before changing cloud storage.
 - A push to `main` touching `web/` or shared files deploys GitHub Pages (`web.yml`), even without a version bump. Verify the reported URL with disposable `.stet` files (open, edit, save, cloud) apart from the Node tests. Rollback: revert and redeploy.
 
 ## Look here first
-- Also: `.github/workflows/release.yml` (the release automation), `docs/DESIGN_DIRECTION.md` (design decisions), `docs/DRIVE.md` (Google Drive sync and its Google Cloud setup).
+- Also: `.github/workflows/release.yml` (the release automation), `docs/DESIGN_DIRECTION.md` (design decisions), `docs/DRIVE.md` (Google Drive sync and its Google Cloud setup), `docs/DEVELOPING.md` (tests, releases, traps), `docs/ARCHITECTURE.md`, `docs/PERFORMANCE.md`, `docs/FILE_FORMAT.md`, `web/docs/BROWSER_GAPS.md`.
