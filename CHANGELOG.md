@@ -2,6 +2,20 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.21 · 28 Dec 2026
+
+### FEATURES
+
+- STET carries on where you left off: your last project opens again at the same line, with the window as it was. It is on by default; Preferences, Reopening turns it off, and STET then starts with a blank page.
+
+### BUGS, PERFORMANCE
+
+- Your last project opens again when STET was closed with the Scenes or Notes panel open. Before, STET could start with a blank page instead.
+- Your place is kept when you close STET on the title page, on the way to a scene or just after zooming.
+- One damaged setting no longer keeps STET from starting.
+- A setting changed and quickly changed back is saved as you left it.
+- Changing only STET's own preferences no longer marks your project as changed.
+
 ## 0.60.20 · 28 Dec 2026
 
 This update is a full download, larger than usual, because it also replaces the STET program and its icon.

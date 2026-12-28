@@ -162,8 +162,8 @@ workflow would remove that warning.
 | command | what it does |
 |---|---|
 | `npm test` | the unit tests (`test/unit/*.test.js`, about 490, in seconds, all in one process: on Windows a test runner child process now and then failed to exit, spinning at full CPU, after its tests had passed): formatting and pagination, editing and undo, file format round-trips and repair, safe saving, backups and crash recovery, PDF output, word counting and writing statistics, the streak, updates and patches, packaging, file links, the writing companion. Each file says what it covers |
-| `npm run quick` | the routine check, in WinTest's hidden Sandbox (`scripts/wintest.js`, never on the desktop), about 25 seconds warm: every unit test and the browser version's tests and, beside them, the smoke test (`test/app/smoke.app.js`: one start of the real app, then writing, the Tab cycle, element and alignment changes, scene navigation, the timeline with Ctrl held, timecodes and a scene's own, a changed shortcut, saving, reopening and the PDF). Run it before every push |
-| `npm run smoke` | the smoke test alone, about six seconds |
+| `npm run quick` | the routine check, in WinTest's hidden Sandbox (`scripts/wintest.js`, never on the desktop), about 25 seconds warm: every unit test and the browser version's tests and, beside them, the smoke test (`test/app/smoke.app.js`: one start of the real app, then writing, the Tab cycle, element and alignment changes, scene navigation, the timeline with Ctrl held, timecodes and a scene's own, a changed shortcut, saving, reopening and the PDF; and `smoke-reopen.app.js`: closed with every panel left open and started again, at the same place). Run it before every push |
+| `npm run smoke` | the smoke tests alone, about fifteen seconds |
 | `npm run e2e` | the real app, every area, in WinTest's Sandbox, about 60 seconds warm (the unit tests and the browser version's; the app files four at a time with windows that never take the focus; beside them the smoke test; then `window.app.js`, which presses a real Alt+Tab): the smoke test, writing (completion, styles, alignment, shortcuts, notes, the caret at every scale, zoom, the word count), files (saving, autosave, backups, Final Draft, renaming, Open Recent, the performance probe, reopening on launch, crash recovery), statistics and the streak, the companion, the look (header, status bar, themes and their schedule, slides and easing), the English review (a mock API and a fake Claude Code), updates and patches, file links. Run it before a release or after a change to an area the smoke test doesn't reach. `STET_E2E_EXE=path\to\STET.exe npm run e2e` runs it against a packaged build |
 | `npm run bench` | engine benchmarks (Node) |
 | `npm run perf` | in-app performance probe, in WinTest; prints the results it writes to `.perf/renderer-results.json` there (how it scores: [Performance](PERFORMANCE.md)) |
@@ -474,7 +474,13 @@ confirmation (never a permanent delete); missing files are marked.
 
 On launch STET opens the screenplay last edited (`lastEdited` in settings, set when a save
 writes changes; `src/core/recent.js`), then the newest entry in Open Recent that still opens, so
-one only looked at since doesn't take its place.
+one only looked at since doesn't take its place. Every project opens where it was left (`places` in
+settings, by its id: the caret, and the line at the top of the window). *Preferences → Reopening*
+(`resume`, on by default) turns both off: STET then starts with a blank page, and projects open at
+the beginning.
+
+What `app.js` restores while it starts (panels, timeline, toolbar) runs before that: an error there
+stops STET before it reopens anything. The blank document comes first, so everything has one to show.
 
 ## Your work is safe because
 

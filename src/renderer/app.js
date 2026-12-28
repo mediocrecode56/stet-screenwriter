@@ -78,7 +78,7 @@ const drive = new DriveUI({
   api, session, el: $('st-drive'),
   openPath: (file) => openPath(file),
   backup: () => api.invoke('backup:create', { ...session.ref(), json: session.serialize() }),
-  reload: async (file) => { const r = await Session.readFile(file); if (r.ok) session.load(r.doc, file); else dlg.alertBox('CANNOT OPEN', r.error); },
+  reload: async (file) => { const r = await Session.readFile(file); if (r.ok) { keepPlace(true); session.load(r.doc, file); } else dlg.alertBox('CANNOT OPEN', r.error); },
   notify: (text) => toast(text, 6000),
 });
 drive.init();
@@ -269,14 +269,16 @@ function onDocLoaded(s, { at = null } = {}) {
   if (find.open) find.search(true);
   // Back where it was left (the caret, and the line at the top of the window), or else writing on the
   // first script page, not the title page.
-  const place = !at && s.path ? placeFor(settings.places, s.doc.meta.id, editor.blocks) : null;
+  // (Preferences can turn that off; the same document read again, from Google Drive say, stays where it is.)
+  const stay = settings.resume !== false || placeDoc?.meta.id === s.doc.meta.id;
+  const place = !at && s.path && stay ? placeFor(settings.places, s.doc.meta.id, editor.blocks) : null;
   placeDoc = s.doc;
   editor.setSel(at || (place ? pos(place.caret.b, place.caret.o) : pos(0, 0)));
   // The keyboard goes to the script, unless something else took it meanwhile (a note begun at once):
   // its keys must not end up in the script.
   const had = document.activeElement;
   requestAnimationFrame(() => {
-    const r = place && place.top && view.caretRect(pos(place.top.b, place.top.o));
+    const r = place && (place.top ? view.caretRect(pos(place.top.b, place.top.o)) : { y: 0 });
     if (r) view.scroller.scrollTop = r.y + place.dy * view.row;
     else if (place || at) view.revealCaret(true);
     else view.scrollToPage(0);
@@ -290,16 +292,18 @@ function onDocLoaded(s, { at = null } = {}) {
 // ---- where each screenplay was left ------------------------------------------------
 
 // Kept a moment after the caret or the window last moved, and at once before another screenplay opens
-// or STET closes: the caret, and the line at the top of the window (with how far into it), so the
-// screenplay opens again looking just as it did. Only for saved screenplays (by their id).
+// or STET closes: the caret, and the line at the top of the window (with how far into it, in rows; none
+// above the script, on the title page say: then how far down from the very top), so the screenplay
+// opens again looking just as it did. Only for saved screenplays (by their id).
 let placeDoc = null, placeTimer = 0;
 function placeNow() {
   const doc = session.doc;
-  if (!doc || doc !== placeDoc || !session.path || !view.pages.length) return null;
+  if (!doc || doc !== placeDoc || !session.path || session.quiet || !view.pages.length) return null;
+  if (view.glide) { view.scroller.scrollTop = view.glide.goal(); view.stopGlide(); } // (left on the way somewhere: there)
   const sc = view.scroller, r = sc.getBoundingClientRect(), c = editor.caret;
   const onScript = sc.scrollTop >= view.pageTop(view.offset) - 8; // (the title page at the top: none)
   const top = onScript ? view.posAt(r.left + sc.clientWidth / 2, r.top + 1) : null, tr = top && view.caretRect(top);
-  return { id: doc.meta.id, caret: { b: c.b, o: c.o }, top: tr ? { b: top.b, o: top.o } : null, dy: tr ? (sc.scrollTop - tr.y) / view.row : 0 };
+  return { id: doc.meta.id, caret: { b: c.b, o: c.o }, top: tr ? { b: top.b, o: top.o } : null, dy: (sc.scrollTop - (tr ? tr.y : 0)) / view.row };
 }
 function keepPlace(now = false) {
   clearTimeout(placeTimer);
@@ -487,7 +491,8 @@ let zoomTimer = 0;
 /** The zoom changed: shown, and kept once it settles. */
 function zoomed() { renderZoom(); persistZoom(); }
 function zoomTo(z) { view.setZoom(z); zoomed(); }
-function persistZoom() { clearTimeout(zoomTimer); zoomTimer = setTimeout(() => api.invoke('settings:set', { zoom: view.z }), 500); }
+function persistZoom() { clearTimeout(zoomTimer); zoomTimer = setTimeout(keepZoom, 500); }
+function keepZoom() { clearTimeout(zoomTimer); return api.invoke('settings:set', { zoom: view.z }); }
 
 // ---- theme: manual choice or AM/PM schedule ----------------------------------------
 // The schedule only ever decides while it is enabled; picking LIGHT or DARK
@@ -1525,9 +1530,11 @@ cmd.register([
     refreshTheme();
     session.autosave = settings.autosave; session.autosaveDelay = settings.autosaveDelayMs;
     const spacingChanged = v.doc.sceneSpacing !== session.doc.settings.sceneSpacing;
+    const was = JSON.stringify(session.doc.settings);
     Object.assign(session.doc.settings, v.doc);
     editor.autoCapitalize = v.doc.autoCapitalize;
-    session.touch();
+    // (only the application's changed: the file stays as it is, but edits waiting are saved if autosave is on now)
+    if (JSON.stringify(session.doc.settings) !== was) session.touch(); else session.changed();
     if (spacingChanged) { view.pages = []; view.relayout(); view.invalidate(); }
     renderGoal(); renderSaveState(session);
     if (v.focus !== focus.on) focus.toggle();
@@ -1699,7 +1706,7 @@ function isGlobalKey(e) {
 async function prepareQuit() {
   await stopPerfProbe(); // (the writer's own screenplay back first)
   trackWords();
-  await keepPlace(true);
+  await Promise.all([keepPlace(true), keepZoom()]);
   await writing.flush();
   await api.invoke('stats:flush');
   if (!(await releaseCurrent())) return false;
@@ -1727,13 +1734,14 @@ window.addEventListener('drop', (e) => {
 });
 
 // Test hook for the end-to-end driver (only with --e2e).
-if (info.e2e) window.__stet = { openProjects, switchMode, setProse, exportBook, editor, view, session, input, writing, notes, cmd, revision, timeline, spelling, focus, openPath, importFdx, importDocx, save, exportPdf, checkRecovery, api, renderGoal, drive, settings: () => settings, theme: () => shownTheme, themeFading: () => !!themeFade, get dino() { return dino; } };
+if (info.e2e) window.__stet = { prepareQuit, openProjects, switchMode, setProse, exportBook, editor, view, session, input, writing, notes, cmd, revision, timeline, spelling, focus, openPath, importFdx, importDocx, save, exportPdf, checkRecovery, api, renderGoal, drive, settings: () => settings, theme: () => shownTheme, themeFading: () => !!themeFade, get dino() { return dino; } };
 
 // ---- startup -----------------------------------------------------------------------------------------
 
 refreshTheme();
 session.autosave = settings.autosave;
 session.autosaveDelay = settings.autosaveDelayMs;
+session.newUntitled(); // (first: the panels and the timeline opened below show a document)
 if (settings.zoom && settings.zoom !== 1) view.setZoom(settings.zoom);
 renderZoom();
 if (settings.toolbar === false) { $('elbar').hidden = true; $('elbar').dataset.open = '0'; }
@@ -1756,7 +1764,6 @@ dino.setEnabled(settings.companion !== false);
 if (settings.panels?.notes) showPanel('notes', true);
 if (settings.timeline) timeline.show(true);
 
-session.newUntitled();
 spelling.init();
 dayTurns();
 input.focus();
@@ -1768,10 +1775,11 @@ if (info.sample) {
 } else if (!info.perf && !info.shot) {
   const recovered = await checkRecovery(true);
   // A file STET was launched with, or else the last screenplay edited (then the newest entry in
-  // Open Recent) that can still be opened. (What was recovered is saved before another takes its place.)
+  // Open Recent) that can still be opened, unless Preferences say to start with a blank page. (What was
+  // recovered is saved before another takes its place.)
   const pending = await api.invoke('app:pending-open');
   if (pending) await openPath(pending);
-  else if (!recovered) await reopenLast(session.doc);
+  else if (!recovered && settings.resume !== false) await reopenLast(session.doc);
 }
 trace('screenplay open');
 // Shown once it is all in place, the fonts in (main.js keeps the window hidden till then). Not waiting for

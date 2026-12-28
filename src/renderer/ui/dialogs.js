@@ -179,6 +179,7 @@ export async function preferencesDialog(settings, doc, { focusOn = false, usualD
   const daily = h('input', { type: 'number', min: 0, max: 100000, value: settings.goals.daily, style: 'width:90px' });
   const weekly = h('input', { type: 'number', min: 0, max: 700000, value: settings.goals.weekly, style: 'width:90px' });
   const upd = h('input', { type: 'checkbox', checked: settings.updateCheck !== false });
+  const resume = h('input', { type: 'checkbox', id: 'pref-resume', checked: settings.resume !== false });
   const foc = h('input', { type: 'checkbox', id: 'pref-focus', checked: focusOn });
   // One dialog at a time: the shortcuts take this one's place, keeping what was changed here.
   let apply = null, keys = false;
@@ -193,6 +194,7 @@ export async function preferencesDialog(settings, doc, { focusOn = false, usualD
     field('Focus mode', h('label', { class: 'chk' }, foc, 'full screen, the page alone')),
     field('Shortcuts', keysBtn),
     field('Default save folder', h('div', { class: 'inline' }, dirIn, browseFor(dirIn))),
+    field('Reopening', h('label', { class: 'chk', title: 'STET starts with the last project you edited, and every project opens at the line you left. Off: STET starts with a blank page, and projects open at the beginning' }, resume, 'carry on where I left off')),
     field('Autosave', h('div', { class: 'inline' }, h('label', { class: 'chk' }, auto, 'on'), h('span', {}, 'after'), delay, h('span', {}, 'ms idle'))),
     field('Daily goal', h('div', { class: 'inline' }, daily, h('span', {}, 'words'))),
     field('Weekly goal', h('div', { class: 'inline' }, weekly, h('span', {}, 'words'))),
@@ -216,6 +218,7 @@ export async function preferencesDialog(settings, doc, { focusOn = false, usualD
       autosaveDelayMs: within(delay, 300, 60000, 1200),
       goals: { daily: Math.max(0, +daily.value || 0), weekly: Math.max(0, +weekly.value || 0) },
       updateCheck: upd.checked,
+      resume: resume.checked,
     },
     doc: {
       autoCapitalize: cap.checked,

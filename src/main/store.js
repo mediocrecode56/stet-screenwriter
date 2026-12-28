@@ -9,7 +9,7 @@ export class JsonStore {
     this.data = structuredClone(defaults);
     try {
       const raw = JSON.parse(readNow(file).toString('utf8'));
-      if (raw && typeof raw === 'object') this.data = deepMerge(this.data, raw);
+      if (raw && typeof raw === 'object') this.data = deepMerge(this.data, sound(raw, defaults));
     } catch (e) {
       if (e.code !== 'ENOENT') {
         // Keep the unreadable file for inspection instead of overwriting it.
@@ -18,7 +18,7 @@ export class JsonStore {
     }
     this.timer = null;
     this.writing = Promise.resolve();
-    this.written = null; // the text last written: the same again is not written twice
+    this.written = null; // the text last written, or being written: the same again is not written twice
   }
 
   get() { return this.data; }
@@ -43,9 +43,20 @@ export class JsonStore {
     // Quitting flushes twice (window-all-closed, then before-quit, which nothing waits for): the
     // second, unchanged, would be cut off by the exit and leave its temporary file behind.
     if (snapshot === this.written) return this.writing;
-    this.writing = this.writing.then(() => atomicWrite(this.file, Buffer.from(snapshot), { verify: (b) => JSON.parse(b.toString('utf8')) })).then(() => { this.written = snapshot; }).catch((e) => console.error('store write failed', this.file, e));
+    this.written = snapshot; // (from now, not once it is on the disk: a change taken back meanwhile is written too)
+    this.writing = this.writing.then(() => atomicWrite(this.file, Buffer.from(snapshot), { verify: (b) => JSON.parse(b.toString('utf8')) })).catch((e) => { if (this.written === snapshot) this.written = null; console.error('store write failed', this.file, e); });
     return this.writing;
   }
+}
+
+const kind = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
+
+/** `raw` as read, without what can't be right: a value of another kind than its default (edited by hand,
+ *  or damaged). The default is used instead; one such value must never keep STET from starting. */
+function sound(raw, defaults) {
+  if (kind(raw) !== 'object') return {};
+  return Object.fromEntries(Object.entries(raw).filter(([k, v]) => defaults[k] == null || kind(v) === kind(defaults[k]))
+    .map(([k, v]) => [k, kind(defaults[k]) === 'object' ? sound(v, defaults[k]) : v]));
 }
 
 function deepMerge(a, b) {

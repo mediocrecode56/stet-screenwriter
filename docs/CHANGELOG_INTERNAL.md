@@ -4,6 +4,17 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.21 · 28 Dec 2026
+
+Reopening where the writer left off (owner: it did not; a setting for it, on by default), and a sweep.
+- `renderer/app.js`, starting: `session.newUntitled()` runs before the saved panels and timeline open. With `panels.scenes` or `panels.notes` saved as open, `Timeline.anchors` read `session.doc.timecodes` of no document and threw: the rest of the start (`reopenLast`, `started`) never ran, and main.js showed the window by its own timer.
+- `settings.resume` (default true; Preferences, Reopening): off, no `reopenLast` at launch and `places` is ignored when a project opens, except the same document read again (Google Drive).
+- `placeNow`: a glide under way is saved as its goal; with the title page at the top `dy` counts rows from the very top (it was saved as 0); nothing is saved during the performance probe. `prepareQuit` saves the zoom at once (`keepZoom`; its timer was lost on quitting). A Drive reload keeps the place first.
+- Preferences: `session.touch()` only when the document's own settings changed, else `session.changed()`, so autosave turned on saves what was waiting.
+- `main/store.js`: `written` is set as a write starts, not once it ends (a value changed and changed back meanwhile was skipped, and the file kept the first change). `sound()`: a value of another kind than its default is left at the default (a null `panels` or a text `zoom` stopped the start).
+- Checked with every menu command but the ones that open system windows, export or use Google Drive, on script, prose and blank documents, saved and not, with a caret and a selection (570 runs each), and 22 kinds of saved settings at the start.
+- Tests: `smoke-reopen.app.js` (new), one in `files.app.js`, `memory.test.js`, `recent.test.js`.
+
 ## 0.60.20 · 28 Dec 2026
 
 The icon (owner: it had become small; the large one, everywhere), and a fifth pass over the code.

@@ -7,7 +7,8 @@ export function launchOrder(recent = [], lastEdited = null) {
   return lastEdited && paths.includes(lastEdited) ? [lastEdited, ...paths.filter((p) => p !== lastEdited)] : paths;
 }
 
-// Where each screenplay was left, to open it there again: [{ id, caret: { b, o }, top: { b, o } | null, dy }],
+// Where each screenplay was left, to open it there again: [{ id, caret: { b, o }, top: { b, o } | null, dy }]
+// (`dy`: rows scrolled past `top`, or with none past the very top: the title page is up there),
 // the most recent first, kept to the last PLACES (an array, so a saved list replaces the old one whole).
 export const PLACES = 40;
 

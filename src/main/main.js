@@ -612,7 +612,7 @@ app.whenReady().then(async () => {
   settings = new JsonStore(path.join(ud, 'settings.json'), {
     theme: 'dark', zoom: 1, defaultDir: null, lastNewDir: null, recent: [], autosave: true, autosaveDelayMs: 1200,
     goals: { daily: 1000, weekly: 5000 }, schedule: DEFAULT_SCHEDULE, dictionary: [], guidelines: [], reviewConsent: false, showTitlePage: true, focusDino: false, noteLines: true, timeline: true, panels: { scenes: false, notes: false },
-    updateCheck: true, updateNotified: null,
+    updateCheck: true, updateNotified: null, resume: true,
   });
   // 0.33 shows the timeline by default: once, also for those whose settings still hold the old default.
   if (!settings.get().timelineDefault) settings.set({ timeline: true, timelineDefault: true });

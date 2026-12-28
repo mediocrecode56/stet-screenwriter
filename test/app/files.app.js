@@ -75,6 +75,29 @@ test('save, autosave and reopen: the file follows every change, notes included',
 
 const set = (i, v) => app.eval(`(() => { const x = document.querySelectorAll('#overlay .dlg input')[${i}]; if (x.type === 'checkbox') x.checked = ${JSON.stringify(v)}; else x.value = ${JSON.stringify(v)}; x.dispatchEvent(new Event('input')); x.dispatchEvent(new Event('change')); })()`);
 
+test('Preferences: autosave turned on again saves what was waiting, with nothing more typed', async () => {
+  await app.load([['scene', 'INT. HOUSE - NIGHT'], ['action', 'Rain.']]);
+  const file = path.join(tmp, 'Waiting.stet');
+  assert.equal((await app.saveTo(file)).ok, true);
+  const autosave = async () => {
+    void app.eval(`__stet.cmd.run('prefs')`);
+    await app.dialogMatching(/^PREFERENCES/);
+    await app.eval(`[...document.querySelectorAll('#overlay .field')].find((f) => /^Autosave/.test(f.textContent)).querySelector('input[type=checkbox]').click()`);
+    await app.press('Apply');
+    await app.noDialog();
+  };
+  await autosave();
+  await app.until('__stet.session.autosave === false');
+  await app.caret(1, 5);
+  await app.type(' Wind.');
+  await app.until('__stet.session.recoveryRev === __stet.session.rev', { what: 'the recovery copy, the file left alone' });
+  assert.equal(await app.eval('__stet.session.dirty'), true);
+  await autosave();
+  await app.until('!__stet.session.dirty', { what: 'the file saved' });
+  assert.match(await decode(await fs.readFile(file)), /Rain\. Wind\./);
+  await app.eval('__stet.session.autosaveDelay = 40');
+});
+
 test('a Final Draft script becomes a new screenplay, saved where asked, with its backups; never over an existing one', async () => {
   const done = app.eval(`__stet.importFdx(${JSON.stringify(SAMPLE)})`);
   await app.dialogMatching(/^IMPORT FINAL DRAFT/);

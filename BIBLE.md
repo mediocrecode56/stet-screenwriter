@@ -6,7 +6,7 @@ Free screenplay editor for Windows and macOS (Electron). It formats as you type 
 ## Rules (never break)
 - The owner decides when a release happens. Never raise `version` in `package.json` or push a tag unasked: a push to `main` that raises it publishes automatically (`.github/workflows/release.yml`).
 - Tests must pass on Windows and macOS: no platform-specific paths in assertions. App tests wait with `app.until`, never a fixed sleep, and drive the app through `test/app/harness.js`.
-- New behaviour gets a unit test in `test/unit`. A workflow a release must not break gets a step in `test/app/smoke.app.js`.
+- New behaviour gets a unit test in `test/unit`. A workflow a release must not break gets a step in `test/app/smoke.app.js` (across a restart: `smoke-reopen.app.js`).
 - Read `docs/DESIGN_DIRECTION.md` before UI work, and add the owner's direction to it.
 - Fetch before release work. Local `main` can be behind `origin/main`: inspect the divergence before any fast-forward, and never reset or pull over local commits.
 

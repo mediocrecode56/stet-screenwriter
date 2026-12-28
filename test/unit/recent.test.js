@@ -21,6 +21,7 @@ test('where each screenplay was left: one place each, the latest first, only so 
   assert.deepEqual(placeFor(list, 'd10', blocks), { caret: { b: 3, o: 4 }, top: { b: 2, o: 0 }, dy: -1.5 });
   // Shorter now than when it was left: the last block, its start.
   assert.deepEqual(placeFor([{ id: 'x', caret: { b: 9, o: 30 }, top: { b: 1, o: 99 }, dy: 0 }], 'x', blocks), { caret: { b: 3, o: 0 }, top: { b: 1, o: 6 }, dy: 0 });
+  assert.deepEqual(placeFor([{ id: 't', caret: { b: 1, o: 2 }, top: null, dy: 4.5 }], 't', blocks), { caret: { b: 1, o: 2 }, top: null, dy: 4.5 }, 'on the title page: rows from the very top');
   assert.equal(placeFor(list, 'never', blocks), null);
   assert.equal(placeFor(undefined, 'd10', blocks), null);
   assert.equal(placeFor([{ id: 'bad', caret: 'x' }], 'bad', blocks), null);

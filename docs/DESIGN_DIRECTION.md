@@ -234,6 +234,8 @@ and live in core/format.js; change them only on the owner's word.
   that animation exactly when making STET start faster (owner, 0.60.2): the window comes up in the bar
   colour as soon as everything is in place, and the same 280 ms fade plays once the first frame is
   drawn. With motion reduced, it still waits for a painted frame (no fade to cover it).
+- Reopening carries on where the writer left off: the last project edited, at the same line, with the
+  window as it was. It is on by default, and one checkbox in Preferences turns it off (owner, 28 Dec 2026).
 - Undo is the writer's: Ctrl+Z on a step that accepted Revise suggestions puts the text back and the
   suggestions with it, open again; Ctrl+Y accepts them again (owner, 0.60.2).
 - Revise checks facts as well as language: a factual claim found wrong or out of date by a small

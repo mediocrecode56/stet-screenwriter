@@ -68,6 +68,12 @@ test('settings and statistics are written only when they changed (quitting flush
     store.set({ a: 3 });
     await store.flush();
     assert.equal(JSON.parse(await fs.readFile(path.join(dir, 'settings.json'), 'utf8')).a, 3, 'a change is written');
+    // Changed and changed back while the first is still being written: the file ends as the settings are.
+    store.set({ a: 4 });
+    const one = store.flush();
+    store.set({ a: 3 });
+    await Promise.all([one, store.flush()]);
+    assert.equal(JSON.parse(await fs.readFile(path.join(dir, 'settings.json'), 'utf8')).a, 3, 'a change taken back is written too');
 
     const stats = new StatsStore(dir);
     await stats.flush();
@@ -79,4 +85,16 @@ test('settings and statistics are written only when they changed (quitting flush
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('a damaged setting (another kind of value than its default) is left at its default, the rest kept', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'stet-set-'));
+  try {
+    const file = path.join(dir, 'settings.json');
+    const defaults = { zoom: 1, recent: [], defaultDir: null, goals: { daily: 1000, weekly: 5000 }, panels: { scenes: false } };
+    await fs.writeFile(file, JSON.stringify({ zoom: 'x', recent: null, defaultDir: 'D', goals: { daily: null, weekly: 7 }, panels: null, places: [{ id: 'a' }], shortcuts: null }));
+    assert.deepEqual(new JsonStore(file, defaults).get(), { zoom: 1, recent: [], defaultDir: 'D', goals: { daily: 1000, weekly: 7 }, panels: { scenes: false }, places: [{ id: 'a' }], shortcuts: null });
+    await fs.writeFile(file, '[1]');
+    assert.deepEqual(new JsonStore(file, defaults).get(), defaults);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
