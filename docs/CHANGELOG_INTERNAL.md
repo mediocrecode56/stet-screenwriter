@@ -14,6 +14,7 @@ The icon (owner: it had become small; the large one, everywhere), and a fifth pa
 - `main/projects.js`: `backupDirIn`; `rename` and `move` rejected when the file was gone, so the window got no answer.
 - Unused parameters and assignments removed (ESLint's checks, run apart from the project).
 - `scripts/wintest.js` copies `build/` too.
+- `release.yml`: publishing is tried three times (GitHub cut off this version's first upload).
 - Checked with random edits on the editor core (about 4 million: undo, redo, word counts, layout, saving and loading) and damaged .stet, .fdx, .docx and statistics input (330,000): no fault found.
 
 ## 0.60.19 · 24 Dec 2026

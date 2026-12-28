@@ -200,16 +200,22 @@ jobs:
             git push origin "refs/tags/$env:TAG"
             if ($LASTEXITCODE) { Write-Host "::warning::Pushing tag $env:TAG was refused; GitHub creates it with the release."; $tagged = $false }
           }
-          gh release view $env:TAG *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release edit $env:TAG --notes-file release-notes.md
-            if ($LASTEXITCODE) { throw 'Updating the release notes failed' }
-            gh release upload $env:TAG STET-Windows.zip STET-Setup.exe STET-macOS.dmg $env:PATCH --clobber
-          } else {
-            $where = if ($tagged) { '--verify-tag' } else { "--target=$env:GITHUB_SHA" }
-            gh release create $env:TAG $where --latest --title "STET $($env:TAG.Substring(1))" --notes-file release-notes.md STET-Windows.zip STET-Setup.exe STET-macOS.dmg $env:PATCH
+          # An upload GitHub cuts off is tried again, three times in all.
+          $files = 'STET-Windows.zip', 'STET-Setup.exe', 'STET-macOS.dmg', $env:PATCH
+          for ($try = 1; ; $try++) {
+            gh release view $env:TAG *> $null
+            if ($LASTEXITCODE -eq 0) {
+              gh release upload $env:TAG $files --clobber
+              if ($LASTEXITCODE -eq 0) { gh release edit $env:TAG --notes-file release-notes.md --draft=false }
+            } else {
+              $where = if ($tagged) { '--verify-tag' } else { "--target=$env:GITHUB_SHA" }
+              gh release create $env:TAG $where --latest --title "STET $($env:TAG.Substring(1))" --notes-file release-notes.md $files
+            }
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($try -ge 3) { throw "Publishing the release failed ($LASTEXITCODE)" }
+            Write-Host "::warning::Publishing failed (try $try); trying again."
+            Start-Sleep -Seconds 20
           }
-          if ($LASTEXITCODE) { throw "Publishing the release failed ($LASTEXITCODE)" }
 
       # Only the newest release is kept (their tags stay; the builds use them).
       - name: Delete the older releases
