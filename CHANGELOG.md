@@ -2,6 +2,19 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.20 · 28 Dec 2026
+
+This update is a full download, larger than usual, because it also replaces the STET program and its icon.
+
+### BUGS, PERFORMANCE
+
+- The STET icon is back to its full size: the same large dinosaur on the desktop, the taskbar, the Start menu and your files.
+- When your Google Drive is full, STET says so instead of trying for ever.
+- A recovery copy is no longer left behind when a save finishes at the same moment.
+- Settings and statistics are no longer set aside as damaged when another program holds their file for a moment as STET starts.
+- Renaming or moving a project whose file is gone says so.
+- STET runs on a newer engine, with its latest fixes.
+
 ## 0.60.19 · 24 Dec 2026
 
 ### FEATURES

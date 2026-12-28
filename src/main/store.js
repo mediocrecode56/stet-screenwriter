@@ -1,15 +1,14 @@
 // Small JSON stores (settings, writing statistics) with atomic, coalesced writes.
 
 import fs from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
-import { atomicWrite } from './files.js';
+import { atomicWrite, readNow } from './files.js';
 
 export class JsonStore {
   constructor(file, defaults) {
     this.file = file;
     this.data = structuredClone(defaults);
     try {
-      const raw = JSON.parse(readFileSync(file, 'utf8'));
+      const raw = JSON.parse(readNow(file).toString('utf8'));
       if (raw && typeof raw === 'object') this.data = deepMerge(this.data, raw);
     } catch (e) {
       if (e.code !== 'ENOENT') {

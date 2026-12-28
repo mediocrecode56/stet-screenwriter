@@ -166,6 +166,23 @@ test('Google says slow down: the upload waits longer and tries again, without a 
   d.stop();
 });
 
+test('a full Google Drive says so once, instead of trying for ever, and the next save goes', async () => {
+  const d = make();
+  await connect(d);
+  const file = await screenplay('Full', 'x');
+  g.fill(true);
+  try {
+    d.saved(file);
+    await until(() => d.stateOf(file).state === 'error', 'the refusal');
+    assert.match(d.stateOf(file).message, /Google Drive is full/);
+    assert.equal(d.jobs.size, 0, 'nothing waits to be tried again');
+    assert.equal(d.wait, 0);
+  } finally { g.fill(false); }
+  d.saved(file);
+  await until(() => d.stateOf(file).state === 'synced', 'sent once there is space');
+  d.stop();
+});
+
 test('the folder in Drive: listed, downloaded to this computer, renamed with the file', async () => {
   const d = make();
   await connect(d);

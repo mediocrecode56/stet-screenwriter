@@ -263,6 +263,7 @@ export class Drive {
     if (!r.ok) {
       const e = await r.json().catch(() => ({}));
       const reason = e.error?.errors?.[0]?.reason || '';
+      if (reason === 'storageQuotaExceeded') throw new DriveError('Your Google Drive is full. Free some space there, then save again.', { status: r.status }); // (waiting would not help)
       const slow = r.status === 429 || r.status >= 500 || (r.status === 403 && /rate|quota|limit/i.test(reason));
       throw new DriveError(slow ? 'Google Drive asked STET to slow down.' : e.error?.message || `Google Drive answered ${r.status}.`, { status: r.status, retry: slow, missing: r.status === 404, auth: r.status === 401 });
     }

@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { folderFrom, folderThere, atomicWrite, SaveQueue, createBackup, listBackups, pruneBackups, deleteBackup, backupTime, Recovery, cleanTemps, readDocument, backupDirFor } from '../../src/main/files.js';
+import { folderFrom, folderThere, atomicWrite, SaveQueue, createBackup, listBackups, pruneBackups, deleteBackup, backupTime, Recovery, cleanTemps, readDocument, readNow, backupDirFor } from '../../src/main/files.js';
 import { encode, decode, check } from '../../src/main/container.js';
 import { inReach } from '../../src/main/bounds.js';
 import { serialize } from '../../src/core/serialize.js';
@@ -117,6 +117,26 @@ test('recovery snapshots: write, list, clear; temp files left by another process
   await rec.clear('doc1');
   assert.equal((await rec.list()).length, 0);
   assert.equal(await cleanTemps(path.join(dir, 'nope')), 0);
+});
+
+test('a recovery copy removed while it is being written stays removed', async () => {
+  const rec = new Recovery(path.join(dir, 'recovery-turns'));
+  await Promise.all([rec.write('doc1', { name: 'A', rev: 1 }, docJson('late')), rec.clear('doc1')]);
+  assert.deepEqual(await fs.readdir(rec.dir), []);
+  await assert.rejects(rec.write('../out', {}, docJson('x')));
+  await rec.write('doc1', { name: 'A', rev: 2 }, docJson('again')); // (one that failed holds nothing up)
+  assert.equal((await rec.list()).length, 1);
+});
+
+test('a settings file another program holds for a moment is read, not taken for damaged', () => {
+  const busy = () => { throw Object.assign(new Error('locked'), { code: 'EBUSY' }); };
+  let tries = 0;
+  assert.equal(readNow('x', () => (++tries < 3 ? busy() : 'read')), 'read');
+  assert.equal(tries, 3);
+  assert.throws(() => readNow('x', busy), { code: 'EBUSY' });
+  tries = 0;
+  assert.throws(() => readNow('x', () => { tries++; throw Object.assign(new Error('none'), { code: 'ENOENT' }); }), { code: 'ENOENT' });
+  assert.equal(tries, 1, 'a file that is not there is not waited for');
 });
 
 test('killing a writer mid-save never leaves a corrupt document', { timeout: 60000 }, async () => {

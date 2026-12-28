@@ -98,7 +98,8 @@ always gets the newest:
   notarizing would remove that, and needs a paid Apple developer account.
 - `STET-Patch-electron-<version>.zip`: the in-app update, about a megabyte. Just
   STET's own files (what goes into `app.asar`), for a STET running on that
-  Electron version, on Windows or the Mac alike.
+  Electron version, on Windows or the Mac alike. It never changes STET.exe, so a change to the
+  program's icon reaches installed copies only with a new Electron version (a full download).
 
 To keep the downloads small, the build leaves out what never runs
 (`scripts/package-tools.js`): type declarations, source maps and TypeScript

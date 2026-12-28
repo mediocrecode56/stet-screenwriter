@@ -108,7 +108,7 @@ export function checkPair(affBuf, dicBuf) {
 export async function installDictionary({ locale, dir, fetch, env = process.env, onStep = () => {} }) {
   const c = localeCode(locale), get = getter(fetch), tried = [];
   for (const src of sources(env)) {
-    let cands = [];
+    let cands;
     try { cands = await src.find(c, get); } catch (e) { tried.push(`${src.name}: ${e.message}`); continue; }
     for (const u of cands) {
       try {

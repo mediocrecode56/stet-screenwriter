@@ -1671,10 +1671,10 @@ export class Critter {
     const night = this.night(), w = { leaf: 1.2, fluff: 1, butterfly: night ? 0 : 0.9, feather: 0.35, firefly: night ? 1.6 : 0, breeze: 0.6 };
     let r = this.stirRnd(0, Object.values(w).reduce((a, b) => a + b, 0)), kind = 'leaf';
     for (const [k, x] of Object.entries(w)) { if ((r -= x) < 0) { kind = k; break; } }
-    this.startGlimpse(kind, now);
+    this.startGlimpse(kind);
   }
   /** One glimpse (also the test hook). */
-  startGlimpse(kind, now = this.now) {
+  startGlimpse(kind) {
     const side = this.stirRnd(0, 1) < 0.5 ? -1 : 1;
     // (somewhere along the strip a little way from it, in view)
     const off = this.stirRnd(40, 140) * (this.stirRnd(0, 1) < 0.5 ? -1 : 1), at = (cols) => this.clampProp(this.center() + off, cols);

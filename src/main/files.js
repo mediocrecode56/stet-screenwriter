@@ -3,12 +3,26 @@
 // renderer, so the writing surface is never blocked by disk I/O.
 
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { check, decode, encode } from './container.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Windows can briefly lock files (indexers, antivirus): worth another try. */
+const locked = (e) => ['EPERM', 'EBUSY', 'EACCES'].includes(e.code);
+
+/** A small file read as STET starts (settings, statistics), tried again for a moment while something else
+ *  holds it: one that is only locked must not be taken for a damaged one. */
+export function readNow(file, read = readFileSync) {
+  for (let attempt = 0; ; attempt++) {
+    try { return read(file); } catch (e) {
+      if (attempt >= 5 || !locked(e)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (attempt + 1));
+    }
+  }
+}
 
 /**
  * Write `buf` to `target` atomically: temp file in the same directory, fsync,
@@ -27,10 +41,9 @@ export async function atomicWrite(target, buf, { verify = check } = {}) {
     await fh.close();
     fh = null;
     if (verify) verify(await fs.readFile(tmp));
-    // Windows can briefly lock files (indexers, antivirus): retry the rename.
     for (let attempt = 0; ; attempt++) {
       try { await fs.rename(tmp, target); break; } catch (e) {
-        if (attempt >= 6 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
+        if (attempt >= 6 || !locked(e)) throw e;
         await sleep(25 * (attempt + 1));
       }
     }
@@ -219,21 +232,32 @@ const checkId = (id) => { if (!safeId(id)) throw new Error('Invalid recovery id.
 /**
  * Recovery snapshots live in <userData>/recovery as <docId>.stet plus a small
  * <docId>.json sidecar. They exist only while a document has changes that are
- * not yet in its real file; a clean save or close removes them.
+ * not yet in its real file; a clean save or close removes them. Writes and removals
+ * go one after the other: a copy still being written when it is removed never comes back.
  */
 export class Recovery {
-  constructor(dir) { this.dir = dir; }
+  constructor(dir) { this.dir = dir; this.chain = Promise.resolve(); }
+
+  inTurn(work) {
+    const job = this.chain.then(work);
+    this.chain = job.catch(() => {});
+    return job;
+  }
 
   async write(id, info, json) {
     checkId(id);
-    await atomicWrite(path.join(this.dir, id + '.stet'), await encode(json));
-    await atomicWrite(path.join(this.dir, id + '.json'), Buffer.from(JSON.stringify({ ...info, id, time: Date.now() })), { verify: null });
+    return this.inTurn(async () => {
+      await atomicWrite(path.join(this.dir, id + '.stet'), await encode(json));
+      await atomicWrite(path.join(this.dir, id + '.json'), Buffer.from(JSON.stringify({ ...info, id, time: Date.now() })), { verify: null });
+    });
   }
 
   async clear(id) {
     if (!safeId(id)) return;
-    await fs.rm(path.join(this.dir, id + '.stet'), { force: true });
-    await fs.rm(path.join(this.dir, id + '.json'), { force: true });
+    return this.inTurn(async () => {
+      await fs.rm(path.join(this.dir, id + '.stet'), { force: true });
+      await fs.rm(path.join(this.dir, id + '.json'), { force: true });
+    });
   }
 
   async list() {

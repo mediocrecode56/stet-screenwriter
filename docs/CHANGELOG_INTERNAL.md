@@ -4,6 +4,18 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.20 · 28 Dec 2026
+
+The icon (owner: it had become small; the large one, everywhere), and a fifth pass over the code.
+- `scripts/make-icon.js` replaces `icon.svg.js` and `make-icon.cjs`: plain Node, one design. The old one drew a second, slimmer dinosaur at some sizes and a different margin at each, so the icon Windows picked could hold a tiny one. Now the dinosaur is `FILL` of the tile at all 16 sizes of icon.ico (every size from 100% to 400% scaling, so Windows scales none), in icon.icns and icon.png. The 11 px mark in the top bar (mark.svg) looks as before. `test/unit/make-icon.test.js` holds every size to it, and the files to the script. The loose icon-*.png and icon.svg are gone.
+- Electron 44.5.1 to 44.13.3. A patch never touches STET.exe, so its icon stayed the one of the version first installed; a new Electron makes every copy take the full download, which replaces the program and its icon.
+- `main/drive.js`: `storageQuotaExceeded` matched the "slow down" refusals and was tried again for ever as offline. It is an error now; the next save tries again.
+- `main/files.js`: `Recovery` writes and removals run in turn, and `Session.writeRecovery` owns its copy from the start: a save that ended before the copy did left it behind, to be offered at the next start. `readNow` tries a locked file again; settings.json, projects.json, drive.json and stats.json were set aside as damaged on any read error.
+- `main/projects.js`: `backupDirIn`; `rename` and `move` rejected when the file was gone, so the window got no answer.
+- Unused parameters and assignments removed (ESLint's checks, run apart from the project).
+- `scripts/wintest.js` copies `build/` too.
+- Checked with random edits on the editor core (about 4 million: undo, redo, word counts, layout, saving and loading) and damaged .stet, .fdx, .docx and statistics input (330,000): no fault found.
+
 ## 0.60.19 · 24 Dec 2026
 
 A look at every window, menu and panel in both themes (owner: polish the interface, no extra testing).

@@ -22,7 +22,7 @@ export function baselineIn(h, size) {
 }
 
 /** The lines, highlights and note marks of one laid-out page, `dx` points to the right (a mirrored left-hand page). */
-export function bodyOf(blocks, page, S = current, { highlights = false, comments = false, dx = 0, noteIndex = null, onNote = null } = {}) {
+export function bodyOf(blocks, page, S = current, { highlights = false, comments = false, dx = 0, onNote = null } = {}) {
   const lines = [], rects = [], notes = [];
   const top = S.margins.top;
   for (const it of page.items) {

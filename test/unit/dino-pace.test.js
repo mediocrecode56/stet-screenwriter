@@ -49,7 +49,7 @@ test('small things pass by now and then, need nothing of it, and fade away; it g
     const c = doing('rest', kind.length * 7);
     c.glimpseNext = Infinity; // (only this one)
     const before = c.props.length;
-    const p = c.startGlimpse(kind, c.now);
+    const p = c.startGlimpse(kind);
     if (kind === 'breeze') assert.ok(c.streaks.length > 0, 'a gust');
     else assert.ok(p && p.glimpse && c.props.length === before + 1, `${kind} comes`);
     run(c, 30000, { from: c.now + 50, dt: 50, each: () => inView(c) });
@@ -67,7 +67,7 @@ test('small things pass by now and then, need nothing of it, and fade away; it g
   // It looks their way: a glance follows soon after one comes.
   const d = doing('rest', 12);
   d.glimpseNext = Infinity;
-  const g = d.startGlimpse('leaf', d.now);
+  const g = d.startGlimpse('leaf');
   const { steps } = run(d, 4000, { from: d.now + 50, dt: 50 });
   assert.ok(steps.some((s) => s.f === 'sitUp' && s.face === d.dirTo(g)) || !d.has(g), 'it glances at the leaf');
 });

@@ -18,6 +18,7 @@ import * as P from '../core/projects.js';
 
 const SCAN_DEPTH = 3;      // how deep into the screenplays folder
 const SCAN_MAX = 2000;     // and at most this many files looked at in all
+const GONE = 'The file no longer exists.';
 const isStet = (f) => typeof f === 'string' && /\.stet$/i.test(f);
 const skipDir = (name) => name.startsWith('.') || / Backups$/i.test(name) || name === 'node_modules';
 
@@ -92,6 +93,12 @@ export class Projects {
     return info;
   }
 
+  /** The backups folder a project's file names (null: beside it, or no file there to say). */
+  async backupDirIn(file) {
+    const st = await fs.stat(file).catch(() => null);
+    return st ? (await this.info(file, st)).backupDir : null;
+  }
+
   /** Everything the Project Manager shows. `remote`: Google Drive asked for the ones only there too. */
   async list({ remote = true } = {}) {
     // Google Drive first (it can take seconds): what is on this computer is then read as it is now, not as
@@ -131,8 +138,7 @@ export class Projects {
 
   /** Where a project's backups are kept (beside it, or in the folder its settings name). */
   async backupsOf(file) {
-    const st = await fs.stat(file).catch(() => null);
-    return backupDirFor(file, st ? (await this.info(file, st)).backupDir : null);
+    return backupDirFor(file, await this.backupDirIn(file));
   }
 
   /** A path the window names: one the last list showed (nothing else can be renamed, moved or binned from it). */
@@ -174,7 +180,7 @@ export class Projects {
     // Only the capitals changed: on Windows and macOS that is the same file, which is not "taken".
     const sameFile = this.platform !== 'linux' && target.toLowerCase() === file.toLowerCase();
     if (!sameFile && await exists(target)) return { ok: false, error: 'A file with that name already exists.' };
-    if (backupDir === undefined) backupDir = (await this.info(file, await fs.stat(file)).catch(() => ({}))).backupDir;
+    if (backupDir === undefined) backupDir = await this.backupDirIn(file);
     try {
       await fs.rename(file, target);
       const oldB = backupDirFor(file, backupDir), newB = backupDirFor(target, backupDir);
@@ -188,7 +194,7 @@ export class Projects {
       await this.moved(file, target);
       return { ok: true, path: target };
     } catch (e) {
-      return { ok: false, error: e.message };
+      return { ok: false, error: e.code === 'ENOENT' ? GONE : e.message };
     }
   }
 
@@ -197,7 +203,7 @@ export class Projects {
     const target = path.join(dir, path.basename(file));
     if (this.key(target) === this.key(file)) return { ok: true, path: file, same: true };
     if (await exists(target)) return { ok: false, error: `That folder already has a file named “${path.basename(file)}”.` };
-    const { backupDir } = await this.info(file, await fs.stat(file)).catch(() => ({}));
+    const backupDir = await this.backupDirIn(file);
     try {
       await moveItem(file, target, { verify: check });
       // Backups in the default place (beside it) go with it; in a folder of the writer's choosing they stay.
@@ -205,7 +211,7 @@ export class Projects {
       await this.moved(file, target);
       return { ok: true, path: target, ...(left ? { warning: `Moved. ${left} backup${left === 1 ? '' : 's'} could not be moved and ${left === 1 ? 'is' : 'are'} still in ${backupDirFor(file)}.` } : {}) };
     } catch (e) {
-      return { ok: false, error: e.code === 'EACCES' || e.code === 'EPERM' ? 'STET may not write in that folder.' : e.message };
+      return { ok: false, error: e.code === 'ENOENT' ? GONE : e.code === 'EACCES' || e.code === 'EPERM' ? 'STET may not write in that folder.' : e.message };
     }
   }
 

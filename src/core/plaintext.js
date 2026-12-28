@@ -6,7 +6,7 @@
 import { isProse } from './model.js';
 
 const SCENE_RE = /^(INT|EXT|EST|INT\.?\/EXT|EXT\.?\/INT|I\/E)[.\s]/i;
-const TRANSITION_RE = /^[A-Z0-9 .'’\-]+(TO:|OUT\.|IN:)$/;
+const TRANSITION_RE = /^[A-Z0-9 .'’-]+(TO:|OUT\.|IN:)$/;
 
 /** Fragment (array of {type, text}) -> text. */
 export function toPlainText(fragment) {

@@ -9,7 +9,7 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
   const files = new Map(); // id -> { id, name, mimeType, parents, bytes, modifiedTime, trashed, appProperties }
   const tokens = new Set(), refresh = new Set();
   const log = [];
-  let failNext = [], seq = 0, deniedAuth = false, cutNext = null, pageOf = 0;
+  let failNext = [], full = false, seq = 0, deniedAuth = false, cutNext = null, pageOf = 0;
   const md5 = (b) => crypto.createHash('md5').update(b).digest('hex');
   const meta = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, md5Checksum: f.bytes ? md5(f.bytes) : undefined, createdTime: f.createdTime || f.modifiedTime, modifiedTime: f.modifiedTime, trashed: !!f.trashed, parents: f.parents || [] });
   const touch = (f) => { f.modifiedTime = new Date(Date.now() + seq++).toISOString(); };
@@ -62,6 +62,7 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
       refresh.delete(new URLSearchParams(body.toString()).get('token')); return send(res, 200, {});
     }
     if (!tokens.has((req.headers.authorization || '').replace(/^Bearer /, ''))) return send(res, 401, { error: { message: 'Invalid Credentials' } });
+    if (full && u.pathname.startsWith('/upload/')) return send(res, 403, { error: { message: "The user's Drive storage quota has been exceeded.", errors: [{ reason: 'storageQuotaExceeded' }] } });
     if (failNext.length) { const status = failNext.shift(); return send(res, status, { error: { message: 'slow down', errors: [{ reason: status === 403 ? 'userRateLimitExceeded' : 'rateLimitExceeded' }] } }); }
 
     if (u.pathname === '/drive/v3/about') return send(res, 200, { user: { emailAddress: email } });
@@ -140,6 +141,7 @@ export async function fakeDrive({ email = 'writer@example.com' } = {}) {
     urls: { auth: base + '/auth', token: base + '/token', revoke: base + '/revoke', api: base + '/drive/v3', upload: base + '/upload/drive/v3', folder: base + '/folders/' },
     /** The next requests answer with these statuses (429, 403 rate limit, 503). */
     fail: (...statuses) => { failNext = statuses; },
+    fill: (on) => { full = on; }, // no space left in it: every upload refused
     /** The next request of this method whose path matches is carried out, but its answer is cut off midway. */
     cut: (method, path) => { cutNext = [method, path]; },
     /** Lists answered `n` files at a time (0: whole). */

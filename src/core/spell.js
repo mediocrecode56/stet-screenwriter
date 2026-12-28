@@ -217,7 +217,7 @@ export function wordsToCheck(text) {
 const startsSentence = (text, s) => {
   let j = s - 1;
   while (j >= 0 && /\s/.test(text[j])) j--;
-  return j < 0 || /[.!?…:"“”(\[—–-]/.test(text[j]);
+  return j < 0 || /[.!?…:"“”([—–-]/.test(text[j]);
 };
 
 /** Names in a line of text: words capitalised where no sentence starts ("she sees Mara"), in lower case. */

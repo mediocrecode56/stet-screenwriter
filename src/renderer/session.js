@@ -108,14 +108,16 @@ export class Session {
     const rev = this.rev, doc = this.doc;
     if (rev === this.recoveryRev) return;
     const json = this.serialize();
+    this.ownsRecovery = true; // (from here on: a save that ends before the copy does still removes it)
     const r = await ask('recovery:write', { id: doc.meta.id, info: { path: this.path, name: this.name, rev }, json });
-    if (r.ok && this.doc === doc) { this.recoveryRev = rev; this.ownsRecovery = true; } // (another document opened meanwhile: the copy is not its own)
+    if (r.ok && this.doc === doc && this.ownsRecovery) this.recoveryRev = rev; // (another document opened, or the copy removed, meanwhile: there is none)
   }
 
   /** Remove this document's recovery copy, if this session is responsible for it. */
   clearRecovery() {
     if (!this.ownsRecovery || !this.doc) return Promise.resolve();
     this.ownsRecovery = false;
+    this.recoveryRev = -1;
     return api.invoke('recovery:clear', this.doc.meta.id);
   }
 

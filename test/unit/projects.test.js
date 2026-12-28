@@ -36,6 +36,15 @@ function service(root, extra = {}) {
   return new Projects({ store: memStore(), settings, drive: stubDrive(), queue: new SaveQueue(), defaultDir: () => root, trash: (f) => fs.rm(f), ...extra });
 }
 
+test('renaming or moving a project whose file has just gone says so, and changes nothing', async () => {
+  const s = service(dir), gone = path.join(dir, 'Gone.stet');
+  assert.deepEqual(await s.rename(gone, 'Other'), { ok: false, error: 'The file no longer exists.' });
+  const to = path.join(dir, 'elsewhere');
+  await fs.mkdir(to);
+  assert.deepEqual(await s.move(gone, to), { ok: false, error: 'The file no longer exists.' });
+  assert.deepEqual(s.drive.calls, []);
+});
+
 // ---- the folders ----------------------------------------------------------------------------
 
 test('folders: made, named uniquely among neighbours, renamed, nested, never inside themselves', () => {

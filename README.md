@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="build/icon-256.png" width="88" height="88" alt="STET">
+  <img src="build/icon.png" width="88" height="88" alt="STET">
 </p>
 
 <h1 align="center">STET</h1>

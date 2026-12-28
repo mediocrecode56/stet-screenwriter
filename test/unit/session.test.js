@@ -80,6 +80,24 @@ test('a recovery copy that ends late is not taken for the next document\'s', asy
   done(s);
 });
 
+test('a recovery copy still being written when the screenplay is saved is removed all the same', async () => {
+  const { s, type } = await session();
+  const asked = [];
+  let finish;
+  answer = (ch) => { asked.push(ch); return ch === 'recovery:write' ? new Promise((r) => { finish = r; }) : Promise.resolve({ ok: true }); };
+  type('x');
+  const writing = s.writeRecovery();
+  assert.equal((await s.writeFile()).ok, true);
+  finish({ ok: true });
+  await writing;
+  assert.deepEqual(asked, ['recovery:write', 'doc:save', 'recovery:clear']);
+  type('y');
+  finish = null;
+  s.writeRecovery();
+  assert.ok(finish, 'the next change is copied again');
+  done(s);
+});
+
 test('several saves waiting for the same one are written one at a time', async () => {
   const { s, type } = await session();
   let active = 0, most = 0;

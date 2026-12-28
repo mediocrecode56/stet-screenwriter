@@ -4,7 +4,7 @@
 import { recentCloud } from './cloud.js';
 import { arrive, leave, DUR_FAST } from './motion.js';
 import { h, open, pressed } from './dialog.js';
-import { menuKey, mark, marked, markFirst, isModifier, take } from './menukeys.js';
+import { menuKey, marked, markFirst, isModifier, take } from './menukeys.js';
 import { Keymap, comboOf, showKeys, MAC } from '../../core/keys.js';
 
 const SUB_GRACE = 110; // ms a flyout waits before closing, so the pointer can cross a neighbouring row to reach it

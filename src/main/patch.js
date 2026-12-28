@@ -36,7 +36,7 @@ const exists = (f) => { try { fsSync.accessSync(f); return true; } catch { retur
 
 /** The complete patches in root: [{ version, electron, dir, failed, ok }]. */
 export function listPatches(root) {
-  let names = [];
+  let names;
   try { names = fsSync.readdirSync(root); } catch { return []; }
   const out = [];
   for (const name of names) {
@@ -123,7 +123,7 @@ export async function installPatch({ zipPath, root, version, electron }) {
  */
 export async function cleanupPatches({ root, running, keep }) {
   if (!root) return;
-  let names = [];
+  let names;
   try { names = await fs.readdir(root); } catch { return; }
   for (const name of names) {
     const dir = path.join(root, name);

@@ -193,7 +193,7 @@ export class Input {
     // (or of the screenplay, up and down), as in every Mac text field.
     const word = MAC ? e.altKey && !e.metaKey : mod;
     const edge = MAC && e.metaKey;
-    let move = null;
+    let move;
     let keepGoal = false;
     const p = ed.caret;
     switch (k) {

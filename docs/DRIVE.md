@@ -23,7 +23,7 @@ Cloud project, with one OAuth client each.
 - **Few requests.** One upload per screenplay per burst of saves, one check a minute for the open one.
   When Google says to slow down (429, rate-limit 403, 5xx) or can't be reached, every wait doubles, from
   5 s up to 5 minutes, and resets after the next success. Quitting sends what is pending, for at most
-  4 seconds.
+  4 seconds. A full Drive is not tried again by itself: the status says so, and the next save tries.
 - **Answers lost on the way.** A connection can drop after Google has the upload but before its answer is
   all here. What is sent is noted first (`sending` in `drive.json`: the file's Drive id and the md5 of each
   version), and a new file or folder gets its id before it is sent (`files.generateIds`), so the next try

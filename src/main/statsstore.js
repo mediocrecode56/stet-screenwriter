@@ -18,9 +18,9 @@
 // acknowledged without being booked again, so a retried send can't double-count.
 
 import fs from 'node:fs/promises';
-import { readFileSync, existsSync, renameSync, copyFileSync } from 'node:fs';
+import { existsSync, renameSync, copyFileSync } from 'node:fs';
 import path from 'node:path';
-import { atomicWrite } from './files.js';
+import { atomicWrite, readNow } from './files.js';
 import { StatsBook, upgradeStats, dayKey, FutureStatsError, isProbePath } from '../core/stats.js';
 
 const parse = (buf) => {
@@ -47,12 +47,12 @@ export class StatsStore {
     this._load();
   }
 
-  _read(file) { return parse(readFileSync(file)); }
+  _read(file) { return parse(readNow(file)); }
 
   _load() {
     let raw = null;
     if (existsSync(this.file)) {
-      try { raw = this._read(this.file); } catch (e) {
+      try { raw = this._read(this.file); } catch {
         const keep = `${this.file}.corrupt-${Date.now()}`;
         try { renameSync(this.file, keep); } catch {}
         try {

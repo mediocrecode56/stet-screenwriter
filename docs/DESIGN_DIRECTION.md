@@ -223,6 +223,9 @@ and live in core/format.js; change them only on the owner's word.
   to --hl / --mark / --paper, and every rule reads those. HIGHLIGHT_PAPER (core/model.js) is the
   same paper colours for print. Icons live in ui/icons.js; a new toolbar or menu icon goes there.
 
+- The app icon is the large standing dinosaur in a black tile with a thin light frame, the same at every
+  size and everywhere, never a small one (owner, 28 Dec 2026). `node scripts/make-icon.js` draws them all.
+
 ## Process
 
 - Light and dark fade into each other, never cut: one second when the writer switches, a slow three

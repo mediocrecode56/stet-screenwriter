@@ -14,13 +14,13 @@ const DEAD_DIR = new Set(['src', 'test', 'tests', 'docs', 'example', 'examples',
 
 /**
  * What never goes into the packaged app (@electron/packager `ignore`): development folders,
- * git files, notes for contributors, and the icon sources (the window uses icon.ico on
- * Windows and icon.png elsewhere; the Mac bundle icon is made from icon.icns separately).
+ * git files, notes for contributors, and the Mac icon (the window uses icon.ico on
+ * Windows and icon.png elsewhere; the Mac bundle gets icon.icns separately).
  */
 export const APP_IGNORE = [
   /^\/(dist|bench|test|docs|scripts|web|\.perf|\.build|\.build-mac)(\/|$)/,
   /^\/\.git/,
-  /^\/build\/(icon-\d+\.png|icon\.svg|icon\.icns)$/,
+  /^\/build\/icon\.icns$/,
   /^\/(README|CLAUDE|AGENTS|BIBLE)\.md$/,
   /^\/package-lock\.json$/,
 ];
