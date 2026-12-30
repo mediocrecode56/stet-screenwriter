@@ -31,16 +31,18 @@ export function parseAff(text) {
         if (!map.has(flag)) { map.set(flag, { cross: f[2] === 'Y', rules: [] }); break; } // the header
         if (f.length < 4) break;
         const strip = f[2] === '0' ? '' : f[2];
-        const add = (f[3] === '0' ? '' : f[3]).split('/')[0].replace(/^0$/, '');
+        const [ending, then = ''] = f[3].split('/'); // ("illa/S": the ending, and the flags a word with it takes in turn)
+        const add = ending === '0' ? '' : ending;
         const cond = f[4] && f[4] !== '.' ? f[4] : '';
         let re = null;
         if (cond) try { re = new RegExp(f[0] === 'PFX' ? '^' + cond : cond + '$', 'u'); } catch { continue; }
-        map.get(flag).rules.push({ strip, add, re });
+        map.get(flag).rules.push({ strip, add, re, then });
         break;
       }
     }
   }
   if (aff.aliases) aff.aliases = aff.aliases.map((s) => splitFlags(s, aff.flag)); // AF flags are written as the dictionary's
+  for (const map of [aff.pfx, aff.sfx]) for (const { rules } of map.values()) for (const r of rules) r.then = r.then ? new Set(flagsOf(r.then, aff)) : null;
   return aff;
 }
 
@@ -52,9 +54,19 @@ export function splitFlags(s, mode) {
   return [...s];
 }
 
+/** The flags after a word's or an ending's slash: written out, or the number of an alias (AF). */
+const flagsOf = (s, aff) => (aff.aliases && /^\d+$/.test(s) ? aff.aliases[+s - 1] || [] : splitFlags(s, aff.flag));
+
+/** A letter without its accent. */
+const bare = (ch) => ch.normalize('NFD')[0];
+
+/** One way of writing a letter: an accent typed apart from its letter (as a Mac's file names and some PDFs
+ *  give it) is the same letter, and so are the two apostrophes. */
+const plain = (w) => w.normalize('NFC').replace(/’/g, "'");
+
 export class Speller {
-  /** A dictionary from the text of its .aff and .dic files. */
-  constructor(affText, dicText) {
+  /** A dictionary from the text of its .aff and .dic files, and words of STET's own it lacks (core/extrawords.js). */
+  constructor(affText, dicText, extra = []) {
     const aff = this.aff = parseAff(affText);
     this.words = new Map(); // word → its flags (a Set), or null for none
     // Words share a handful of flag combinations, so each combination is one Set shared by all its
@@ -73,19 +85,26 @@ export class Speller {
       const tok = line.split(/[\t ]/)[0];
       const k = tok.search(/(?<!\\)\//);
       const word = (k < 0 ? tok : tok.slice(0, k)).replace(/\\\//g, '/');
-      let flags = k < 0 ? [] : tok.slice(k + 1);
-      flags = typeof flags === 'string' ? (aff.aliases && /^\d+$/.test(flags) ? aff.aliases[+flags - 1] || [] : splitFlags(flags, aff.flag)) : flags;
+      const flags = k < 0 ? [] : flagsOf(tok.slice(k + 1), aff);
       if (!word) continue;
       const had = this.words.get(word);
       const set = had ? setOf([...new Set([...had, ...flags])]) : flags.length ? setOf(flags) : null;
       this.words.set(word, set);
     }
-    // The affix rules by what they add, for taking an ending (or a beginning) off a word.
-    this.byEnd = new Map(); this.byStart = new Map(); this.longest = 0;
+    for (const w of extra) if (!this.words.has(w)) this.words.set(w, null);
+    // The affix rules by what they add, for taking an ending (or a beginning) off a word. Endings that
+    // another may follow ("pasta" + "illa" + "s") are kept once more on their own, with the flags of those (followed).
+    this.byEnd = new Map(); this.byStart = new Map(); this.byInner = new Map(); this.followed = new Set(); this.longest = 0;
     for (const [map, index] of [[aff.sfx, this.byEnd], [aff.pfx, this.byStart]]) {
       for (const [flag, { cross, rules }] of map) for (const r of rules) {
         if (!index.has(r.add)) index.set(r.add, []);
-        index.get(r.add).push({ flag, cross, ...r });
+        const rule = { flag, cross, ...r };
+        index.get(r.add).push(rule);
+        if (r.then && index === this.byEnd) {
+          if (!this.byInner.has(r.add)) this.byInner.set(r.add, []);
+          this.byInner.get(r.add).push(rule);
+          for (const x of r.then) this.followed.add(x);
+        }
         this.longest = Math.max(this.longest, r.add.length);
       }
     }
@@ -103,22 +122,31 @@ export class Speller {
     return !!f && f.has(flag);
   }
 
-  /** The word as written (exact case), by its stem and at most one prefix and one suffix. */
+  /** The word as written (exact case), by its stem, at most one prefix and at most two suffixes (the
+   *  second only where the first allows it). */
   form(w) {
+    if (this.words.get(w)?.has(this.aff.forbidden)) return false; // (a form the rules would give, marked as wrong)
     if (this.stem(w)) return true;
-    const L = w.length;
-    // A suffix off, then maybe a prefix off what is left (when both allow it).
+    return this.suffixed(w, this.byEnd, null) || this.prefixed(w, null);
+  }
+
+  /** w with a suffix taken off (one that `next` may follow, when given) is a stem, or has a prefix or
+   *  another suffix to take off as well (when they allow it). */
+  suffixed(w, index, next) {
+    const L = w.length, a = this.aff;
     for (let n = 0; n <= Math.min(this.longest, L - 1); n++) {
-      const rules = this.byEnd.get(n ? w.slice(L - n) : '');
+      const rules = index.get(n ? w.slice(L - n) : '');
       if (!rules) continue;
       for (const r of rules) {
+        if (next != null ? !r.then.has(next) : r.then && (r.then.has(a.needaffix) || r.then.has(a.onlyincompound))) continue;
         const base = w.slice(0, L - n) + r.strip;
         if (!base || (r.re && !r.re.test(base))) continue;
         if (this.stem(base, r.flag)) return true;
         if (r.cross && this.prefixed(base, r.flag)) return true;
+        if (next == null && this.followed.has(r.flag) && this.suffixed(base, this.byInner, r.flag)) return true;
       }
     }
-    return this.prefixed(w, null);
+    return false;
   }
 
   /** w with a prefix taken off is a stem (with the suffix flag `sfx`, crossing, when given). */
@@ -139,7 +167,7 @@ export class Speller {
 
   /** Whether the dictionary knows the word: as written, in lower case, or capitalised as it has it. */
   has(word) {
-    word = word.replace(/’/g, "'");
+    word = plain(word);
     let v = this.cache.get(word);
     if (v !== undefined) return v;
     v = this.knows(word);
@@ -157,14 +185,15 @@ export class Speller {
     return v;
   }
 
-  /** Words the dictionary knows one edit away, the likeliest first: a swapped pair, a known slip (REP),
-   *  a doubled letter missing or extra, a wrong letter, a missing one, an extra one. Same case as the word. */
+  /** Words the dictionary knows one edit away, the likeliest first: an accent left out ("atras",
+   *  "atrás") or the wrong one, a swapped pair, a known slip (REP), a doubled letter missing or extra, a wrong letter, a missing one, an extra one. Same case as the word. */
   suggest(word, max = 6) { return this.ranked(word).slice(0, max).map(([c]) => inCaseOf(word, c)); }
 
-  /** [fix, rank] one edit away, best first (rank 0 a swap, 1 a known slip, 2 a doubled letter, 3–4 the rest). */
+  /** [fix, rank] one edit away, best first (rank -1 an accent it needs, 0 a swap, 1 a known slip, 2 a doubled letter, 3–4 the rest). */
   ranked(word) {
-    const w = word.replace(/’/g, "'").toLowerCase(), found = new Map();
+    const w = plain(word).toLowerCase(), found = new Map();
     const add = (c, rank) => { if (c && c !== w && !found.has(c) && this.knows(c)) found.set(c, rank); };
+    for (let i = 0; i < w.length; i++) for (const ch of this.alphabet) if (ch !== w[i] && ch !== bare(ch) && bare(ch) === bare(w[i])) add(w.slice(0, i) + ch + w.slice(i + 1), -1);
     for (let i = 0; i + 1 < w.length; i++) add(w.slice(0, i) + w[i + 1] + w[i] + w.slice(i + 2), 0);
     for (const [from, to] of this.aff.rep) for (let i = w.indexOf(from); i >= 0; i = w.indexOf(from, i + 1)) add(w.slice(0, i) + to + w.slice(i + from.length), 1);
     for (let i = 0; i < w.length; i++) { add(w.slice(0, i) + w[i] + w.slice(i), 2); if (w[i] === w[i + 1]) add(w.slice(0, i) + w.slice(i + 1), 2); }
@@ -179,8 +208,8 @@ export class Speller {
     if (this.has(word)) return null;
     const r = this.ranked(word);
     if (!r.length) return null;
-    // Sure enough to correct as you type: a single fix in all, or a single swapped pair, known slip or
-    // doubled letter that beats the rest.
+    // Sure enough to correct as you type: a single fix in all, or a single accent, swapped pair, known slip
+    // or doubled letter that beats the rest.
     const best = r.filter(([, k]) => k === r[0][1]);
     const auto = r.length === 1 || (r[0][1] <= 2 && best.length === 1) ? inCaseOf(word, r[0][0]) : null;
     return { fixes: r.slice(0, 6).map(([c]) => inCaseOf(word, c)), auto };
@@ -191,7 +220,7 @@ export class Speller {
 
 /** The elements spelling looks at: what is written in sentences, in a screenplay and in prose (not headings, cues, transitions, chapter titles). */
 export const SPELLED = new Set(['action', 'dialogue', 'paren', 'prose', 'speech', 'quote', 'epigraph']);
-const WORD = /\p{L}+(?:['’]\p{L}+)*/gu;
+const WORD = /\p{L}[\p{L}\p{M}]*(?:['’]\p{L}[\p{L}\p{M}]*)*/gu; // (\p{M}: an accent typed apart from its letter)
 
 /**
  * The words of a line of text worth checking: { s, e, word }. Left alone: words under three letters,
@@ -202,7 +231,7 @@ export function wordsToCheck(text) {
   const out = [];
   for (const m of text.matchAll(WORD)) {
     const word = m[0], s = m.index, e = s + word.length;
-    if (word.length < 3) continue;
+    if (word.normalize('NFC').length < 3) continue;
     const before = text[s - 1] || '', after = text[e] || '';
     if (/[\d/@\\_]/.test(before + after) || (after === '.' && /\p{L}/u.test(text[e + 1] || '')) || (before === '.' && /\p{L}/u.test(text[s - 2] || ''))) continue;
     const letters = word.replace(/['’]/g, '');
@@ -217,7 +246,7 @@ export function wordsToCheck(text) {
 const startsSentence = (text, s) => {
   let j = s - 1;
   while (j >= 0 && /\s/.test(text[j])) j--;
-  return j < 0 || /[.!?…:"“”([—–-]/.test(text[j]);
+  return j < 0 || /[.!?…:"“”‘„«»‹›¡¿([—–-]/.test(text[j]);
 };
 
 /** Names in a line of text: words capitalised where no sentence starts ("she sees Mara"), in lower case. */

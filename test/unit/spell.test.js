@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Speller, parseAff, splitFlags, wordsToCheck, namesIn, inCaseOf, oneEdit, languageName } from '../../src/core/spell.js';
+import { extraWords, isExtraWord } from '../../src/core/extrawords.js';
 import { dictionaryDirs, findDictionaries, pickDictionary, SpellService } from '../../src/main/spell.js';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'hunspell');
@@ -99,4 +100,72 @@ test('spelling turned off and on again at once: what was waiting is answered, an
     await again;
     assert.equal((await s.check(['teh'])).teh.auto, 'the');
   } finally { s.stop(); }
+});
+
+// A small Spanish dictionary, shaped as the published one: an ending that another may follow ("illa/S").
+const ES = () => new Speller('SET UTF-8\nFLAG UTF-8\nTRY aeroinsctldumpbgfvhzóíjáqéñxyúükw\nFORBIDDENWORD !\nPFX r Y 1\nPFX r 0 re .\nSFX I Y 2\nSFX I a illa/S a\nSFX I o illo/S o\nSFX S Y 1\nSFX S 0 s [aeo]\n',
+  '9\npasta/Ir\ncola/I\natrás\notras\ntaras\nmesa/S\npelo/IS\npelillos/!\npalla\n', extraWords('es_ES'));
+
+test('an ending that takes another ("pasta", "pastilla", "pastillas"), only where the dictionary allows it', () => {
+  const sp = ES();
+  for (const w of ['pastilla', 'pastillas', 'repastillas', 'colilla', 'colillas', 'pelillo', 'mesas']) assert.ok(sp.has(w), w);
+  for (const w of ['mesilla', 'mesillas', 'pastas', 'pastillass', 'recolillas']) assert.ok(!sp.has(w), w);
+  assert.ok(!sp.has('pelillos'), 'a form marked as wrong, though the rules give it');
+  const aliased = new Speller('AF 2\nAF I\nAF S\nSFX I Y 1\nSFX I a illa/2 a\nSFX S Y 1\nSFX S 0 s a\n', '1\npasta/1\n');
+  assert.ok(aliased.has('pastillas') && !aliased.has('pastas'), 'its flags written as an alias');
+});
+
+test('"alante" and "atrás" are known by default; a missing accent is the first fix, and the one Auto makes', () => {
+  const sp = ES();
+  for (const w of ['alante', 'Alante', 'atrás', 'Atrás', 'ATRÁS', 'palante', 'vámonos']) assert.equal(sp.check(w), null, w);
+  const r = sp.check('atras');
+  assert.equal(r.fixes[0], 'atrás', 'before "taras" and "otras"');
+  assert.equal(r.auto, 'atrás');
+  assert.equal(sp.check('Atras').auto, 'Atrás');
+  assert.notEqual(sp.ranked('pallà').find(([w]) => w === 'palla')?.[1], -1, 'an accent written is not taken off as surely');
+  assert.deepEqual(extraWords('en_US'), []);
+  assert.deepEqual(extraWords('es'), extraWords('es-MX'));
+  assert.ok(isExtraWord('Alante') && !isExtraWord('teh'));
+});
+
+test('an accent typed apart from its letter is the same letter', () => {
+  const nfd = 'atra\u0301s';
+  assert.deepEqual(wordsToCheck(`mira ${nfd} ya`), [{ s: 0, e: 4, word: 'mira' }, { s: 5, e: 11, word: nfd }]);
+  assert.equal(ES().check(nfd), null);
+});
+
+test('a sentence starts after ¡, ¿ and any opening quote: its first word is checked and is no name', () => {
+  for (const t of ['¡Atras, todos!', '¿Atras otra vez?', 'dijo «Atras»', 'she said ‘Atras’']) {
+    assert.ok(wordsToCheck(t).some((x) => x.word === 'Atras'), t);
+    assert.deepEqual([...namesIn(t)], [], t);
+  }
+});
+
+test('the worker adds the words by the name of the dictionary', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dict-es-')), s = new SpellService();
+  try {
+    await fs.writeFile(path.join(tmp, 'es_ES.aff'), 'SET UTF-8\nTRY aelnt\n');
+    await fs.writeFile(path.join(tmp, 'es_ES.dic'), '2\nplante\ntalante\n');
+    await s.load(path.join(tmp, 'es_ES'));
+    assert.deepEqual(await s.check(['alante', 'atrás']), { alante: null, atrás: null });
+  } finally { s.stop(); await fs.rm(tmp, { recursive: true, force: true }); }
+});
+
+test('one dictionary chosen right after another: the last one chosen checks, however long the first takes', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dict-two-')), s = new SpellService();
+  try {
+    const big = path.join(tmp, 'en_XX'), small = path.join(tmp, 'en_YY');
+    await fs.writeFile(big + '.aff', 'TRY aeot\n');
+    await fs.writeFile(big + '.dic', '1\n' + Array.from({ length: 60000 }, (_, i) => 'w' + i).join('\n') + '\nteh\n');
+    await fs.writeFile(small + '.aff', 'TRY aeht\n');
+    await fs.writeFile(small + '.dic', '1\nthe\n');
+    await Promise.all([s.load(big), s.load(small)]);
+    assert.equal((await s.check(['teh'])).teh?.auto, 'the');
+    const back = [s.load(big), s.load(small), s.load(big)];
+    await Promise.all(back);
+    assert.equal((await s.check(['teh'])).teh, null, 'and back to the first');
+    await assert.rejects(s.load(path.join(tmp, 'gone')));
+    await s.load(small);
+    assert.equal((await s.check(['teh'])).teh?.auto, 'the', 'after one that could not be read');
+  } finally { s.stop(); await fs.rm(tmp, { recursive: true, force: true }); }
 });

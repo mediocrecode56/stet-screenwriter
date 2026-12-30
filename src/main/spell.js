@@ -50,7 +50,7 @@ export function pickDictionary(list, locale = 'en-US') {
 
 /** Checks words in a worker thread, with one dictionary loaded at a time. */
 export class SpellService {
-  constructor() { this.worker = null; this.id = 0; this.waiting = new Map(); this.loaded = null; }
+  constructor() { this.worker = null; this.id = 0; this.waiting = new Map(); this.loaded = this.wanted = this.loading = null; }
 
   start() {
     if (this.worker) return this.worker;
@@ -69,7 +69,7 @@ export class SpellService {
   /** The worker is gone: whatever waits for its answer is told so. */
   drop(e) {
     this.worker = null;
-    this.loaded = null;
+    this.loaded = this.wanted = this.loading = null;
     const waiting = [...this.waiting.values()];
     this.waiting.clear();
     for (const p of waiting) p.reject(e instanceof Error ? e : new Error('The spelling checker stopped.'));
@@ -81,11 +81,13 @@ export class SpellService {
   }
 
   /** Load a dictionary (its path without the extension); true once it is ready. */
-  async load(id) {
-    if (this.loaded === id) return true;
-    await this.ask('load', id);
-    this.loaded = id;
-    return true;
+  load(id) {
+    if (this.wanted === id) return this.loading; // (loaded, or on its way)
+    this.wanted = id;
+    this.loaded = null;
+    return this.loading = this.ask('load', id).then(
+      () => { if (this.wanted === id) this.loaded = id; return true; },
+      (e) => { if (this.wanted === id) this.wanted = this.loading = null; throw e; });
   }
 
   /** { word: null (fine) | { fixes, auto } } with the loaded dictionary. */

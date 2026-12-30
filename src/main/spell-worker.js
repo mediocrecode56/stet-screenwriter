@@ -1,7 +1,9 @@
 // Worker thread: one Hunspell dictionary, read with the encoding its .aff names, and words checked against it.
 import { parentPort } from 'node:worker_threads';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { Speller } from '../core/spell.js';
+import { extraWords } from '../core/extrawords.js';
 
 let speller = null;
 
@@ -10,11 +12,11 @@ const decode = (buf, enc) => { try { return new TextDecoder(enc || 'utf-8').deco
 async function load(base) {
   const affBuf = await fs.readFile(base + '.aff'), dicBuf = await fs.readFile(base + '.dic');
   const enc = /^SET\s+(\S+)/m.exec(affBuf.toString('latin1'))?.[1];
-  speller = new Speller(decode(affBuf, enc), decode(dicBuf, enc));
+  speller = new Speller(decode(affBuf, enc), decode(dicBuf, enc), extraWords(path.basename(base)));
   return speller.words.size;
 }
 
-parentPort.on('message', async ({ id, op, arg }) => {
+async function answer({ id, op, arg }) {
   try {
     let value;
     if (op === 'load') value = await load(arg);
@@ -23,4 +25,9 @@ parentPort.on('message', async ({ id, op, arg }) => {
   } catch (e) {
     parentPort.postMessage({ id, ok: false, error: e.message });
   }
-});
+}
+
+// One at a time, in the order asked: of two dictionaries loaded one after the other, the last one asked for
+// is the one that stays, however long the first takes to read.
+let turn = Promise.resolve();
+parentPort.on('message', (m) => { turn = turn.then(() => answer(m)); });

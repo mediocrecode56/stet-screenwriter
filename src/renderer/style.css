@@ -161,11 +161,12 @@ button { font: inherit; color: inherit; letter-spacing: inherit; }
 input, textarea, select { font: inherit; color: var(--ink); background: transparent; }
 input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea { cursor: text; user-select: text; } /* (a field always takes a selection) */
 [hidden] { display: none !important; }
-/* Starting (the window not shown yet: ui/startup.js): everything takes its place at once. */
-.starting *, .starting *::before, .starting *::after { transition: none !important; }
+/* Starting (the window not shown yet, or its contents not faded in: ui/startup.js): everything takes its place at once. */
+.starting *, .starting *::before, .starting *::after, .opening *, .opening *::before, .opening *::after { transition: none !important; }
 /* Opening (ui/startup.js): the window is shown in the bar's colour, then its contents fade up together,
-   unhurried and without a move, once it is on screen. */
-.opening body > * { opacity: 0; }
+   unhurried and without a move, once it is on screen. Hidden while starting too: the first frame to reach
+   the screen can be an earlier one (the blank page STET has before it opens the last project). */
+.starting body > *, .opening body > * { opacity: 0; }
 .opened body > :not(#overlay):not(#input) { animation: stet-open 280ms var(--ease-out) both; }
 @keyframes stet-open { from { opacity: 0; } }
 .beta-note { max-width: 420px; }

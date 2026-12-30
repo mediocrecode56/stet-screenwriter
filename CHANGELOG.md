@@ -2,6 +2,18 @@
 
 Every version of STET, newest first. The newest one is always on the [download page](https://github.com/mediocrecode56/stet-screenwriter/releases/latest).
 
+## 0.60.22 · 30 Dec 2026
+
+### BUGS, PERFORMANCE
+
+- STET no longer jumps as it opens: with the window maximized, everything dropped a little at the last moment, and a blank page could flash first.
+- Spanish spelling knows many more words: diminutives and their plurals (pastillas, colillas) were marked as wrong.
+- "Alante", "palante", "patrás", "vámonos" and a few more everyday Spanish words are in the dictionary from the start.
+- A missing accent is the first correction offered: "atras" gives "atrás". Before, it was not even on the list, and Auto wrote "taras".
+- Words after ¡, ¿ and « are checked like any other.
+- Text pasted from some PDFs and Macs, and Final Draft and Word files, keep their accents in one piece, so spelling, Find and word selection see whole words. Exported PDFs no longer print a "?" for such an accent.
+- Switching quickly between two dictionaries always leaves the last one you chose.
+
 ## 0.60.21 · 28 Dec 2026
 
 ### FEATURES

@@ -394,7 +394,7 @@ export class Input {
     if (frag) adoptNotes(this.comments(), frag, notes);
     if (!frag) {
       if (!text) return;
-      const norm = text.replace(/\r\n?/g, '\n');
+      const norm = text.replace(/\r\n?/g, '\n').normalize('NFC'); // (accents on their letters: core/plaintext.js)
       if (!norm.includes('\n')) frag = [{ type: this.ed.block.type, text: norm.replace(/\t/g, '    '), marks: [] }];
       else frag = parsePlainText(norm);
       // Unstructured single paragraph (no blank lines): keep it in the current element.

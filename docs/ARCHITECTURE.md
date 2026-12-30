@@ -27,6 +27,7 @@ src/
     streak.js      the writing streak: day rules, milestones, growth and unlocks
     chart.js       the weekly chart's adaptive scale and number formatting
     spell.js       spelling with Hunspell dictionaries: affix rules, obvious slips, the words worth checking
+    extrawords.js  everyday words STET adds to a dictionary that lacks them, by language
     perfscore.js   the performance probe's rules: keeping to time, the score, how far to trust it
     filename.js    names and paths of files, as text
     fdx.js         Final Draft (.fdx) import;  titlepage.js  the title page's fields and lines
@@ -456,14 +457,19 @@ used there.
 four notations, aliases, prefixes and suffixes with their conditions, `REP`,
 `TRY`, `NEEDAFFIX`, `FORBIDDENWORD`) and checks a word by taking a suffix
 and/or a prefix off by those rules and looking the stem up with the right flag,
-never by listing every form, and words with the same flags share one set of
+never by listing every form (a second suffix too, where the first one's own flags
+allow it: "pasta", "pastilla", "pastillas"), and words with the same flags share one set of
 them: a 97 000-word dictionary takes 8 MB. Only an
-obvious slip is flagged: a word it doesn't know that is one edit (a swapped
+obvious slip is flagged: a word it doesn't know that is one edit (a missing accent, a swapped
 pair, a known slip, a doubled letter, a wrong, missing or extra letter) from
 words it does. Auto corrects only when one fix stands out. Words under three
 letters, all caps, with a capital inside, capitalised mid-sentence (names),
 by a digit, a slash or a dot are never checked, nor the cast's names. Scene
 headings, cues and transitions aren't checked at all.
+
+Everyday words the published dictionaries lack ("alante") are added by language from
+`src/core/extrawords.js`: a word missing for every writer goes there, never in the
+writer's own list.
 
 The checking runs in a worker thread (`spell-worker.js`, with a small young
 generation: it holds one long-lived dictionary); the renderer

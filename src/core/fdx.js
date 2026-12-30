@@ -76,7 +76,7 @@ function readRuns(p) {
   let text = '';
   const marks = [];
   for (const t of kids(p, 'Text')) {
-    let s = t.children.filter((c) => typeof c === 'string').join('');
+    let s = t.children.filter((c) => typeof c === 'string').join('').normalize('NFC'); // (accents on their letters: core/plaintext.js)
     const styles = (t.attrs.Style || '').split('+').map((x) => x.trim().toLowerCase());
     if (styles.includes('allcaps')) s = s.toUpperCase();
     const a = text.length;

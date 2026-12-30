@@ -29,10 +29,12 @@ const SMOKE = ['--test', '--test-force-exit', ...flags, 'test/app/smoke*.app.js'
 const APP = (list, n = process.env.STET_TEST_CONCURRENCY || 4) => ['--test', '--test-force-exit', '--test-timeout=120000', `--test-concurrency=${n}`, ...flags, ...list];
 // Lanes run side by side; the runs in a lane one after the other. The app tests' windows never take the
 // focus (harness.js, `focus`), except smoke.app.js (pointer lock: no inactive window can take that from it)
-// and window.app.js (Alt+Tab: it needs Windows' window list to itself, so it runs once the others are done).
-const SOLO = ['test/app/smoke.app.js', 'test/app/window.app.js'];
+// and window.app.js (Alt+Tab: it needs Windows' window list to itself) and startup.app.js (a maximized window
+// takes the focus as it is shown), which run once the others are done.
+const LAST = ['test/app/window.app.js', 'test/app/startup.app.js'];
+const SOLO = ['test/app/smoke.app.js', ...LAST];
 const BACKGROUND = fs.readdirSync(path.join(ROOT, 'test', 'app')).filter((f) => f.endsWith('.app.js')).map((f) => `test/app/${f}`).filter((f) => !SOLO.includes(f));
-const ALL_APP = [[APP(BACKGROUND), APP(['test/app/window.app.js'], 1)], [APP(['test/app/smoke.app.js'], 1)]];
+const ALL_APP = [[APP(BACKGROUND), APP(LAST, 1)], [APP(['test/app/smoke.app.js'], 1)]];
 const PLAN = {
   unit: [[UNIT]], smoke: [[SMOKE]], quick: [[UNIT, WEB], [SMOKE]], e2e: [[UNIT, WEB], ...ALL_APP], app: files.length ? [[APP(files)]] : ALL_APP,
   web: [[WEB]],

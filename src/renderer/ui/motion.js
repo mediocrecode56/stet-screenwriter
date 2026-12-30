@@ -18,8 +18,8 @@ export const DUR_PANEL = 140;
 export const DUR_PAGE = 220; // (a whole page moving: the same curves, a longer way to go)
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-// While STET starts (the window still hidden: ui/startup.js) what it restores is simply there.
-const starting = () => document.documentElement.classList.contains('starting');
+// While STET starts (its window hidden, or its contents not faded in yet: ui/startup.js) what it restores is simply there.
+const starting = () => document.documentElement.matches('.starting, .opening');
 export const reducedMotion = () => reduced.matches || starting();
 
 /** Is a panel open (or opening)? Closing panels already count as closed. */

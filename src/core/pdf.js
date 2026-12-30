@@ -38,7 +38,7 @@ const CP1252 = new Map([
 /** Encode text as a PDF literal string body (latin1 "bytes"). */
 export function pdfString(text) {
   let out = '';
-  for (const ch of text) {
+  for (const ch of text.normalize('NFC')) { // (an accent kept apart from its letter would print as "?")
     const c = ch.codePointAt(0);
     let b;
     if (c < 0x80) b = c;

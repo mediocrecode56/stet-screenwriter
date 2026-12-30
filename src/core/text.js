@@ -1,6 +1,6 @@
 // Text utilities shared by the editor, statistics and search.
 
-const WORD_CHAR = /[\p{L}\p{N}'’_]/u;
+const WORD_CHAR = /[\p{L}\p{N}\p{M}'’_]/u; // (\p{M}: an accent kept apart from its letter)
 
 // ---- word counting -------------------------------------------------------------
 //

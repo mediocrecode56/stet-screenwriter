@@ -4,6 +4,21 @@ The technical record of every version: what changed under the hood, why, and how
 public CHANGELOG.md is the short version for writers (its section is a release's notes); anything about
 code, tests, measurements or the build belongs here instead. Newest first.
 
+## 0.60.22 · 30 Dec 2026
+
+The jump at the start and the Spanish dictionary (owner: "alante" and "atrás" missing), and a sweep.
+- `core/spell.js`: an affix rule's continuation flags (`SFX I a illa/S a`) were cut off and dropped, so no word with two suffixes was known: "pasta" gave "pastilla" but never "pastillas". `parseAff` keeps them (`then`), `suffixed` takes a second suffix off where the first allows it (`byInner`, `followed`). A word marked FORBIDDENWORD is refused before any rule can give it.
+- "atrás" was in the dictionary all along. "atras" was flagged and its six fixes (taras, otras, adras…) left "atrás" out, and Auto wrote "taras": `ranked` puts a missing or wrong accent first (rank -1). An accent the writer did type is not taken off as surely.
+- "alante" is in no published Spanish dictionary. `core/extrawords.js` (new) holds the words STET adds by language, for the worker (by the dictionary's file name) and a Mac's own checker.
+- Accents kept apart from their letters (NFD): `WORD`, `WORD_CHAR`, whole-word search and the first-appearance capitals take `\p{M}`; the checker and the word lists compare in NFC; pasted text is put in NFC.
+- `startsSentence` knows ¡ ¿ « » ‹ › ‘ „: a word after one was taken for a name, and then skipped in the whole script.
+- `main/spell-worker.js` answers one message at a time and `SpellService.load` keeps what was asked for last (`wanted`): of two dictionaries chosen one after the other, the slower to read stayed loaded.
+- The jump at the start: a maximized window was maximized as it was shown. Windows plays its opening animation of a maximized window without a title bar of its own (`titleBarStyle: 'hidden'`) with the picture stretched, and on its last frame everything drops into place: a line drawn at 100 px stood at 87 until then (measured on the screen with a bare Electron window; none with a native title bar, or not maximized). The page never moves in it, so no test of the page could see it. Now `createWindow` maximizes it at once while transparent (`setOpacity(0)`, clicks going through), so the animation is over before anything shows and the page is laid out at its real size from the start; `appear` fades it in over 120 ms. Tried and no better: `--wm-window-animations-disabled`, the work area as bounds first.
+- Also at the start: the first frame to reach the screen could be an older one, the blank page at the size of a window not maximized (seen in one of two films of 0.60.21). The contents are hidden from the beginning (`.starting body > *`), nothing glides while `.opening`, and the fade waits for the window's size (`sized`: a Mac). Starting that stops halfway still shows them (6 s).
+- Final Draft and Word files come in with their accents on their letters, and a PDF prints one kept apart (it was a "?").
+- Checked against Hunspell itself (hunspell-asm, run apart from the project) on the published Spanish, British and American dictionaries, about 150,000 words made with their own rules: none it accepts is refused (263 of the 60,000 Spanish ones were before).
+- Tests: `test/app/startup.app.js` and `test/unit/accents.test.js` (new), six in `spell.test.js`. The app tests give every window one size, so a maximized start was never tested: `App.launch({ real, watch })`.
+
 ## 0.60.21 · 28 Dec 2026
 
 Reopening where the writer left off (owner: it did not; a setting for it, on by default), and a sweep.

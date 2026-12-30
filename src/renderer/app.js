@@ -1786,10 +1786,9 @@ trace('screenplay open');
 // it to be painted: a hidden window's first frame comes only once the compositor is up (about 200 ms
 // later, whatever the page does), and the contents are faded out until then anyway (ui/startup.js), so
 // the window comes up in the bar colour and its contents fade in on the frames that follow, as before.
-// With motion reduced there is no fade to cover them: then it still waits until they are painted.
+// With motion reduced there is no fade to cover them: then it still waits until they are painted (started()).
 await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 400))]);
 trace('fonts in');
-if (matchMedia('(prefers-reduced-motion: reduce)').matches) await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 started();
 requestAnimationFrame(() => trace('first frame'));
 if (info.e2e) window.__stet.started = true; // the tests begin once STET has finished starting

@@ -26,6 +26,7 @@ const isUpperLine = (s) => s === s.toUpperCase() && /[A-Z]/.test(s);
 
 /** Text -> fragment, recovering a screenplay's element types heuristically; in prose, its paragraphs. */
 export function parsePlainText(text) {
+  text = text.normalize('NFC'); // (accents some PDFs and Macs keep apart from their letters: as they are typed, or Find would miss them)
   if (isProse()) return text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split(/\n\s*\n/).map((t) => ({ type: 'prose', text: t.split('\n').map((l) => l.trim()).join('\n').trim(), marks: [] })).filter((f) => f.text);
   const lines = text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
   const out = [];

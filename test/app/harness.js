@@ -78,7 +78,9 @@ const KEYS = {
 const BIT = { Alt: 1, Ctrl: 2, Control: 2, Meta: 4, Cmd: 4, Shift: 8 };
 
 export class App {
-  static async launch({ userData, args = [], hidden = false, focus = false, env = {} }) {
+  /** `real`: the window keeps its own size (a maximized one, say) instead of the standard one. `watch`: a
+   *  script run once, as soon as the page has its elements, while STET is still starting. */
+  static async launch({ userData, args = [], hidden = false, focus = false, env = {}, real = false, watch = '' }) {
     if (process.platform === 'win32' && !process.env.STET_WINTEST && !process.env.CI) throw new Error('App tests open real windows: on Windows they run inside WinTest (npm run quick, npm run e2e, or node scripts/wintest.js app <file>), never on the desktop.');
     const screen = XVFB ? await display() : null;
     const child = spawn(ELECTRON, [...APP_ARGS, '--e2e', ...(hidden ? ['--hidden'] : []), '--remote-debugging-port=0', ...args], {
@@ -110,10 +112,16 @@ export class App {
     if (!target) { child.kill(); throw new Error('app did not start' + (err ? ':\n' + err : '')); }
     const app = new App(child, target.webSocketDebuggerUrl, userData);
     await app.open();
+    if (watch) {
+      const source = `(() => { const go = () => { if (window.__watched) return; if (!document.getElementById('scroller')) return void setTimeout(go, 1); window.__watched = true; ${watch} }; go(); })()`;
+      await app.send('Page.enable');
+      await app.send('Page.addScriptToEvaluateOnNewDocument', { source }); // (the page may not be loaded yet)
+      await app.eval(source);
+    }
     await app.send('Emulation.setFocusEmulationEnabled', { enabled: true }); // keys reach it like the focused window it would be
     // In WinTest's guest every test sees the same window, 1280 × 860 at 100%, whatever screen the shared guest
     // has at the time. (Elsewhere, such as the Mac release runner's 1024-pixel screen, the real window.)
-    if (!hidden && process.env.STET_WINTEST) await app.standardSize();
+    if (!hidden && !real && process.env.STET_WINTEST) await app.standardSize();
     await app.send('Runtime.enable');
     // A guest with Windows' animation effects off would skip every glide and fade and measure nothing (WinTest prepares it).
     if (process.env.STET_WINTEST && await app.eval(`matchMedia('(prefers-reduced-motion: reduce)').matches`)) { await app.kill(); throw new Error('The WinTest guest reports reduced motion: its animations are off (WinTest start prepares them; try start -Fresh).'); }

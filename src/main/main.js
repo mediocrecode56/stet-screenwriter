@@ -1,7 +1,7 @@
 // Electron main process: window, app protocol, and all disk I/O on behalf of
 // the renderer (which is sandboxed and never touches the filesystem).
 
-import { app, BrowserWindow, ipcMain, dialog, protocol, net, nativeTheme, shell, screen, Menu, powerMonitor, safeStorage } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, protocol, net, nativeTheme, shell, screen, Menu, powerMonitor, safeStorage, systemPreferences } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -103,6 +103,15 @@ function fileArg(args) {
   return args.find((a) => /\.(stet|fdx|docx)$/i.test(a) && !a.startsWith('--'));
 }
 
+/** A window on screen but transparent comes up in a short fade (at once, where animations are off). */
+function appear(w) {
+  w.setIgnoreMouseEvents(false);
+  const steps = systemPreferences.getAnimationSettings().prefersReducedMotion ? 1 : 8;
+  let i = 0;
+  const step = () => { if (w.isDestroyed()) return; w.setOpacity(++i / steps); if (i < steps) setTimeout(step, 15); };
+  step();
+}
+
 function createWindow() {
   const s = settings.get();
   const theme = resolvedTheme();
@@ -132,13 +141,19 @@ function createWindow() {
   if (process.env.STET_PATCH) win.webContents.once('did-finish-load', () => confirmLaunch(process.env.STET_PATCH).catch(() => {}));
   // Shown only once STET has started (app:ready): its theme, panels, toolbar and screenplay all in
   // place and painted, so it appears in one go, with nothing sliding in, swapping or jumping after.
-  // (Should that never come, it is shown a little after the first paint anyway.) A maximized window
-  // is maximized here, not at creation: on Windows maximize() shows a hidden window at once.
+  // (Should that never come, it is shown a little after the first paint anyway.)
+  // On Windows a maximized window is maximized at once, while nobody can see it: wholly transparent, and
+  // clicks go through it. Windows plays its opening animation of a maximized window without a title bar
+  // of its own stretched, and at the end everything in it drops 13 px into place in one frame. That is
+  // over by the time STET has started, and the page is laid out at its real size from the beginning.
+  const unseen = process.platform === 'win32' && !!b.maximized && !SHOT && !flag('--hidden');
+  if (unseen) { win.setOpacity(0); win.setIgnoreMouseEvents(true); win.maximize(); setTimeout(() => revealWin(), 10000); } // (never left unseen, whatever happens)
   let shown = false;
   revealWin = () => {
     if (shown || !win || win.isDestroyed() || SHOT || flag('--hidden')) return;
     shown = true;
-    if (b.maximized) win.maximize();
+    if (unseen) appear(win);
+    else if (b.maximized) win.maximize();
     // (app tests run side by side: one shown without taking the focus never takes it from another's test)
     else if (E2E && process.env.STET_E2E_BACKGROUND) win.showInactive();
     else win.show();
@@ -686,7 +701,8 @@ app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
   }
   registerIpc();
-  handle('app:ready', () => { trace('renderer started: window shown'); revealWin(); return true; });
+  // (answers with the size the window has now: a maximized one has just grown, and the page hears of it a moment later)
+  handle('app:ready', () => { trace('renderer started: window shown'); revealWin(); const [width, height] = win.getContentSize(); return { width, height }; });
   handle('app:trace', (what) => { trace('renderer: ' + String(what).slice(0, 80)); return true; });
   handle('app:pending-open', () => { const f = pendingOpen; pendingOpen = null; listening = true; return f; });
   createWindow();

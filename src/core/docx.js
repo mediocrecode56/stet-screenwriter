@@ -290,7 +290,7 @@ function readBody(body, ctx) {
             for (const k of kids(c)) {
               const before = para.chars.length;
               switch (k.name) {
-                case 'w:t': push(textOf(k), rf); break;
+                case 'w:t': push(textOf(k).normalize('NFC'), rf); break; // (accents on their letters: core/plaintext.js)
                 case 'w:tab': case 'w:ptab': push('\t', rf); break;
                 case 'w:br': push(val(k, 'w:type') === 'page' || val(k, 'w:type') === 'column' ? '\f' : '\n', rf); break;
                 case 'w:cr': push('\n', rf); break;

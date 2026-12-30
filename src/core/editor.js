@@ -855,7 +855,7 @@ export class Editor {
   findAll(query, { caseSensitive = false, wholeWord = false } = {}) {
     if (!query) return [];
     let src = escapeRegExp(query);
-    if (wholeWord) src = '(?<![\\p{L}\\p{N}_])' + src + '(?![\\p{L}\\p{N}_])';
+    if (wholeWord) src = '(?<![\\p{L}\\p{N}\\p{M}_])' + src + '(?![\\p{L}\\p{N}\\p{M}_])';
     const re = new RegExp(src, (caseSensitive ? 'g' : 'gi') + 'u');
     const out = [];
     for (let i = 0; i < this.blocks.length; i++) {
@@ -937,7 +937,7 @@ export class Editor {
       if (typed.toUpperCase() !== name || typed === name) continue;
       if (typed[0] !== typed[0].toUpperCase()) continue;
       if (start > 0 && isWordChar(before[start - 1])) continue;
-      const re = new RegExp('(?<![\\p{L}\\p{N}])' + escapeRegExp(name) + '(?![\\p{L}\\p{N}])', 'iu');
+      const re = new RegExp('(?<![\\p{L}\\p{N}\\p{M}])' + escapeRegExp(name) + '(?![\\p{L}\\p{N}\\p{M}])', 'iu');
       if (re.test(b.text.slice(0, start))) return;
       for (let i = 0; i < p.b; i++) {
         const o = this.blocks[i];

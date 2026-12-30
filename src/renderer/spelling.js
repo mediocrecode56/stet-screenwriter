@@ -17,7 +17,8 @@
 
 import { pos, cmp } from '../core/editor.js';
 import { SPELLED, wordsToCheck, namesIn, inCaseOf, oneEdit, languageName } from '../core/spell.js';
-import { normalize } from '../core/revision.js';
+import { isExtraWord } from '../core/extrawords.js';
+import { normalize as normal } from '../core/revision.js';
 import { BlockMemo } from '../core/blockmemo.js';
 import { h, esc, open as openDialog } from './ui/dialog.js';
 import { closeMenu } from './ui/commands.js';
@@ -30,6 +31,9 @@ const LANGUAGES = ['en-US', 'en-GB', 'en-AU', 'en-CA', 'en-ZA', 'fr-FR', 'fr-CA'
   'nl-NL', 'sv-SE', 'da-DK', 'nb-NO', 'fi-FI', 'pl-PL', 'cs-CZ', 'sk-SK', 'hu-HU', 'ro-RO', 'el-GR', 'tr-TR', 'ru-RU', 'uk-UA', 'ca-ES'];
 const BOOK = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 3.2C5 2.4 3.6 2 1.5 2v7.4c2.1 0 3.5.4 4.5 1.2 1-.8 2.4-1.2 4.5-1.2V2C8.4 2 7 2.4 6 3.2zm0 0v7.4" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>';
 const IGNORE = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6s1.8-3.4 5-3.4S11 6 11 6 9.2 9.4 6 9.4 1 6 1 6z" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="6" cy="6" r="1.5" fill="currentColor"/><path d="M2 10.5l8-9" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>';
+
+/** A word as the lists compare it: any case, its accents and apostrophes written either way. */
+const normalize = (w) => normal(w).normalize('NFC').replace(/’/g, "'");
 
 export class Spelling {
   constructor({ api, editor, view, session, getSettings, setSettings, after, onState, notify }) {
@@ -155,7 +159,7 @@ export class Spelling {
     if (this.lang?.id !== 'macos') return this.api.invoke('spell:check', words);
     const out = {};
     for (const w of words) {
-      if (!window.stet.misspelled(w)) { out[w] = null; continue; }
+      if (isExtraWord(w) || !window.stet.misspelled(w)) { out[w] = null; continue; }
       const fixes = window.stet.suggestions(w).filter((f) => oneEdit(w.toLowerCase(), f.toLowerCase())).slice(0, 6).map((f) => inCaseOf(w, f));
       out[w] = fixes.length ? { fixes, auto: fixes.length === 1 ? fixes[0] : null } : null;
     }
@@ -174,7 +178,7 @@ export class Spelling {
       const skip = this.skipped();
       ed.blocks.forEach((b, bi) => {
         for (const t of this.flagged.get(b)) {
-          if (skip.has(t.word.toLowerCase())) continue;
+          if (skip.has(normalize(t.word))) continue;
           if (typing && bi === c.b && c.o === t.e) continue; // still being typed
           marks.push({ b: bi, ...t });
         }
@@ -202,8 +206,8 @@ export class Spelling {
     if (this.skip && this.skip.key === key) return this.skip.set;
     const s = new Set(dict.map(normalize));
     for (const x of ign) if (x.category === 'spelling') s.add(normalize(x.text));
-    for (const n of this.ed.characterNames()) for (const w of n.split(/\s+/)) s.add(w.toLowerCase());
-    for (const b of this.ed.blocks) if (SPELLED.has(b.type)) for (const n of this.nameCache.get(b)) s.add(n);
+    for (const n of this.ed.characterNames()) for (const w of n.split(/\s+/)) s.add(normalize(w));
+    for (const b of this.ed.blocks) if (SPELLED.has(b.type)) for (const n of this.nameCache.get(b)) s.add(normalize(n));
     this.nameCache.keep(this.ed.blocks);
     this.skip = { key, set: s };
     return s;
@@ -242,7 +246,7 @@ export class Spelling {
     const ed = this.ed, c = ed.caret, b = ed.blocks[c.b];
     if (ed.hasSelection() || !b || b.text[c.o - 1] !== ' ') return;
     const t = this.wordsOf(b).find((x) => x.e === c.o - 1);
-    if (!t || this.skipped().has(t.word.toLowerCase())) return;
+    if (!t || this.skipped().has(normalize(t.word))) return;
     if (!this.results.has(t.word)) {
       const got = await this.check([t.word]).catch(() => null);
       if (!got || !this.ready) return;
